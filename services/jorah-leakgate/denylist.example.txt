@@ -1,0 +1,21 @@
+# The leak gate's private denylist: FORMAT AND MADE-UP VALUES ONLY.
+# The real file is /etc/jorah-media/leak-denylist.txt on the PC, never in this repo.
+# Adam writes it in a Terminal attached to no agent (README, "The private denylist").
+#
+# One entry per line:  <rule-id>  <kind>  <value>
+#   rule-id  lower case letters, digits and -, at most 40. It is printed in gates.json, so it
+#            names the kind of thing ("tailnet-name"), never the value.
+#   kind     text   compared folded: case, OCR look-alikes (O/0, l/1, S/5) and punctuation and
+#                   spaces are ignored, so "Example-Tailnet.ts.net" and "example tai1net ts net"
+#                   both match. At least 4 letters or digits.
+#            regex  a Python regular expression on the text as OCR or speech gave it.
+#
+# Built in, no entry needed: IPv4 addresses (except loopback and the RFC 5737 documentation
+# ranges), *.ts.net names, tailNNNNNN tailnet names, Tailscale IPv6, and email addresses (except
+# example.com/.org/.net and noreply@anthropic.com). gitleaks covers key shapes.
+
+tailnet-name   text   example-tailnet
+pc-ssh-user    text   exampleuser
+telegram-chat  text   1234567890
+own-email      text   someone@example.org
+chat-id-shape  regex  \bchat[_ ]?id[:= ]+-?\d{6,}\b

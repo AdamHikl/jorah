@@ -35,6 +35,7 @@ unit:
     python3 -m unittest discover -s services/jorah-toolbox/tests
     python3 -m unittest discover -s services/jorah-ingestd/tests
     python3 -m unittest discover -s services/jorah-roughcut/tests
+    python3 -m unittest discover -s services/jorah-leakgate/tests
     python3 -m unittest discover -s services/jorah-watchdog/tests
     python3 -m unittest discover -s scripts/pc/tests
     python3 -m unittest discover -s services/jorah-youtube/tests

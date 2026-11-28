@@ -1,0 +1,18 @@
+[project]
+name = "jorah-leakgate"
+version = "0.1.0"
+description = "Jorah's video leak gate: OCR of frames and the transcript through gitleaks and a private denylist"
+requires-python = ">=3.12"
+# Standard library only. It calls ffmpeg and ffprobe (Ubuntu's ffmpeg), tesseract (Ubuntu's
+# tesseract-ocr, after Adam's yes) and gitleaks (already in /usr/local/bin on the PC).
+dependencies = []
+
+[project.scripts]
+jorah-leakgate = "jorah_leakgate.cli:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["jorah_leakgate"]

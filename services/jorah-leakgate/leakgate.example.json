@@ -1,0 +1,18 @@
+{
+ "denylist_path": "/etc/jorah-media/leak-denylist.txt",
+ "denylist_require_root": true,
+ "gitleaks": "/usr/local/bin/gitleaks",
+ "gitleaks_config": "/etc/jorah-media/gitleaks.toml",
+ "ffmpeg": "/usr/bin/ffmpeg",
+ "ffprobe": "/usr/bin/ffprobe",
+ "ocr_engine": "tesseract",
+ "tesseract": "/usr/bin/tesseract",
+ "ocr_lang": "eng",
+ "ocr_psm": 11,
+ "ocr_scale": 1,
+ "ocr_canary": true,
+ "frame_interval_s": 0.5,
+ "scene_threshold": 0.3,
+ "chunk_s": 60,
+ "tmp_dir": null
+}

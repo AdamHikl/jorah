@@ -78,6 +78,11 @@ mac-hud:
       if [ -n "$id" ]; then codesign --force --sign "$id" build/JorahHUD.app; else echo "No Apple Development certificate: signing ad hoc"; codesign --force --sign - build/JorahHUD.app; fi
     codesign -d -r- build/JorahHUD.app 2>&1 | tail -1
 
+# Mac only. The HUD's unit tests (HUDCore): approval cards, drive mode, the teleprompter's
+# sidecar, line times and WAV writer, and the rest.
+mac-hud-test:
+    swift test --package-path clients/mac-hud --scratch-path build/mac-hud-spm-test
+
 # Mac only. Opens the HUD with made-up data and no connection, to look at the layout.
 mac-hud-demo: mac-hud
     JORAH_HUD_DEMO=1 build/JorahHUD.app/Contents/MacOS/JorahHUD

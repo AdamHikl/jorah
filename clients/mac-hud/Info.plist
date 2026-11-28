@@ -21,7 +21,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Jorah HUD listens for the word Jorah on this Mac, and streams your voice to Jorah on your PC while you talk to it.</string>
+    <string>Jorah HUD listens for the word Jorah on this Mac, and streams your voice to Jorah on your PC while you talk to it. The teleprompter records the mic you pick to a file on this Mac for each video take.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Jorah HUD listens on this Mac for the word Jorah, with on-device recognition only.</string>
     <key>NSPrincipalClass</key>

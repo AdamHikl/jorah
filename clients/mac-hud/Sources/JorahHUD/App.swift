@@ -33,10 +33,24 @@ struct JorahHUDApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
 
+        // The teleprompter (issue #35): records the mic Adam picked for each video take.
+        Window("Jorah teleprompter", id: "teleprompter") {
+            TeleprompterView(model: AppState.teleprompter)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1200, height: 800)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commands {
+            CommandGroup(after: .windowArrangement) { OpenTeleprompterButton() }
+        }
+
         MenuBarExtra {
             Text(menuStatus)
             Divider()
             Button("Show or hide the HUD  (⌃⌥J)") { HotKey.toggle() }
+            OpenTeleprompterButton()
+            if model.takeRecording { Text("Recording a take") }
             if !model.isDemo {
                 Divider()
                 // Drive mode (ADR 0012): this and the top bar's ⌨ button are the only switches.
@@ -68,6 +82,19 @@ struct JorahHUDApp: App {
 @MainActor
 enum AppState {
     static let model = HUDModel()
+    static let teleprompter = TeleprompterModel(hud: model)
+}
+
+/// Opens the teleprompter window from the menu bar or the Window menu.
+struct OpenTeleprompterButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Teleprompter…") {
+            openWindow(id: "teleprompter")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -97,7 +124,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { AppState.model.stopDrive(reason: "the HUD quit") }
+        MainActor.assumeIsolated {
+            AppState.model.stopDrive(reason: "the HUD quit")
+            // Closes the WAV's header and writes the sidecar if a take is still recording.
+            AppState.teleprompter.stopTake()
+        }
     }
 }
 

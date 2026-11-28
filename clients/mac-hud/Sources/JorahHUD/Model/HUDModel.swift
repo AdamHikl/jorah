@@ -361,6 +361,11 @@ final class HUDModel {
     @ObservationIgnored var driveSent: [String] = []
     @ObservationIgnored var driveServer: DriveServer?
 
+    // Teleprompter takes (issue #35), see HUDModel+Studio.swift. The wake listener is off while
+    // a take records, so it never holds the mic, and Talk is refused.
+    var takeRecording = false
+    @ObservationIgnored var takeWake = WakePause()
+
     // Files Jorah sent (HUDModel+Files.swift): local copies for this run of the app, and thumbnails.
     @ObservationIgnored var fileCopies: [String: URL] = [:]
     @ObservationIgnored var fileDownloads: [String: Task<URL, Error>] = [:]
@@ -537,11 +542,19 @@ final class HUDModel {
 
     func toggleTalk() {
         guard !isDemo else { return }
+        if takeRecording, !voiceState.isSessionOpen {
+            voiceError = "A teleprompter take is recording. Stop it to talk."
+            return
+        }
         if voiceState.isSessionOpen { voice.endSession() } else { voice.startSession() }
     }
 
     func setWake(_ enabled: Bool) {
         guard !isDemo else { return }
+        if takeRecording, enabled {
+            voiceError = "The wake word stays off while a take records."
+            return
+        }
         voiceError = nil
         wakeEnabled = enabled
         voice.setWake(enabled)

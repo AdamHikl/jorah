@@ -1,0 +1,16 @@
+[project]
+name = "jorah-roughcut"
+version = "0.1.0"
+description = "Transcript-driven 4K rough cut pipeline for Jorah media takes"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+jorah-roughcut = "jorah_roughcut.cli:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["jorah_roughcut"]

@@ -6,3 +6,8 @@ name	version	sha256	source	recorded	approver
 ffmpeg	6.1.1	apt (signed Ubuntu archive)	Ubuntu 24.04 package ffmpeg, already on the PC	2026-11-28	Adam (ADR 0013)
 python3-numpy	1.26.4	apt (signed Ubuntu archive)	Ubuntu 24.04 package python3-numpy, already on the PC	2026-11-28	Adam (ADR 0013)
 apple-log-lut	pending	pending	Apple's Apple Log LUT download: the Apple Log to Rec.709 .cube	pending	Adam
+video-use	43cfc566833548093455c9d4a46bd69913b7e552	git commit (source ported, not run)	https://github.com/browser-use/video-use (MIT), ideas ported into services/jorah-roughcut	2026-11-28	Adam (go-ahead for #27 source)
+faster-whisper	1.2.1	79a66ad50688c0b794dd501dc340a736992a6342f7f95e5811be60b5224a26a7	PyPI faster_whisper-1.2.1-py3-none-any.whl (MIT), for /opt/jorah-tools/roughcut; pending	pending	Adam
+ctranslate2	4.9.0	pending (hash-pinned at install)	PyPI cp312 manylinux x86_64 wheel (MIT); 4.9.1 is under 7 days old; pending	pending	Adam
+whisper-large-v3	edaa852ec7e145841d8ffdb056a99866b5f0a478	69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1	Hugging Face Systran/faster-whisper-large-v3 model.bin, 3087284237 bytes (MIT); pending	pending	Adam
+opentimelineio	0.18.1	pending (optional, only for FCP7 XML)	PyPI (Apache-2.0); pending	pending	Adam

@@ -1,0 +1,13 @@
+{
+  "name": "@jorah/openclaw-jorah-youtube",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Jorah on YouTube, phase A: read-only channel and analytics reads through a pinned CLI, and the upload pack",
+  "type": "module",
+  "license": "MIT",
+  "openclaw": {
+    "extensions": ["./index.js"],
+    "compat": { "pluginApi": ">=2026.10.9", "minGatewayVersion": "2026.10.9" },
+    "build": { "openclawVersion": "2026.10.9", "pluginSdkVersion": "2026.10.9" }
+  }
+}

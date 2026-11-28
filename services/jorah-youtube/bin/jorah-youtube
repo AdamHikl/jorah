@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Start the YouTube CLI. The installed copy runs from the pinned venv under /opt/jorah-tools/youtube."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from jorah_youtube.cli import main  # noqa: E402
+
+sys.exit(main())

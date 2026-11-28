@@ -1,0 +1,19 @@
+[project]
+name = "jorah-youtube"
+version = "0.1.0"
+description = "Jorah's read-only YouTube CLI (ADR 0013 phase A): channel and analytics reads, and the upload pack"
+requires-python = ">=3.12"
+# Exact versions are pinned with hashes in the venv under /opt/jorah-tools/youtube at install time,
+# each released at least 7 days before (CLAUDE.md). The unit tests need none of these: Google's
+# answers are faked.
+dependencies = ["google-api-python-client", "google-auth", "google-auth-oauthlib"]
+
+[project.scripts]
+jorah-youtube = "jorah_youtube.cli:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["jorah_youtube"]

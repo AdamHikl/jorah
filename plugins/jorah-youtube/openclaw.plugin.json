@@ -1,0 +1,21 @@
+{
+  "id": "jorah-youtube",
+  "name": "Jorah YouTube (phase A)",
+  "description": "Read Adam's YouTube channel, videos, per-video analytics and retention, read-only, through the pinned jorah-youtube CLI (scopes youtube.readonly and yt-analytics.readonly). The CLI reads the mode-600 token per call; this plugin never sees it. Answers are re-shaped into fixed fields; missing numbers are null (unknown), never 0. youtube_pack builds the upload pack in the outbox, only after the leak gate passed. Nothing uploads, edits or deletes on YouTube. The reads mark the chat for jorah-guard.",
+  "categories": ["other"],
+  "contracts": { "tools": ["youtube_channel", "youtube_videos", "youtube_video_stats", "youtube_retention", "youtube_pack"] },
+  "activation": { "onStartup": true },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "cliPath": { "type": "string", "default": "/opt/jorah-tools/youtube/bin/jorah-youtube", "description": "The CLI in its pinned, root-owned venv" },
+      "tokenFile": { "type": "string", "default": "/home/jorah/.config/jorah-youtube/token.json", "description": "The read-only token, mode 600, owned by jorah. A path, never the token" },
+      "home": { "type": "string", "default": "/home/jorah" },
+      "rendersDir": { "type": "string", "default": "/srv/jorah-media/renders", "description": "Render folders; the pack only reads files inside one of them" },
+      "outboxDir": { "type": "string", "default": "/srv/jorah-media/outbox", "description": "Opened from Windows Explorer as \\\\wsl.localhost\\<distro>\\srv\\jorah-media\\outbox" },
+      "timeoutMs": { "type": "integer", "minimum": 5000, "maximum": 120000, "default": 30000 },
+      "packTimeoutMs": { "type": "integer", "minimum": 30000, "maximum": 1800000, "default": 600000, "description": "The pack copies the 4K file and hashes it twice" }
+    }
+  }
+}

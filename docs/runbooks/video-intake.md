@@ -4,13 +4,15 @@ Issue #25, ADR 0013 points 1 to 3. The service is `services/jorah-ingestd` (its 
 parts). It runs on the PC as `jorah-media`, a system user with no network, no login and no sudo.
 
 ```text
-SD card ── Explorer ──> \\wsl.localhost\jorah\srv\jorah-media\incoming\<take>\
-                          │  30 s with no change
+JORAH STORAGE card ── watcher ──> incoming\card-YYYYMMDD-HHMMSS\ + card.json (video-card-import.md)
+any folder ── Explorer ──> \\wsl.localhost\jorah\srv\jorah-media\incoming\<take>\
+                          │  card.json written, or 30 s with no change
                           v
           spool/<take>/media/   read-only copies, SHA-256 in take.json
           spool/<take>/take.json  report, color, sound pairs, questions
           proxies/<take>/*.proxy.mp4   1080p H.264, Rec.709
           state/status.json     what the HUD and Jorah read
+          state/cards/<batch>.json  a card batch's split and each file's status
 ```
 
 Below, `<pc>` stands for the ssh command and target in `docs/runbooks/jorah-on-pc.md`. Run root
@@ -86,7 +88,8 @@ The LUT lives at `/srv/jorah-media/luts/apple-log-to-rec709.cube`, owned by root
    clap at the start helps but isn't needed.
 3. Put the clip and its WAV in one folder on the SD card, named for the take (`openclaw-security-1`).
    A sidecar next to the WAV (`take-1.json` for `take-1.wav`) is read too; see "Sidecar" below.
-4. On the PC, in Explorer, copy that folder into
+4. With a `JORAH STORAGE` card, just plug it into the PC: `docs/runbooks/video-card-import.md`.
+   The rest of this list is the manual route. On the PC, in Explorer, copy that folder into
    `\\wsl.localhost\jorah\srv\jorah-media\incoming\`. One folder is one take. Loose files there
    form a take of their own, named `loose-<UTC time>`.
 5. About 30 s after the copy ends, the folder disappears from `incoming\` and appears under
@@ -123,19 +126,31 @@ The proxies are at `\\wsl.localhost\jorah\srv\jorah-media\proxies\<take>\` and o
 |---|---|
 | `<clip>: unreadable (...)` | copy the clip again from the card, into the same folder name |
 | `... has the same name as a file in this take but different content` | the folder name was used for another take: rename the folder and copy it again |
-| `<clip>: tagged pq, but the stated format is hlg` | check the Blackmagic setting; tell Jorah which it is |
-| `<clip>: no WAV in this take` | copy the Mac's WAV into the same folder name |
+| `<clip>: the copy's SHA-256 differs from the card's ...` | a card batch only: see `video-card-import.md` part 4 |
+| `<file>: in incoming/card-... but not in card.json ...` | a file was added to a card batch by hand: move it out |
 | `<clip>: low sync confidence (...)` | the WAV is likely from another take, or the scratch audio was off |
 | `<clip>: the WAV drifts N ms ...` | the two clocks drift apart over the take; tell Jorah, since the edit has to stretch the WAV to match |
 | `<clip>: the clip has no scratch audio to sync against` | turn the iPhone's sound on for the next take |
 
 Notes (`-`) need nothing:
-- a clip that isn't HEVC or 30 fps;
+- a clip that isn't HEVC or 30 fps. Any video is taken (`.mov .mp4 .m4v .mkv .webm .mts .m2ts
+  .avi`);
+- `<clip>: no Mac WAV in this take; uses the clip's own sound`: the pair status is `camera`;
+- `<clip>: Dolby Vision 8.4 on a hlg base; the hlg base layer is used`: iPhone Dolby Vision is
+  treated as its HLG base layer;
+- `<clip>: variable frame rate (...)`: recorded per clip as `vfr`; the edit conforms it;
 - `<clip>: hlg source: the proxy is not tone-mapped (...), so its colours look washed out`: this
   ffmpeg lacks the tone-map filters or the tone-map failed. The proxy still plays; tell Jorah, since
   the master render will refuse that clip until the tone-map works;
 - `originals left in ...`: the service couldn't delete the card copies from `incoming\`. Delete the
   folder in Explorer once the take is `ready`.
+
+Colour, orientation and layout, per clip in `take.json`:
+- the clip's own colour fields win (`basis: metadata`, or `tag` for Apple Log). Untagged 8-bit video is Rec.709 with
+  `basis: assumed`; only untagged 10-bit video falls back to `default_color`;
+- `orientation` is `landscape` or `portrait`, after the clip's rotation. Proxies are made upright;
+- the take's `layout` is `short` when all its clips are portrait, else `wide` (none when no clip's
+  size is known).
 
 Copying the same file again with the same bytes is harmless: it is dropped. A failed proxy is
 tried again when the clip is copied in again.

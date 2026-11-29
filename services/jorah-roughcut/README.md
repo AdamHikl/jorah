@@ -23,8 +23,8 @@ are optional and imported lazily when needed.
 - `jorah_roughcut/compile_edl.py`: compiles `edit/selection.json` (phrase IDs only, never model timestamps)
   and optional `edit/overrides.json` into `edit/edl.json`, enforcing word-boundary integrity after
   frame snapping, source checksums, non-overlapping clip frames, and duration tolerances.
-- `jorah_roughcut/render.py`: builds and runs per-segment 4K BT.709 renders (pinned Apple Log `lut3d` or
-  Rec.709, Mac WAV audio shifted by `offset_s`, 30 ms `afade` at both edges, `h264_nvenc` with
+- `jorah_roughcut/render.py`: builds and runs per-segment 4K BT.709 renders (HLG or PQ tone-mapped with
+  `zscale` and `tonemap` (Hable), pinned Apple Log `lut3d`, or Rec.709, Mac WAV audio shifted by `offset_s`, 30 ms `afade` at both edges, `h264_nvenc` with
   `libx264` fallback), lossless `-c copy` concat, two-pass `loudnorm` (`I=-14 TP=-1.5 LRA=11`), and
   output-timeline `render/master.srt` written last.
 - `jorah_roughcut/gates.py`: runs automated quality gates (duration, word integrity, loudness, picture

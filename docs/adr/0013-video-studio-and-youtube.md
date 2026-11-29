@@ -12,6 +12,7 @@ The inputs are Adam's own asks:
   - Recording with the Blackmagic Camera app on iPhone.
   - Jorah manages YouTube Studio and analyzes each video's analytics.
 - **2026-11-28, later:** "HEVC, apple log, 30fps, the sound will be recorded on mac, I will connect an external mic to it, you can make integration into hud so that it works together with the teleprompter".
+- **2026-11-29:** "I changed it and I will use the rec.2020 hdr". Blackmagic Camera now records HEVC in Rec.2020 HDR (HLG or PQ, read from the clip's tags). Adam also asked why Studio was a separate window; it is now a mode of the main HUD window (point 2a and #30). Publishing stays SDR (BT.709) for now; an HDR upload is a later decision.
 
 A silent 2-minute 4K mock was rendered on the PC the same day. It used h264_nvenc and took 95 s for 3,600 frames. Adam's verdict on its quality: "it's good".
 
@@ -58,13 +59,14 @@ This ADR answers:
      - hashes each file (SHA-256);
      - moves the files read-only into the spool;
      - reports what it found.
-   - The report lists each clip's length, codec, resolution, frame rate, color (Rec.709 or Apple Log) and audio tracks. A field it can't read shows as unknown.
+   - The report lists each clip's length, codec, resolution, frame rate, color (HLG, PQ, Apple Log or Rec.709) and audio tracks. A field it can't read shows as unknown.
    - Ingest refuses a take when free disk space is below three times the take's size.
 
 2. **Blackmagic media.**
-   - **Adam's format:** HEVC in `.mov`, Apple Log, 30 fps. Ingest also accepts ProRes and Rec.709, but they are not the planned path.
-   - Apple Log is converted with Apple's published LUT through ffmpeg `lut3d`. Adam downloads the LUT, and its SHA-256 goes in the tool lock. A take tagged Apple Log with no LUT in place stops and says so.
-   - When the clip's metadata doesn't say Apple Log or Rec.709, ingest uses Adam's stated default (Apple Log) and marks the color as assumed, not read.
+   - **Adam's format (2026-11-29):** HEVC in `.mov`, Rec.2020 HDR (HLG, or PQ if the app writes PQ), 30 fps, 4K. Ingest also accepts Apple Log, ProRes and Rec.709, but they are not the planned path.
+   - HLG and PQ are tone-mapped to BT.709 with ffmpeg `zscale` and `tonemap` (Hable), for the 1080p proxies and the 4K master alike. A proxy made where the tone-map is missing or failed carries a note; a master render fails instead, so no washed-out file is ever tagged BT.709.
+   - Apple Log (optional since 2026-11-29) is converted with Apple's published LUT through ffmpeg `lut3d`. The LUT is downloaded only if Adam records Apple Log again, and its SHA-256 goes in the tool lock. A take tagged Apple Log with no LUT in place stops and says so.
+   - When the clip's metadata doesn't say HLG, PQ, Apple Log or Rec.709, ingest uses Adam's stated default (`hlg` since 2026-11-29) and marks the color as assumed, not read. A tag that differs from the stated default is a question for Adam.
    - **Sound comes from the Mac,** from an external mic, not from the card (point 2a).
    - The Mac WAV is synced to the iPhone's scratch audio by cross-correlation. This is our own numpy code, about 100 lines, with `bbc/audio-offset-finder` (Apache-2.0) as the reference.
    - A take is paired with its WAV by start time first, then by the correlation peak. A sync with low confidence, or a clip with no WAV, stops and asks Adam.

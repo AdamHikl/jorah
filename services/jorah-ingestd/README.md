@@ -27,12 +27,17 @@ test are in `docs/runbooks/video-intake.md`. The decision is ADR 0013, and the i
   - then by the cross-correlation peak of the two sounds (GCC-PHAT at 4 kHz).
 
   A weak peak, a missing WAV or drift over 33 ms is a question, never a guess.
-- `jorah_ingestd/proxy.py`: a 1080p H.264 proxy for each clip, with `h264_nvenc`, falling back to
-  `libx264`. Apple Log goes through the pinned LUT (`lut3d`) into Rec.709. With no LUT pinned, an
-  Apple Log proxy waits.
+- `jorah_ingestd/proxy.py`: a 1080p H.264 Rec.709 proxy for each clip, with `h264_nvenc`, falling
+  back to `libx264`.
+  - **HLG and PQ** (Rec.2020 HDR, Adam's format since 2026-11-29) are tone-mapped to Rec.709 with
+    ffmpeg's `zscale` and `tonemap` (Hable). If this ffmpeg lacks those filters, or the tone-map
+    fails, the proxy is made without it and the take carries a note that its colours look washed
+    out. The proxy is for viewing only, never for the master.
+  - **Apple Log** goes through the pinned LUT (`lut3d`). With no LUT pinned, an Apple Log proxy
+    waits. HDR and Rec.709 clips don't need the LUT.
 - `jorah_ingestd/cli.py`: the commands below.
 
-Each take ends up `ready`, `working`, `waiting` (on the LUT), `ask` (questions for Adam) or
+Each take ends up `ready`, `working`, `waiting` (an Apple Log clip with no LUT), `ask` (questions for Adam) or
 `failed`. `state/status.json` (`jorah-media/status@1`) is what the HUD and Jorah read.
 
 ## Commands
@@ -45,7 +50,7 @@ Run as `python3 -I bin/jorah-ingestd [--config FILE] <command>`. The default con
 | `run` | the service loop |
 | `once` | scans, waits `settle_s`, ingests and makes every proxy, then exits |
 | `status [--json]` | the takes, their questions and notes, and free space |
-| `check` | the folders, ffmpeg, numpy, one NVENC encode, the LUT and free space |
+| `check` | the folders, ffmpeg, numpy, one NVENC encode, the HDR tone-map filters, the LUT (only when `default_color` is `apple_log`) and free space |
 | `probe FILE` | one file's report |
 | `sync CLIP WAV` | the offset and confidence of one pair |
 
@@ -56,4 +61,5 @@ python3 -m unittest discover -s services/jorah-ingestd/tests
 ```
 
 ffprobe, the audio decoder and the encoder are faked, except in `RealFfmpegTest`, which runs where
-ffmpeg is installed (the PC) and encodes a 10-bit clip through the real LUT filter.
+ffmpeg is installed (the PC). It encodes a 10-bit clip through the real LUT filter, and a 4K
+10-bit HLG clip through the real tone-map into a 1080p BT.709 proxy.

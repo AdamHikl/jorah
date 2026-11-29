@@ -52,6 +52,9 @@ class Base(unittest.TestCase):
         p = mock.patch.object(proxy.subprocess, "run", self.fakes.run)
         p.start()
         self.addCleanup(p.stop)
+        p = mock.patch.object(proxy, "has_filters", lambda *a: True)
+        p.start()
+        self.addCleanup(p.stop)
 
     def ingest(self, name="Take 1", key=None):
         key = key or f"dir:{name}"
@@ -167,6 +170,42 @@ class SpoolTest(Base):
         rec = spool.run_proxy(self.cfg, *job, log=lambda m: None)
         self.assertEqual(rec["lut"], self.cfg.lut_path)
         self.assertIn("lut3d", " ".join(self.fakes.encodes[-1]))
+
+
+class HdrTest(Base):
+    def hlg_take(self, transfer="arib-std-b67"):
+        self.fakes.reports["A001.mov"] = video_report(70.0, audio=False, color_transfer=transfer)
+        self.cfg.values["default_color"] = "hlg"
+        self.root.take("Take 1", {"A001.mov": CLIP})
+        self.ingest()
+
+    def test_an_hlg_clip_matches_the_stated_format_and_is_tone_mapped(self):
+        self.hlg_take()
+        man = self.manifest()
+        self.assertEqual(man["files"]["A001.mov"]["color"], {"value": "hlg", "basis": "metadata"})
+        self.assertFalse([q for q in man["questions"] if "tagged" in q], man["questions"])
+        rec = spool.run_proxy(self.cfg, *spool.next_proxy_job(self.cfg), log=lambda m: None)
+        self.assertEqual((rec["status"], rec["tonemap"]), ("done", "hable"))
+        self.assertIn("zscale=tin=arib-std-b67", " ".join(self.fakes.encodes[-1]))
+        self.assertFalse([n for n in self.manifest()["notes"] if "tone-mapped" in n])
+
+    def test_a_pq_clip_is_asked_about(self):
+        self.hlg_take("smpte2084")
+        self.assertIn("A001.mov: tagged pq, but the stated format is hlg; which is it?",
+                      self.manifest()["questions"])
+
+    def test_an_untone_mapped_proxy_is_a_note_on_the_take(self):
+        self.hlg_take()
+        with mock.patch.object(proxy, "has_filters", lambda *a: False):
+            spool.run_proxy(self.cfg, *spool.next_proxy_job(self.cfg), log=lambda m: None)
+        notes = self.manifest()["notes"]
+        self.assertEqual([n for n in notes if "tone-mapped" in n],
+                         ["A001.mov: hlg source: the proxy is not tone-mapped (this ffmpeg has no "
+                          "zscale and tonemap filters), so its colours look washed out"])
+        man = self.manifest()  # analysing the take again keeps it, once
+        spool.analyze(self.cfg, self.cfg.spool / "take-1", man, decode=self.fakes.decode,
+                      log=lambda m: None)
+        self.assertEqual(len([n for n in man["notes"] if "tone-mapped" in n]), 1)
 
 
 class RunnerTest(Base):

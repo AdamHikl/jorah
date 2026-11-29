@@ -42,15 +42,19 @@ scripts/pc/deploy_reviewed.py deploy services/jorah-ingestd deploy/jorah-ingestd
 2. Install: the same command without `--dry-run`. Expected:
    - the two `incoming acl:` lines (`user:jorah-media:rwx`, and the default);
    - the `check` lines, with no `FAIL`. Expected `WARN`s: the root folder isn't writable to
-     jorah-media, the LUT is missing, and maybe free space;
+     jorah-media, and maybe free space. Expected `ok`s include `HDR tone-map (zscale, tonemap)` and
+     `Apple Log LUT: not needed: the stated format is hlg`;
    - `active`;
    - `Done. Status as jorah:`, then a line with `updated` and the free space.
 
    A `FAIL` in the check stops it before the service is installed.
 
-## 2. The Apple Log LUT (Adam, once)
+## 2. The Apple Log LUT (only if you record Apple Log; skip it for Rec.2020 HDR)
 
-Apple Log proxies wait until a LUT is pinned. Rec.709 clips don't need one.
+Since 2026-11-29 Adam records Rec.2020 HDR, which needs no LUT: HLG and PQ proxies are tone-mapped
+to Rec.709 by ffmpeg itself. Skip to part 3. This part is kept for the day Blackmagic is set back to
+Apple Log; then set `default_color` to `apple_log` too. Apple Log proxies wait until a LUT is
+pinned. HDR and Rec.709 clips don't need one.
 
 1. Download Apple's Apple Log LUT package (Apple's developer downloads, signed in with Adam's
    Apple ID) and unpack it on the Mac or Windows.
@@ -75,8 +79,8 @@ The LUT lives at `/srv/jorah-media/luts/apple-log-to-rec709.cube`, owned by root
 
 ## 3. Recording and bringing in a take
 
-1. **Blackmagic Camera on the iPhone:** HEVC, Apple Log, 30 fps, 4K. Keep the iPhone's own sound
-   on. The scratch audio is what syncs the Mac's WAV.
+1. **Blackmagic Camera on the iPhone:** HEVC, Rec.2020 HDR (HLG), 30 fps, 4K. Keep the iPhone's own
+   sound on. The scratch audio is what syncs the Mac's WAV.
 2. **Mac:** record the external mic to a 48 kHz WAV, started before the iPhone and stopped after
    it. Until the HUD teleprompter (ADR 0013 point 2a) exists, any recorder that writes WAV works. A
    clap at the start helps but isn't needed.
@@ -110,7 +114,7 @@ The proxies are at `\\wsl.localhost\jorah\srv\jorah-media\proxies\<take>\` and o
 | `incoming dir:<name>: settling` | still copying, or under 30 s since the last change |
 | `incoming ...: free space ...` | under 3 x the take's size free. The files stay; it tries again each 10 s |
 | `working` | proxies are being made |
-| `waiting` | an Apple Log proxy needs the LUT (part 2) |
+| `waiting` | an Apple Log proxy needs the LUT (part 2); HDR and Rec.709 takes never wait |
 | `ask` | a question below needs Adam |
 | `failed` | a proxy failed twice (NVENC, then libx264); the reason is in `take.json` |
 | `ready` | every clip has a proxy, and there are no questions |
@@ -119,7 +123,7 @@ The proxies are at `\\wsl.localhost\jorah\srv\jorah-media\proxies\<take>\` and o
 |---|---|
 | `<clip>: unreadable (...)` | copy the clip again from the card, into the same folder name |
 | `... has the same name as a file in this take but different content` | the folder name was used for another take: rename the folder and copy it again |
-| `<clip>: tagged rec709, but the stated format is apple_log` | check the Blackmagic setting; tell Jorah which it is |
+| `<clip>: tagged pq, but the stated format is hlg` | check the Blackmagic setting; tell Jorah which it is |
 | `<clip>: no WAV in this take` | copy the Mac's WAV into the same folder name |
 | `<clip>: low sync confidence (...)` | the WAV is likely from another take, or the scratch audio was off |
 | `<clip>: the WAV drifts N ms ...` | the two clocks drift apart over the take; tell Jorah, since the edit has to stretch the WAV to match |
@@ -127,7 +131,9 @@ The proxies are at `\\wsl.localhost\jorah\srv\jorah-media\proxies\<take>\` and o
 
 Notes (`-`) need nothing:
 - a clip that isn't HEVC or 30 fps;
-- an HLG or PQ clip, whose proxy isn't tone-mapped;
+- `<clip>: hlg source: the proxy is not tone-mapped (...), so its colours look washed out`: this
+  ffmpeg lacks the tone-map filters or the tone-map failed. The proxy still plays; tell Jorah, since
+  the master render will refuse that clip until the tone-map works;
 - `originals left in ...`: the service couldn't delete the card copies from `incoming\`. Delete the
   folder in Explorer once the take is `ready`.
 
@@ -169,9 +175,11 @@ Each is a separate tier; passing one proves nothing about the next.
    `user:jorah-media:rwx` with an effective `rwx`.
 4. **Adam's 30 s take (the #25 device gate):** the take ends `ready`. In `take.json`:
    - each file's `sha256` matches `sha256sum` of the card copy;
-   - the clip's `color` is `apple_log` with basis `tag` or `metadata`, not `assumed`;
+   - the clip's `color` is `hlg` (or `pq`) with basis `metadata`, not `assumed`;
+   - the proxy's `tonemap` is `hable`, and the take has no "not tone-mapped" note;
    - the pair is `ok`, with `offset_s` and `drift_ms`;
-   - the proxy plays, with sound, and looks like normal Rec.709.
+   - the proxy plays, with sound, and looks like normal Rec.709: skin and sky natural, not grey
+     and washed out, and highlights not clipped flat white.
 5. **creation_time:** compare the clip's `creation_time` with when recording started and stopped,
    and record whether the iPhone writes the start or the end. Pairing by time assumes the start.
 

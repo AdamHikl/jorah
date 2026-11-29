@@ -1,4 +1,5 @@
 """Tests for jorah_roughcut.render (mocked runner + optional real-ffmpeg test)."""
+import dataclasses
 import shutil
 import subprocess
 import unittest
@@ -66,6 +67,17 @@ class RenderCmdTests(unittest.TestCase):
         vf2 = cmd2[cmd2.index("-vf") + 1]
         self.assertNotIn("lut3d", vf2)
         self.assertIn("scale=3840:2160:flags=lanczos", vf2)
+        self.assertNotIn("zscale", vf2)
+
+        # An HLG or PQ clip is tone-mapped to BT.709 before the 8-bit format
+        for color, tin in (("hlg", "arib-std-b67"), ("pq", "smpte2084")):
+            hdr = dataclasses.replace(c2, color=color)
+            vf3 = render.segment_cmd("ffmpeg", hdr, self.edl["segments"][1], "30/1", None, "/tmp/o.mp4")
+            vf3 = vf3[vf3.index("-vf") + 1]
+            self.assertIn(f"zscale=tin={tin}:pin=bt2020", vf3)
+            self.assertLess(vf3.index("scale=3840"), vf3.index("tonemap=tonemap=hable"))
+            self.assertLess(vf3.index("zscale=t=bt709:m=bt709"), vf3.index("format=yuv420p"))
+            self.assertNotIn("lut3d", vf3)
 
         # Unsafe LUT characters refused
         for bad in ("/tmp/a'b.cube", "/tmp/a:b.cube", "/tmp/a;b.cube", "/tmp/a[1].cube"):
@@ -73,7 +85,6 @@ class RenderCmdTests(unittest.TestCase):
                 render.segment_cmd("ffmpeg", c1, self.edl["segments"][0], "30/1", bad, "/tmp/o.mp4")
 
     def test_segment_before_wav_start_is_delayed_not_shifted(self):
-        import dataclasses
         c2 = dataclasses.replace(self.take.clip_by_id("c02"), offset_s=-0.5)
         cmd = render.segment_cmd("ffmpeg", c2, self.edl["segments"][1], "30/1", None, "/tmp/o.mp4")
         ss = [cmd[i + 1] for i, tok in enumerate(cmd) if tok == "-ss"]

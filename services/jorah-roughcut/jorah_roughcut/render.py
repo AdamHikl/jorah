@@ -55,6 +55,18 @@ def validate_lut(cfg: dict) -> str:
     return lut_path
 
 
+# HLG or PQ (Rec.2020 HDR, Adam's format since 2026-11-29) to the BT.709 SDR master: linear light,
+# BT.709 primaries, Hable, then BT.709 again. Needs ffmpeg's zscale (libzimg); without it the
+# render fails rather than make a washed-out master tagged BT.709.
+HDR_TRANSFER = {"hlg": "arib-std-b67", "pq": "smpte2084"}
+
+
+def tonemap_filter(color: str) -> str:
+    return (f"zscale=tin={HDR_TRANSFER[color]}:pin=bt2020:min=bt2020nc:rin=limited:t=linear:npl=100,"
+            "format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,"
+            "zscale=t=bt709:m=bt709:r=limited")
+
+
 def _video_filter(clip: Clip, lut_path: str | None) -> str:
     parts: list[str] = []
     if (clip.width, clip.height) != (3840, 2160):
@@ -69,6 +81,8 @@ def _video_filter(clip: Clip, lut_path: str | None) -> str:
         if any(ch in BAD_LUT_CHARS for ch in lut_path):
             raise RenderError(f"LUT path {lut_path!r} contains forbidden characters")
         parts.append(f"lut3d=file='{lut_path}'")
+    elif clip.color in HDR_TRANSFER:
+        parts.append(tonemap_filter(clip.color))
     parts.append("format=yuv420p")
     parts.append("setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv")
     return ",".join(parts)

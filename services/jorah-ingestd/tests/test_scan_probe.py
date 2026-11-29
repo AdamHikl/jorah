@@ -102,6 +102,8 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(probe.classify_color(rep, "rec709")["basis"], "tag")
         hlg = probe.summarize(video_report(color_transfer="arib-std-b67"))
         self.assertEqual(probe.classify_color(hlg, "apple_log"), {"value": "hlg", "basis": "metadata"})
+        pq = probe.summarize(video_report(color_transfer="smpte2084"))
+        self.assertEqual(probe.classify_color(pq, "hlg"), {"value": "pq", "basis": "metadata"})
         sdr = probe.summarize(video_report(color_transfer="bt709", color_primaries="bt709"))
         self.assertEqual(probe.classify_color(sdr, "apple_log")["value"], "rec709")
 
@@ -131,7 +133,9 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             config.load(overrides={"settle_s": 1})
         example = os.path.join(os.path.dirname(__file__), "..", "ingest.example.json")
-        self.assertEqual(config.load(example).default_color, "apple_log")
+        self.assertEqual(config.load(example).default_color, "hlg")
+        for color in config.COLORS:
+            self.assertEqual(config.load(overrides={"default_color": color}).default_color, color)
 
 
 if __name__ == "__main__":

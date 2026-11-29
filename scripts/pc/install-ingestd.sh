@@ -191,4 +191,4 @@ journalctl -u "$UNIT" -n 5 --no-pager -o cat || true
 sync
 say "Done. Status as jorah:"
 runuser -u jorah -- /usr/bin/python3 -I "$BIN" --config "$CONF" status || true
-say "Next: --pin-lut FILE for Apple Log (docs/runbooks/video-intake.md). Undo: the same command with --undo."
+say "Next: nothing for Rec.2020 HDR (HLG or PQ is tone-mapped by ffmpeg). --pin-lut FILE only if you record Apple Log (docs/runbooks/video-intake.md part 2). Undo: the same command with --undo."

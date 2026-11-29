@@ -220,6 +220,7 @@ def analyze(cfg, take_dir: Path, man: dict, decode=None, log=print) -> None:
         if f["kind"] == "sidecar" and rel not in man["sidecars"]:
             man["sidecars"][rel] = _read_sidecar(media / rel)
     questions, notes = [], [n for n in man["notes"] if n.startswith("originals left")]
+    notes += proxy_notes(man)
     videos = [dict(name=r, **f) for r, f in sorted(man["files"].items()) if f["kind"] == "video"]
     audios = [dict(name=r, **f) for r, f in sorted(man["files"].items())
               if f["kind"] == "audio" and f.get("probe")]
@@ -248,6 +249,12 @@ def analyze(cfg, take_dir: Path, man: dict, decode=None, log=print) -> None:
     questions += man.get("conflicts", [])
     man["questions"], man["notes"] = questions, notes
     set_status(cfg, man)
+
+
+def proxy_notes(man: dict) -> list:
+    """A proxy made with a caveat (an HDR clip without its tone-map) is a note on the take."""
+    return [f"{rel}: {rec['note']}" for rel, rec in sorted(man["proxies"].items())
+            if rec.get("note") and man["files"].get(rel, {}).get("kind") == "video"]
 
 
 def proxy_path(cfg, tid: str, rel: str) -> Path:
@@ -305,6 +312,7 @@ def run_proxy(cfg, take_dir: Path, rel: str, log=print) -> dict:
     except Exception as e:  # recorded, so the same job isn't offered forever
         rec = {"status": "failed", "reason": f"{type(e).__name__}: {e}"}
     man["proxies"][rel] = rec
+    man["notes"] += [n for n in proxy_notes(man) if n not in man["notes"]]
     set_status(cfg, man)
     man["updated_at"] = iso(utcnow())
     write_json(manifest_path(take_dir), man)

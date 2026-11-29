@@ -194,8 +194,16 @@ def cmd_check(cfg, args):
         except (OSError, subprocess.TimeoutExpired) as e:
             nv, why = False, type(e).__name__
         _ok("NVENC test encode", nv, why or "h264_nvenc works", warn=True)
-    state, msg = proxy.lut_state(cfg)
-    _ok(f"Apple Log LUT ({state})", state == "ok", msg, warn=True)
+    if os.access(cfg.ffmpeg, os.X_OK):
+        tm = proxy.has_filters(cfg.ffmpeg)
+        _ok("HDR tone-map (zscale, tonemap)", tm, "HLG and PQ proxies are tone-mapped to Rec.709"
+            if tm else "missing: HLG and PQ proxies will be made without it and look washed out",
+            warn=True)
+    if cfg.default_color == "apple_log":
+        state, msg = proxy.lut_state(cfg)
+        _ok(f"Apple Log LUT ({state})", state == "ok", msg, warn=True)
+    else:
+        _ok("Apple Log LUT", True, f"not needed: the stated format is {cfg.default_color}")
     try:
         free = spool.free_bytes(cfg.root_path)
         _ok("free space", free > 50e9, spool.gb(free), warn=True)

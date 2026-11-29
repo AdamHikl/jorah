@@ -11,20 +11,24 @@ spool/<take>/take.json ──> prepare: 16 kHz audio, silences, transcript (cach
 Jorah or Adam ──────────> edit/selection.json   phrase IDs only, never timestamps
 Adam (optional) ────────> edit/overrides.json   cut_phrases / keep_phrases
 compile ──> edit/edl.json   frames computed by code, no cut inside a word, checksums checked
-render  ──> render/master.mp4 (4K BT.709, Mac WAV, two-pass loudnorm) + render/master.srt
+render  ──> render/master.mp4 (4K BT.709, HDR tone-mapped, Mac WAV, two-pass loudnorm) + render/master.srt
 gates   ──> evidence/gates.json   any "unknown" or "fail" blocks ok
 export  ──> render/<take>.otio    open in DaVinci Resolve 18.5+
 ```
 
 `run` resumes from `state.json` and pauses at `needs_selection` until `edit/selection.json` exists.
 
-## Status (2026-11-28)
+## Status (2026-11-28, HDR 2026-11-29)
 
 - Done: source and unit tests on `main` (`just check` runs them). Tests use fake runners and a fake
   transcriber: no model, no network, no ffmpeg.
 - Open: install of faster-whisper and the model, the real-ffmpeg test on the PC, a real take end to
   end, Adam's review of the port, and opening the `.otio` in Resolve (file paths are PC Linux paths,
   so relinking on the Mac is untested).
+- 2026-11-29: HLG and PQ clips are tone-mapped to BT.709 in the render (`zscale`, `tonemap`
+  Hable). The unit tests passed on the PC, and the master's tone-map chain ran there at 42 fps on a
+  4K 10-bit HLG test clip (`docs/evidence/25/2026-11-29-hdr-pc-tests.md`). Without `zscale` the
+  render fails rather than writing a washed-out master tagged BT.709.
 
 Below, `<pc>` stands for the ssh command and target in `docs/runbooks/jorah-on-pc.md`. Run root
 steps in a Terminal attached to no agent.

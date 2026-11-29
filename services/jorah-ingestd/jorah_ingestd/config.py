@@ -4,6 +4,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+COLORS = ("hlg", "pq", "apple_log", "rec709")
 DEFAULTS = {
     "root": "/srv/jorah-media",
     # A take is ready once nothing in it has changed for this long (ADR 0013, point 1).
@@ -11,10 +12,12 @@ DEFAULTS = {
     "poll_s": 10,
     # Ingest refuses a take when free space is below this many times the take's size.
     "space_factor": 3.0,
-    # Adam, 2026-11-28: "HEVC, apple log, 30fps". Used when a clip's metadata doesn't say.
-    "default_color": "apple_log",
+    # The stated format, used when a clip's metadata doesn't say; a clip tagged otherwise is asked
+    # about. Adam, 2026-11-29: Rec.2020 HDR in Blackmagic Camera (HLG; the tags decide), which
+    # replaced "HEVC, apple log, 30fps" of 2026-11-28. One of hlg, pq, apple_log, rec709.
+    "default_color": "hlg",
     "lut_path": "/srv/jorah-media/luts/apple-log-to-rec709.cube",
-    # The LUT's SHA-256, pinned by `install-ingestd.sh --pin-lut`. Until it is set, Apple Log
+    # Only Apple Log clips use the LUT. Its SHA-256, pinned by `install-ingestd.sh --pin-lut`. Until it is set, Apple Log
     # proxies wait: an unpinned LUT is never used.
     "lut_sha256": None,
     # Clocks on the iPhone and the Mac may differ by this much when pairing by start time.
@@ -75,8 +78,8 @@ def load(path=None, overrides=None) -> Config:
         values.update(data)
     if overrides:
         values.update(overrides)
-    if values["default_color"] not in ("apple_log", "rec709"):
-        raise ValueError("default_color must be apple_log or rec709")
+    if values["default_color"] not in COLORS:
+        raise ValueError(f"default_color must be one of {', '.join(COLORS)}")
     if values["settle_s"] < 5 or values["space_factor"] < 1:
         raise ValueError("settle_s must be at least 5 and space_factor at least 1")
     return Config(values)

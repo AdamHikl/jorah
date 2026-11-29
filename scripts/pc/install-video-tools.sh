@@ -417,7 +417,8 @@ part_youtube() {
   else do_ install -d -o jorah -g jorah -m 755 "$ROOT/outbox"; fi
   if [ "$DRY" = 0 ]; then
     "$YT_VENV/bin/python" -I -c 'import googleapiclient, google.auth, google_auth_oauthlib
-print("  google-api-python-client", googleapiclient.__version__, "google-auth", google.auth.__version__)'
+from importlib.metadata import version   # googleapiclient has no __version__
+print("  google-api-python-client", version("google-api-python-client"), "google-auth", version("google-auth"))'
     runuser -u jorah -- "$YT_VENV/bin/jorah-youtube" --help >/dev/null && say "  $YT_VENV/bin/jorah-youtube --help as jorah: ok"
     done_ "youtube: $YT_VENV and the CLI; outbox $ROOT/outbox. Not done: the Gateway plugin and restart"
   else

@@ -1,0 +1,15 @@
+# NOT INSTALLED. Preview for issue #34; enabling it needs Adam's yes (a schedule).
+# Every day at 11:05 PC time: after YouTube's Pacific day has closed (09:00 in Prague), clear of the
+# 08:20 and 14:20 Gateway restarts, the 03:40 watch and the 04:30 backup. Persistent= runs a missed
+# day when the PC comes back.
+[Unit]
+Description=Jorah: daily YouTube snapshot (#34)
+
+[Timer]
+OnCalendar=*-*-* 11:05:00
+Persistent=true
+RandomizedDelaySec=5min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

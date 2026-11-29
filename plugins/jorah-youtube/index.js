@@ -49,8 +49,8 @@ export function packSpec(p) {
 
 export default {
   id: "jorah-youtube",
-  name: "Jorah YouTube (phase A)",
-  description: "Read-only YouTube channel and analytics reads, and the upload pack for Adam's hand upload.",
+  name: "Jorah YouTube",
+  description: "Read-only YouTube channel and analytics reads, stored milestone reports and growth notes, and the upload pack for Adam's hand upload.",
   register(api) {
     const cfg = api.pluginConfig ?? {};
     const cli = {
@@ -59,6 +59,7 @@ export default {
       home: cfg.home ?? "/home/jorah",
       timeoutMs: Number.isInteger(cfg.timeoutMs) ? Math.min(120000, Math.max(5000, cfg.timeoutMs)) : 30000,
     };
+    const storeFile = cfg.storeFile ?? "/home/jorah/.local/share/jorah-youtube/analytics.sqlite";
     const packTimeoutMs = Number.isInteger(cfg.packTimeoutMs) ? Math.min(1800000, Math.max(30000, cfg.packTimeoutMs)) : 600000;
     const rendersDir = cfg.rendersDir ?? "/srv/jorah-media/renders";
     const outboxDir = cfg.outboxDir ?? "/srv/jorah-media/outbox";
@@ -117,6 +118,37 @@ export default {
         return read("youtube_retention", argv, shape.retention, { note: UNKNOWN_NOTE });
       },
     }), { name: "youtube_retention" });
+
+    // #34: stored reports and growth notes, read from the private store only. They never call
+    // YouTube, so a slow or failed API can't change them; the daily snapshot (a timer, Adam's yes)
+    // builds them. A missing one is not_found, never an empty report.
+    api.registerTool(() => ({
+      name: "youtube_report",
+      label: "A video's milestone report",
+      description: "The stored 48h, 7d or 28d report for one video (read-only): views, watch time, retention at 0:30, half and end, "
+        + "the EDL segments that lost the most viewers, traffic sources, and the channel median at the same milestone. "
+        + "Unknown numbers are null. Includes `text` for chat or Studio mode. Needs the video's 11-character id from youtube_videos.",
+      parameters: { type: "object", additionalProperties: false, required: ["video", "milestone"], properties: {
+        video: { type: "string", pattern: "^[A-Za-z0-9_-]{11}$" }, milestone: { enum: ["48h", "7d", "28d"] } } },
+      execute(_id, p) {
+        if (!/^[A-Za-z0-9_-]{11}$/.test(String(p?.video)) || !["48h", "7d", "28d"].includes(p?.milestone)) {
+          return reply({ v: 1, status: "refused", reason: "video must be an 11-character id and milestone 48h, 7d or 28d" });
+        }
+        return read("youtube_report", ["--store", storeFile, "report", "--video", p.video, "--milestone", p.milestone, "--stored"], shape.report, { note: UNKNOWN_NOTE });
+      },
+    }), { name: "youtube_report" });
+
+    api.registerTool(() => ({
+      name: "youtube_growth_notes",
+      label: "Monthly growth notes",
+      description: "The stored growth notes for a month (YYYY-MM, read-only). Every claim is tagged [verified: channel data], "
+        + "[verified: <YouTube Help link>] or [inference]; say the tag when you repeat a claim. They end with 3 things to try in the next video.",
+      parameters: { type: "object", additionalProperties: false, required: ["month"], properties: { month: { type: "string", pattern: "^\\d{4}-(0[1-9]|1[0-2])$" } } },
+      execute(_id, p) {
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(p?.month))) return reply({ v: 1, status: "refused", reason: "month must be YYYY-MM" });
+        return read("youtube_growth_notes", ["--store", storeFile, "growth", "--month", p.month, "--stored"], shape.growth);
+      },
+    }), { name: "youtube_growth_notes" });
 
     api.registerTool(() => ({
       name: "youtube_pack",

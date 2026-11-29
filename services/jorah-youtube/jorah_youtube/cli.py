@@ -8,6 +8,15 @@
   reporting-check                 which Reporting API report types the channel is offered
   pack                            the upload pack; reads its spec as JSON on stdin
 
+Issue #34, the private analytics store (--store, default ~/.local/share/jorah-youtube/analytics.sqlite):
+  snapshot                        every video's numbers into the store (a failed pull is stored as such)
+  diff                            what changed between the two newest snapshots
+  link --video ID --edl FILE      ties a video to its rough-cut edit/edl.json (segment times and beats)
+  report --video ID --milestone M the 48h, 7d or 28d report; --stored only reads the stored one
+  due                             which reports are due and not built yet
+  growth --month YYYY-MM          the monthly growth notes; --stored only reads the stored ones
+  daily                           what the daily timer runs: snapshot, due reports, last month's notes
+
 Every read prints one JSON object on stdout: {"v": 1, "status": ...}. Failures are classified
 (signed_out, not_set_up, quota, unavailable, refused, not_found); no traceback, Google error text,
 token or client secret is ever printed.
@@ -17,7 +26,10 @@ import json
 import os
 import sys
 
-from . import auth, pack, reads
+import datetime as dt
+from pathlib import Path
+
+from . import auth, growth, pack, reads, report, snapshot, store
 
 DEFAULT_TOKEN = os.path.expanduser("~/.config/jorah-youtube/token.json")
 SIGNED_OUT_HINT = "the YouTube sign-in needs renewing: Adam runs jorah-youtube sign-in"
@@ -85,6 +97,7 @@ def emit(body, out):
 def parser():
     p = argparse.ArgumentParser(prog="jorah-youtube", description="Jorah's read-only YouTube CLI (phase A)")
     p.add_argument("--token", default=os.environ.get("JORAH_YOUTUBE_TOKEN", DEFAULT_TOKEN), help="the token file (mode 600)")
+    p.add_argument("--store", default=os.environ.get("JORAH_YOUTUBE_STORE", store.DEFAULT_STORE), help="the private analytics store (mode 600, outside every repo)")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("sign-in")
     s.add_argument("--client-secrets", required=True, help="the Desktop OAuth client JSON, outside every repo")
@@ -101,10 +114,24 @@ def parser():
     k = sub.add_parser("pack")
     k.add_argument("--renders", required=True)
     k.add_argument("--outbox", required=True)
+    sub.add_parser("snapshot")
+    sub.add_parser("diff")
+    ln = sub.add_parser("link")
+    ln.add_argument("--video", required=True)
+    ln.add_argument("--edl", required=True)
+    r = sub.add_parser("report")
+    r.add_argument("--video", default="latest")
+    r.add_argument("--milestone", required=True, choices=sorted(report.MILESTONES))
+    r.add_argument("--stored", action="store_true", help="only read the stored report; no YouTube call")
+    sub.add_parser("due")
+    g = sub.add_parser("growth")
+    g.add_argument("--month", required=True)
+    g.add_argument("--stored", action="store_true", help="only read the stored notes")
+    sub.add_parser("daily")
     return p
 
 
-def run(argv, services=None, stdin=None, out=None):
+def run(argv, services=None, stdin=None, out=None, now=None):
     out = out or sys.stdout
     args = parser().parse_args(argv)
     if args.cmd == "sign-in":
@@ -124,6 +151,8 @@ def run(argv, services=None, stdin=None, out=None):
         except OSError:
             emit({"status": "unavailable", "reason": "the pack couldn't be written to the outbox"}, out)
             return 1
+    if args.cmd in INSIGHTS:
+        return insights(args, services, out, now)
     try:
         services = services or real_services(args.token)
         if args.cmd == "channel":
@@ -147,3 +176,138 @@ def run(argv, services=None, stdin=None, out=None):
 
 def main():
     return run(sys.argv[1:])
+
+
+# --- issue #34: snapshots, reports and growth notes ------------------------------------------------
+
+INSIGHTS = {"snapshot", "diff", "link", "report", "due", "growth", "daily"}
+EDL_MAX = 5_000_000
+
+
+def _link(st, args, now):
+    if not reads.VIDEO_ID.match(args.video):
+        return {"status": "refused", "reason": "video must be an 11-character YouTube id"}
+    p = Path(args.edl)
+    if p.is_symlink() or not p.is_file() or p.stat().st_size > EDL_MAX:
+        return {"status": "refused", "reason": "the EDL must be a plain file under 5 MB"}
+    raw = p.read_bytes()
+    try:
+        segs = report.edl_segments(json.loads(raw))
+    except ValueError as e:
+        return {"status": "refused", "reason": str(e)[:120]}
+    st.link_edl(args.video, report.edl_sha256(raw), segs, now)
+    return {"status": "ok", "video_id": args.video, "segments": len(segs), "seconds": segs[-1]["end_s"]}
+
+
+def _due(st, now):
+    out = []
+    for v in st.known_videos():
+        if v["privacy"] not in ("public", "unlisted"):
+            continue
+        for m in report.MILESTONES:
+            if not report.is_due(v["published"], m, now):
+                continue
+            rep = st.report(v["video_id"], m)
+            # A partial report (built before Analytics caught up) is rebuilt once, when its window is complete.
+            complete = rep is not None and rep.get("partial") and \
+                now.date() >= dt.date.fromisoformat(rep["window"]["end"]) + dt.timedelta(days=report.LAG_DAYS)
+            if rep is None or complete:
+                out.append({"video_id": v["video_id"], "milestone": m, "title": v["title"], "rebuild": rep is not None})
+    return out
+
+
+def _report(st, services, video_id, milestone, now):
+    vid = video_id
+    if vid != "latest" and not reads.VIDEO_ID.match(vid):
+        return {"status": "refused", "reason": "video must be \"latest\" or an 11-character YouTube id"}
+    yt, an = services["youtube"](), services["analytics"]()
+    if vid == "latest":
+        v = reads.one_video(yt, "latest")
+        if v["status"] != "ok":
+            return v
+        vid = v["video"]["id"]
+    snap = st.latest_video(vid) or {}
+    link = st.edl(vid)
+    body = report.fetch_and_build(yt, an, vid, milestone, link["segments"] if link else None, st.titles(vid),
+                                  st.reports(milestone), snap.get("thumbnail_url"), now.date())
+    if body.get("status") == "ok":
+        st.save_report(body["report"], now)
+        body["text"] = report.text(body["report"])
+    return body
+
+
+def _growth(st, month, now):
+    notes = growth.build(st.reports(), month, now.date())
+    st.save_growth(month, notes, now)
+    return {"status": "ok", "notes": notes, "text": growth.text(notes)}
+
+
+def insights(args, services, out, now=None):
+    now = now or store.now_utc()
+    try:
+        st = store.Store(args.store)
+    except store.StoreRefused as e:
+        emit({"status": "refused", "reason": e.reason}, out)
+        return 3
+    except OSError:
+        emit({"status": "unavailable", "reason": "the analytics store couldn't be opened"}, out)
+        return 1
+    try:
+        body = _insights(st, args, services, now)
+    except ValueError as e:
+        msg = str(e)
+        body = {"status": "refused", "reason": msg[:120]} if msg.startswith(("month", "milestone", "dates")) else \
+            {"status": "unavailable", "reason": "YouTube's answer had an unexpected shape"}
+    except Exception as e:  # noqa: BLE001 - classified, never printed
+        status, reason = classify(e)
+        body = {"status": status, "reason": reason}
+    finally:
+        st.close()
+    emit(body, out)
+    return 0 if body.get("status") == "ok" else 1
+
+
+def _insights(st, args, services, now):
+    cmd = args.cmd
+    if cmd == "diff":
+        cur, prev = st.latest_two_runs()
+        return snapshot.diff(prev, st.run_videos(prev["run_id"]) if prev else {}, cur, st.run_videos(cur["run_id"]) if cur else {})
+    if cmd == "link":
+        return _link(st, args, now)
+    if cmd == "due":
+        due = _due(st, now)
+        return {"status": "ok", "count": len(due), "due": due}
+    if cmd == "report" and args.stored:
+        if args.video == "latest" or not reads.VIDEO_ID.match(args.video):
+            return {"status": "refused", "reason": "a stored report needs an 11-character video id"}
+        rep = st.report(args.video, args.milestone)
+        return {"status": "ok", "report": rep, "text": report.text(rep)} if rep else {"status": "not_found", "reason": "no stored report for that video and milestone yet"}
+    if cmd == "growth" and args.stored:
+        if not growth.MONTH.match(args.month):
+            raise ValueError("month is YYYY-MM")
+        notes = st.growth(args.month)
+        return {"status": "ok", "notes": notes, "text": growth.text(notes)} if notes else {"status": "not_found", "reason": "no growth notes stored for that month"}
+    if cmd == "growth":
+        return _growth(st, args.month, now)
+    services = services or real_services(args.token)
+    if cmd == "report":
+        return _report(st, services, args.video, args.milestone, now)
+    # snapshot and daily
+    status, reason, rows = snapshot.take(services["youtube"](), services["analytics"](), classify, now)
+    run_id = snapshot.save(st, status, reason, rows, now)
+    body = {"status": "ok", "snapshot": {"run_id": run_id, "status": status, "reason": reason, "videos": len(rows),
+                                         "analytics_unknown": sum(1 for r in rows if r["analytics_status"] != "ok")}}
+    if cmd == "snapshot":
+        return body if status == "ok" else {**body, "status": status, "reason": reason}
+    built, failed = [], []
+    for d in _due(st, now) if status == "ok" else []:
+        r = _report(st, services, d["video_id"], d["milestone"], now)
+        (built if r.get("status") == "ok" else failed).append({"video_id": d["video_id"], "milestone": d["milestone"], "status": r.get("status")})
+    body["reports_built"], body["reports_failed"] = built, failed
+    last_month = (now.date().replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
+    if st.growth(last_month) is None and st.reports():
+        _growth(st, last_month, now)
+        body["growth_notes"] = last_month
+    if status != "ok":
+        body["status"], body["reason"] = status, reason
+    return body

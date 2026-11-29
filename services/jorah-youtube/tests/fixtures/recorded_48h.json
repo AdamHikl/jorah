@@ -1,0 +1,17 @@
+{
+  "_about": "YouTube API answers in the shapes recorded from the Data API v3 and Analytics API v2 docs, for video dQw4w9WgXcQ (8:12) over its first 2 days. Made-up channel, no real numbers.",
+  "metrics": {"kind": "youtubeAnalytics#resultTable",
+    "columnHeaders": [{"name": "views", "columnType": "METRIC", "dataType": "INTEGER"}, {"name": "estimatedMinutesWatched", "columnType": "METRIC", "dataType": "INTEGER"},
+                      {"name": "averageViewDuration", "columnType": "METRIC", "dataType": "INTEGER"}, {"name": "averageViewPercentage", "columnType": "METRIC", "dataType": "FLOAT"},
+                      {"name": "subscribersGained", "columnType": "METRIC", "dataType": "INTEGER"}],
+    "rows": [[420, 1610, 230, 46.7, 9]]},
+  "sources": {"kind": "youtubeAnalytics#resultTable",
+    "columnHeaders": [{"name": "insightTrafficSourceType", "columnType": "DIMENSION", "dataType": "STRING"}, {"name": "views", "columnType": "METRIC", "dataType": "INTEGER"},
+                      {"name": "estimatedMinutesWatched", "columnType": "METRIC", "dataType": "INTEGER"}],
+    "rows": [["SUBSCRIBER", 210, 900], ["YT_SEARCH", 126, 450], ["RELATED_VIDEO", 84, 260]]},
+  "retention": {"kind": "youtubeAnalytics#resultTable",
+    "columnHeaders": [{"name": "elapsedVideoTimeRatio", "columnType": "DIMENSION", "dataType": "FLOAT"}, {"name": "audienceWatchRatio", "columnType": "METRIC", "dataType": "FLOAT"},
+                      {"name": "relativeRetentionPerformance", "columnType": "METRIC", "dataType": "FLOAT"}],
+    "rows": [[0.0, 1.0, 0.5], [0.05, 0.62, 0.48], [0.1, 0.58, 0.5], [0.25, 0.52, 0.52], [0.4, 0.47, 0.55], [0.5, 0.40, 0.5],
+             [0.6, 0.36, 0.5], [0.75, 0.31, 0.49], [0.9, 0.22, 0.45], [1.0, 0.18, 0.45]]}
+}

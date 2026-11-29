@@ -84,3 +84,76 @@ export function pack(b) {
     video_sha256: typeof b.video_sha256 === "string" && /^[0-9a-f]{64}$/.test(b.video_sha256) ? b.video_sha256 : null,
   };
 }
+
+// --- #34: stored reports and growth notes (read from the private store, no YouTube call) ---------
+
+const MILESTONE = new Set(["48h", "7d", "28d"]);
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const SEG_ID = /^[A-Za-z0-9_-]{1,40}$/;
+const TAG = /^(\[verified: channel data\]|\[inference\]|(\[inference\] from )?\[verified: https:\/\/support\.google\.com\/youtube\/answer\/\d{1,12}\])$/;
+const COMPARED = ["views", "watch_minutes", "avg_view_duration_s", "avg_percentage_viewed", "subscribers_gained"];
+const signed = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const ratio = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null);
+const keys = (a, n) => strings(a, 60, n).filter((k) => /^[a-z_]+$/.test(k));
+
+/** Multi-line text for chat or Studio mode: each line cleaned, at most `lines` lines and `max` characters. */
+export function block(v, max = 4000, lines = 60) {
+  if (typeof v !== "string") return null;
+  const out = v.split("\n").slice(0, lines).map((l) => (l.trim() ? (str(l, 400) ?? "") : "")).join("\n").trim();
+  return out ? (out.length > max ? `${out.slice(0, max - 1)}…` : out) : null;
+}
+
+export function report(b) {
+  const r = b.report ?? {};
+  const m = r.metrics ?? {};
+  const ret = r.retention ?? {};
+  const segs = Array.isArray(ret.segments) ? ret.segments : [];
+  const drops = (Array.isArray(ret.biggest_drops) ? ret.biggest_drops : []).slice(0, 3).map((id) => segs.find((s) => s?.id === id)).filter(Boolean)
+    .map((s) => ({ id: SEG_ID.test(String(s.id)) ? s.id : null, beat: str(s.beat, 60), start_s: num(s.start_s), end_s: num(s.end_s), lost: signed(s.lost) }));
+  const sources = r.traffic?.status === "ok" && Array.isArray(r.traffic.sources)
+    ? r.traffic.sources.slice(0, 25).map((s) => ({ source: SOURCE.test(String(s?.source)) ? s.source : "OTHER_UNLISTED", views: num(s?.views), share: ratio(s?.share) }))
+    : null;
+  const baseline = Object.fromEntries(COMPARED.map((k) => {
+    const x = r.baseline?.[k] ?? {};
+    return [k, { channel_median: num(x.channel_median), videos_in_median: int(x.videos_in_median) ?? 0, ratio: num(x.ratio) }];
+  }));
+  const metrics = Object.fromEntries(COMPARED.map((k) => [k, num(m[k])]));
+  const history = Array.isArray(r.title_and_thumbnail?.title_history)
+    ? r.title_and_thumbnail.title_history.slice(0, 10).map((h) => ({ title: str(h?.title, 100), first_seen: date(h?.first_seen) })) : [];
+  return {
+    report: {
+      video_id: typeof r.video_id === "string" && VIDEO_ID.test(r.video_id) ? r.video_id : null,
+      milestone: MILESTONE.has(r.milestone) ? r.milestone : null,
+      window: range(r.window),
+      partial: r.partial !== false,
+      built_on: date(r.built_on),
+      title: str(r.video?.title, 100),
+      title_history: history,
+      metrics,
+      retention: {
+        status: ret.status === "ok" ? "ok" : "unknown",
+        at_30s: ratio(ret.at_30s), at_half: ratio(ret.at_half), at_end: ratio(ret.at_end),
+        segments_status: str(ret.segments_status, 200), biggest_drops: drops,
+      },
+      traffic_sources: sources,
+      baseline,
+      unknown: [...new Set([...keys(r.unknown, 20), ...COMPARED.filter((k) => metrics[k] === null)])],
+    },
+    text: block(b.text),
+  };
+}
+
+const claims = (a, n) => (Array.isArray(a) ? a.slice(0, n).map((c) => ({ text: str(c?.text, 300), tag: TAG.test(String(c?.tag)) ? c.tag : "[inference]" })).filter((c) => c.text) : []);
+
+export function growth(b) {
+  const g = b.notes && !Array.isArray(b.notes) ? b.notes : {};  // the CLI's `growth` answer keeps the notes under `notes`
+  return {
+    growth_notes: {
+      month: MONTH.test(String(g.month)) ? g.month : null,
+      videos_considered: int(g.videos_considered), videos_this_month: int(g.videos_this_month),
+      findings: claims(g.findings, 20), docs: claims(g.docs, 8), inferences: claims(g.inferences, 6), try_next: claims(g.try_next, 3),
+      unknown: strings(g.unknown, 200, 10),
+    },
+    text: block(b.text),
+  };
+}

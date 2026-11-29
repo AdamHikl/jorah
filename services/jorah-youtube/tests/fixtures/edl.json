@@ -1,0 +1,8 @@
+{"schema": 1, "fps": "30", "target_seconds": 492, "hard_length": false, "computed_seconds": 492.0,
+ "segments": [
+  {"id": "seg01", "source": "a", "phrase_ids": ["p1"], "in_frame": 0, "out_frame": 750, "pad_ms": [0, 0], "reason": "private: model's reason text", "beat": "cold open", "override": false},
+  {"id": "seg02", "source": "a", "phrase_ids": ["p2"], "in_frame": 900, "out_frame": 6150, "pad_ms": [0, 0], "reason": "x", "beat": "demo: calendar", "override": false},
+  {"id": "seg03", "source": "a", "phrase_ids": ["p3"], "in_frame": 7000, "out_frame": 12400, "pad_ms": [0, 0], "reason": "x", "beat": "setup walkthrough", "override": false},
+  {"id": "seg04", "source": "a", "phrase_ids": ["p4"], "in_frame": 13000, "out_frame": 16360, "pad_ms": [0, 0], "reason": "x", "beat": "outro <b>", "override": false}
+ ],
+ "chapters": [], "captions": {"mode": "sidecar", "burn": false}, "music": [], "overlays": []}

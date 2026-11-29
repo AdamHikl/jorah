@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "jorah-youtube/result/v1",
-  "title": "What a jorah-youtube tool (youtube_channel, youtube_videos, youtube_video_stats, youtube_retention, youtube_pack) hands Jorah",
-  "description": "One schema for all five tools: v and status always; the rest by tool. A null number is unknown (YouTube didn't give it), never zero.",
+  "title": "What a jorah-youtube tool (youtube_channel, youtube_videos, youtube_video_stats, youtube_retention, youtube_report, youtube_growth_notes, youtube_pack) hands Jorah",
+  "description": "One schema for all seven tools: v and status always; the rest by tool. A null number is unknown (YouTube didn't give it), never zero.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -494,6 +494,606 @@
         "null"
       ],
       "pattern": "^[0-9a-f]{64}$"
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "video_id",
+        "milestone",
+        "window",
+        "partial",
+        "built_on",
+        "title",
+        "title_history",
+        "metrics",
+        "retention",
+        "traffic_sources",
+        "baseline",
+        "unknown"
+      ],
+      "properties": {
+        "video_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]{11}$"
+        },
+        "milestone": {
+          "enum": [
+            "48h",
+            "7d",
+            "28d",
+            null
+          ]
+        },
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "start",
+            "end"
+          ],
+          "properties": {
+            "start": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "end": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "built_on": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        },
+        "title_history": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "first_seen"
+            ],
+            "properties": {
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 100
+              },
+              "first_seen": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              }
+            }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "views",
+            "watch_minutes",
+            "avg_view_duration_s",
+            "avg_percentage_viewed",
+            "subscribers_gained"
+          ],
+          "properties": {
+            "views": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "watch_minutes": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "avg_view_duration_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "avg_percentage_viewed": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "subscribers_gained": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        },
+        "retention": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "at_30s",
+            "at_half",
+            "at_end",
+            "segments_status",
+            "biggest_drops"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "ok",
+                "unknown"
+              ]
+            },
+            "at_30s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "at_half": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "at_end": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "segments_status": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "biggest_drops": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "beat",
+                  "start_s",
+                  "end_s",
+                  "lost"
+                ],
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                  },
+                  "beat": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 60
+                  },
+                  "start_s": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "end_s": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "lost": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "traffic_sources": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 25,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "views",
+              "share"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "pattern": "^[A-Z_]{2,40}$"
+              },
+              "views": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "share": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        },
+        "baseline": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "views",
+            "watch_minutes",
+            "avg_view_duration_s",
+            "avg_percentage_viewed",
+            "subscribers_gained"
+          ],
+          "properties": {
+            "views": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "channel_median",
+                "videos_in_median",
+                "ratio"
+              ],
+              "properties": {
+                "channel_median": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "videos_in_median": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ratio": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              }
+            },
+            "watch_minutes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "channel_median",
+                "videos_in_median",
+                "ratio"
+              ],
+              "properties": {
+                "channel_median": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "videos_in_median": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ratio": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              }
+            },
+            "avg_view_duration_s": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "channel_median",
+                "videos_in_median",
+                "ratio"
+              ],
+              "properties": {
+                "channel_median": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "videos_in_median": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ratio": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              }
+            },
+            "avg_percentage_viewed": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "channel_median",
+                "videos_in_median",
+                "ratio"
+              ],
+              "properties": {
+                "channel_median": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "videos_in_median": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ratio": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              }
+            },
+            "subscribers_gained": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "channel_median",
+                "videos_in_median",
+                "ratio"
+              ],
+              "properties": {
+                "channel_median": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "videos_in_median": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ratio": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "unknown": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]{1,60}$"
+          }
+        }
+      },
+      "description": "youtube_report: a stored 48h/7d/28d report (#34). Null is unknown, never 0."
+    },
+    "growth_notes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "month",
+        "videos_considered",
+        "videos_this_month",
+        "findings",
+        "docs",
+        "inferences",
+        "try_next",
+        "unknown"
+      ],
+      "properties": {
+        "month": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+        },
+        "videos_considered": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "videos_this_month": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text",
+              "tag"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "tag": {
+                "type": "string",
+                "pattern": "^(\\[verified: channel data\\]|\\[inference\\]|(\\[inference\\] from )?\\[verified: https://support\\.google\\.com/youtube/answer/\\d{1,12}\\])$"
+              }
+            }
+          }
+        },
+        "docs": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text",
+              "tag"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "tag": {
+                "type": "string",
+                "pattern": "^(\\[verified: channel data\\]|\\[inference\\]|(\\[inference\\] from )?\\[verified: https://support\\.google\\.com/youtube/answer/\\d{1,12}\\])$"
+              }
+            }
+          }
+        },
+        "inferences": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text",
+              "tag"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "tag": {
+                "type": "string",
+                "pattern": "^(\\[verified: channel data\\]|\\[inference\\]|(\\[inference\\] from )?\\[verified: https://support\\.google\\.com/youtube/answer/\\d{1,12}\\])$"
+              }
+            }
+          }
+        },
+        "try_next": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text",
+              "tag"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "tag": {
+                "type": "string",
+                "pattern": "^(\\[verified: channel data\\]|\\[inference\\]|(\\[inference\\] from )?\\[verified: https://support\\.google\\.com/youtube/answer/\\d{1,12}\\])$"
+              }
+            }
+          }
+        },
+        "unknown": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      "description": "youtube_growth_notes: one month's notes (#34). Every claim carries its tag."
+    },
+    "text": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 4000,
+      "description": "youtube_report and youtube_growth_notes: the same content as Markdown for chat or Studio mode"
     }
   }
 }

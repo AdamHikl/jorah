@@ -1,7 +1,7 @@
 # Jorah on YouTube, phase A: reads and the upload pack
 
 Issue #31, ADR 0013 point 7. **State: source and unit tests only.** `services/jorah-youtube` (the
-Python CLI, 32 tests), `plugins/jorah-youtube` (5 tools, 11 tests), `packages/contracts/youtube`
+Python CLI), `plugins/jorah-youtube` (7 tools with #34), `packages/contracts/youtube`
 (the result schema), and the guard's new tools in `config/permission-matrix.json`. Nothing is
 installed, no Google Cloud project, client or token exists, and the live Gateway is unchanged. Every
 step below needs Adam's yes. Studio edits (phase B, #32) and uploads (phase C, #33) are separate.
@@ -14,6 +14,8 @@ step below needs Adam's yes. Studio edits (phase B, #32) and uploads (phase C, #
 | `youtube_videos` (max 1-25) | Newest uploads: id, title, published, privacy, schedule, duration, public views, likes, comments | taintRead |
 | `youtube_video_stats` (video: `latest` or an id; optional start/end) | Views, watch minutes, average view duration, average percentage viewed, subscribers gained, traffic sources | taintRead |
 | `youtube_retention` (same) | Up to 100 retention points: share of the video, share still watching, compared with similar videos | taintRead |
+| `youtube_report` (video id, milestone 48h/7d/28d) | The stored milestone report (#34), from the private store only | taintRead |
+| `youtube_growth_notes` (month) | The stored monthly growth notes (#34), every claim tagged | taintRead |
 | `youtube_pack` | Builds the upload pack in the outbox, only after the leak gate passed on that exact file | localWrite |
 
 - **Unknown is null, never 0.** A number YouTube hid, didn't send or failed to give is null, and the
@@ -80,5 +82,70 @@ connections.
   least 7 days old. `services/jorah-youtube` copied in with `deploy_reviewed.py`; the CLI at
   `/opt/jorah-tools/youtube/bin/jorah-youtube`.
 - `/srv/jorah-media/outbox` created, owned by jorah, if #25's intake hasn't made it.
-- Then, separately: the `jorah-youtube` plugin installed on the Gateway, its five tools on main's
+- Then, separately: the `jorah-youtube` plugin installed on the Gateway, its seven tools on main's
   tool list, and a Gateway restart. The guard already knows the tools once this commit is live.
+
+## Insights: snapshot, milestone reports, growth notes (#34)
+
+Issue #34, ADR 0013 point 8. **State: source and unit tests only.** Nothing is installed or
+scheduled; it needs phase A's install and sign-in first.
+
+### Commands (all print one JSON line; exit 0 only on `ok`)
+
+| Command | What it does |
+|---|---|
+| `jorah-youtube snapshot` | Reads every upload (up to 200) with its public counters, the lifetime Analytics totals per video in one query, and traffic sources for the newest 50, and stores them as one run |
+| `jorah-youtube diff` | What changed between the last two runs, per video: views, likes, comments, watch time and the rest, new and gone videos, title and thumbnail changes |
+| `jorah-youtube link --video ID --edl render/edit/edl.json` | Links jorah-roughcut's EDL to the uploaded video. Only segment ids, beats (60 characters, cleaned) and times are stored, never the model's reasons |
+| `jorah-youtube report --video ID --milestone 48h\|7d\|28d [--stored]` | Builds (or with `--stored`, reads back) the report: views, watch time, average view, % viewed, subscribers; retention at 0:30, half and end; per EDL segment the share still watching at its start and end and the share lost; the 3 biggest drops; traffic sources with shares; title history and thumbnail; each number against the channel median at the same milestone |
+| `jorah-youtube due` | Reports that are due (milestone passed), and partial reports to rebuild once their window plus 3 days has passed |
+| `jorah-youtube growth --month YYYY-MM [--stored]` | Monthly growth notes from the stored reports |
+| `jorah-youtube daily` | What the timer runs: snapshot, then due reports (only if the snapshot worked), then last month's notes if missing |
+
+`--store PATH` (or `JORAH_YOUTUBE_STORE`) picks the store; the default is
+`~/.local/share/jorah-youtube/analytics.sqlite`. The CLI refuses a store inside any git checkout, a
+symlink, or a file other users can read (status `refused`, exit 3), and creates it 600 in a 700
+folder.
+
+The plugin's `youtube_report` (video id, milestone) and `youtube_growth_notes` (month) only read the
+store (`--stored`): they never call YouTube, and a missing report is `not_found`. Both are
+taintRead in the guard. Their answers carry `text`, Markdown for chat or the HUD's Studio mode.
+
+### Unknown, never 0
+
+- A failed pull is stored as a run with its status (`quota`, `signed_out`, `unavailable`...). A diff
+  across it gives every change as null and says which day failed.
+- If the Analytics query fails, the run keeps the public counters and each video's Analytics numbers
+  are null with the failure as `analytics_status`. A video YouTube leaves out of the answer is
+  `missing`: unknown, not zero.
+- A report window that ended less than 3 days ago is `partial` (Analytics lags) and is rebuilt once
+  by `daily`. Retention segments are unknown without a linked EDL, or when the EDL's length differs
+  from the video's by more than 2 s (wrong EDL). The channel median is unknown until another video
+  has a report at the same milestone. Impressions and click-through rate stay unknown (phase A).
+
+### Growth notes
+
+Every claim carries one tag: `[verified: channel data]` (a number computed from the stored
+reports), `[verified: <YouTube Help link>]` (a paraphrase of a YouTube creator doc, each page read on
+2026-11-29: answers 9314415, 7628154, 12340300 and 141805), or `[inference]` (Jorah's guess). The
+notes end with exactly 3 things to try in the next video, most grounded first. With too little data
+(fewer than 3 videos with both numbers) the correlation is listed as unknown instead of guessed.
+
+### Timer preview (not installed; needs Adam's yes)
+
+- Unit: `deploy/jorah-youtube-snapshot.service` (oneshot, `User=jorah`, home read-only except
+  `~jorah/.local/share/jorah-youtube`, no capabilities) and `deploy/jorah-youtube-snapshot.timer`.
+- Schedule: daily at 11:05 PC time, up to 5 min random delay, `Persistent=true`. Clear of the
+  02:20/08:20/14:20/20:20 Gateway restarts, the 03:40 watch and the 04:30 backup.
+- Runs: `jorah-youtube --token ~jorah/.config/jorah-youtube/token.json --store
+  ~jorah/.local/share/jorah-youtube/analytics.sqlite daily`.
+- Writes: only that SQLite file. No message, no upload, no Gateway change. Quota: about 1 channel
+  read, 1 playlist page per 50 uploads, 1 videos.list per 50, and up to 51 Analytics queries plus 3
+  per due report: far under the daily quota.
+- Steps, after phase A is installed and signed in: `sudo cp deploy/jorah-youtube-snapshot.* /etc/systemd/system/`,
+  `sudo systemctl daemon-reload`, then one manual run `sudo systemctl start jorah-youtube-snapshot.service`
+  and `journalctl -u jorah-youtube-snapshot -n 20` (expected: exit 0), then
+  `sudo systemctl enable --now jorah-youtube-snapshot.timer` and `systemctl list-timers jorah-youtube-snapshot.timer`
+  (expected: next run at 11:05). Adam types each sudo.
+- After the next upload: `jorah-youtube link --video <id> --edl <render>/edit/edl.json`, so its
+  48 h report can name the segments that lost viewers.

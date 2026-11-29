@@ -1,0 +1,29 @@
+# NOT INSTALLED. Preview for issue #34; installing it needs Adam's yes (a schedule).
+# Once a day, as jorah: `jorah-youtube daily` takes the channel snapshot (read-only scopes, the
+# phase A token), builds the 48h/7d/28d reports that are due, and last month's growth notes once.
+# It writes only the private store, ~jorah/.local/share/jorah-youtube/analytics.sqlite (mode 600,
+# outside every repo); it posts nothing, uploads nothing and changes nothing on YouTube or the
+# Gateway. A failed pull is stored as a failed run (unknown, never 0) and the unit exits 1.
+[Unit]
+Description=Jorah: daily YouTube snapshot, milestone reports and growth notes (#34)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=jorah
+Group=jorah
+Environment=HOME=/home/jorah LANG=C.UTF-8
+ExecStart=/opt/jorah-tools/youtube/bin/jorah-youtube --token /home/jorah/.config/jorah-youtube/token.json --store /home/jorah/.local/share/jorah-youtube/analytics.sqlite daily
+TimeoutStartSec=20min
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/jorah/.local/share/jorah-youtube
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=/run/WSL
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service

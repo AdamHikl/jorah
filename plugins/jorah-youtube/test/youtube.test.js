@@ -29,6 +29,21 @@ const ANSWERS = {
     unknown: ["subscribers_gained", "impressions", "impressions_ctr"], notes: ["Impressions and click-through rate are unknown."], extra: "dropped" },
   retention: { v: 1, status: "ok", video: VIDEO, range: { start: "2026-11-20", end: "2026-11-28" }, count: 2,
     points: [{ at: 0.01, at_s: 5, watch_ratio: 1, relative: 0.55 }, { at: 3, at_s: 1, watch_ratio: 1, relative: 1 }], notes: [] },
+  report: { v: 1, status: "ok", text: "**Jorah reads my calendar**, 48h report\n- Views 420 (channel median unknown)\u202e\n\n- Lost 34% in cold open (0:00-0:25).",
+    report: { v: 1, video_id: VID, milestone: "48h", window: { start: "2026-11-20", end: "2026-11-22" }, partial: false, built_on: "2026-11-26",
+      video: VIDEO, title_and_thumbnail: { title_history: [{ title: "Jorah reads my calendar", first_seen: "2026-11-21" }], thumbnail_url: null },
+      metrics: { views: 420, watch_minutes: 1610, avg_view_duration_s: 230, avg_percentage_viewed: 46.7, subscribers_gained: -3, invented: 1 },
+      retention: { status: "ok", at_30s: 0.61, at_half: 0.3, at_end: 7, segments_status: "ok", biggest_drops: ["seg01", "seg02"],
+        segments: [{ id: "seg01", beat: "cold open", start_s: 0, end_s: 25, lost: 0.34, reason: "private" }, { id: "seg02", beat: "demo", start_s: 25, end_s: 200, lost: -0.02 }] },
+      traffic: { status: "ok", sources: [{ source: "SUBSCRIBER", views: 210, share: 0.5 }, { source: "<b>", views: 1, share: 2 }] },
+      baseline: { views: { this: 420, channel_median: null, videos_in_median: 0, ratio: null } },
+      unknown: ["impressions", "impressions_ctr", "Not A Key"], notes: ["x"] } },
+  growth: { v: 1, status: "ok", text: "**Growth notes, 2026-11**",
+    notes: { v: 1, month: "2026-11", videos_considered: 2, videos_this_month: 1,
+      findings: [{ text: "\"Jorah\" at 28d: 500 views.", tag: "[verified: channel data]" }, { text: "Made up.", tag: "[verified: blog.example]" }],
+      docs: [{ text: "Judge CTR after many impressions.", tag: "[verified: https://support.google.com/youtube/answer/7628154]" }],
+      inferences: [], try_next: [{ text: "a", tag: "[inference]" }, { text: "b", tag: "[inference] from [verified: https://support.google.com/youtube/answer/12340300]" }, { text: "c", tag: "[inference]" }, { text: "d", tag: "[inference]" }],
+      unknown: ["impressions and click-through rate"] } },
 };
 
 /** A stand-in CLI that logs how it was run and answers from fixtures, or fails in a given way. */
@@ -46,7 +61,7 @@ if (mode === "garbage") { process.stdout.write("Traceback: token ya29.SECRET"); 
 if (mode === "shape") { process.stdout.write(JSON.stringify({ status: "great" })); process.exit(0); }
 if (mode === "slow") { setTimeout(() => process.exit(0), 20000); return; }
 const answers = ${JSON.stringify(ANSWERS)};
-const out = answers[argv[2]];
+const out = answers[argv.slice(2).find((a) => !a.startsWith("--") && answers[a])];
 if (!out) { process.exit(2); }
 process.stdout.write("noise line\\n" + JSON.stringify(out) + "\\n");
 `);
@@ -71,11 +86,11 @@ const withFake = (mode, extra = {}) => {
   return { cli, ...load({ cliPath: cli.bin, tokenFile: join(cli.dir, "token.json"), home: cli.dir, timeoutMs: 5000, ...extra }) };
 };
 
-test("the five tools, and the guard knows every one of them", () => {
+test("the seven tools, and the guard knows every one of them", () => {
   const { names } = withFake("ok");
-  assert.deepEqual(names, ["youtube_channel", "youtube_pack", "youtube_retention", "youtube_video_stats", "youtube_videos"]);
+  assert.deepEqual(names, ["youtube_channel", "youtube_growth_notes", "youtube_pack", "youtube_report", "youtube_retention", "youtube_video_stats", "youtube_videos"]);
   const matrix = JSON.parse(readFileSync(join(ROOT, "config", "permission-matrix.json"), "utf8"));
-  for (const t of ["youtube_channel", "youtube_videos", "youtube_video_stats", "youtube_retention"]) assert.ok(matrix.taintRead.includes(t), t);
+  for (const t of ["youtube_channel", "youtube_videos", "youtube_video_stats", "youtube_retention", "youtube_report", "youtube_growth_notes"]) assert.ok(matrix.taintRead.includes(t), t);
   assert.ok(matrix.localWrite.includes("youtube_pack"));
   const manifest = JSON.parse(readFileSync(join(here, "..", "openclaw.plugin.json"), "utf8"));
   assert.deepEqual([...manifest.contracts.tools].sort(), names);
@@ -125,6 +140,37 @@ test("per-video flags: only checked values reach the CLI", async () => {
   const { cli, run } = withFake("ok");
   assert.equal((await run("youtube_retention", { video: "--help" })).status, "refused");
   assert.equal(cli.calls().length, 0);
+});
+
+test("report: read from the store only, fenced, unknowns stay null", async () => {
+  const { cli, run } = withFake("ok", { storeFile: "/x/analytics.sqlite" });
+  const r = await run("youtube_report", { video: VID, milestone: "48h" });
+  assert.deepEqual(cli.calls()[0].argv.slice(2), ["--store", "/x/analytics.sqlite", "report", "--video", VID, "--milestone", "48h", "--stored"]);
+  assert.equal(r.status, "ok");
+  assert.equal(r.report.metrics.views, 420);
+  assert.equal(r.report.metrics.subscribers_gained, null);
+  assert.ok(!("invented" in r.report.metrics));
+  assert.equal(r.report.retention.at_end, null);
+  assert.deepEqual(r.report.retention.biggest_drops.map((d) => [d.id, d.lost]), [["seg01", 0.34], ["seg02", -0.02]]);
+  assert.ok(!JSON.stringify(r).includes("private"));
+  assert.deepEqual(r.report.traffic_sources.map((s) => [s.source, s.share]), [["SUBSCRIBER", 0.5], ["OTHER_UNLISTED", null]]);
+  assert.equal(r.report.baseline.views.channel_median, null);
+  assert.deepEqual(r.report.unknown.sort(), ["impressions", "impressions_ctr", "subscribers_gained"]);
+  assert.ok(r.text.includes("\n- Lost 34% in cold open") && !r.text.includes("\u202e"));
+  for (const bad of [{ video: "latest", milestone: "48h" }, { video: VID, milestone: "1y" }]) {
+    assert.equal((await run("youtube_report", bad)).status, "refused");
+  }
+  assert.equal(cli.calls().length, 1);
+});
+
+test("growth notes: tags fenced, three tries at most", async () => {
+  const { cli, run } = withFake("ok");
+  const r = await run("youtube_growth_notes", { month: "2026-11" });
+  assert.deepEqual(cli.calls()[0].argv.slice(2), ["--store", "/home/jorah/.local/share/jorah-youtube/analytics.sqlite", "growth", "--month", "2026-11", "--stored"]);
+  assert.equal(r.growth_notes.findings[1].tag, "[inference]");  // an unknown source is never "verified"
+  assert.equal(r.growth_notes.docs[0].tag, "[verified: https://support.google.com/youtube/answer/7628154]");
+  assert.equal(r.growth_notes.try_next.length, 3);
+  assert.equal((await run("youtube_growth_notes", { month: "2026-13" })).status, "refused");
 });
 
 test("retention: out-of-range points are dropped", async () => {

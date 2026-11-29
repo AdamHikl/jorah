@@ -277,6 +277,16 @@ def main(argv=None):
     path = args.config or (SYSTEM_CONFIG if os.path.exists(SYSTEM_CONFIG) else None)
     try:
         cfg = config_mod.load(path)
+    except PermissionError as e:
+        # The live config is root:jorah-media 0640 (ADR 0013, 2026-11-29), so jorah, the agent,
+        # can't read it. status only reads the state folder, so it falls back to the default paths
+        # and says so; every other command still stops.
+        if args.cmd != "status":
+            print(f"config: {e}", file=sys.stderr)
+            return 2
+        print(f"config: {path} is not readable as this user; status uses the default paths",
+              file=sys.stderr)
+        cfg = config_mod.load(None)
     except (OSError, ValueError) as e:
         print(f"config: {e}", file=sys.stderr)
         return 2

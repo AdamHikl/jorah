@@ -1,0 +1,33 @@
+// Issue #36, jorah-dev ONLY (scratch profile, port 43186). Applied for the spike run, then restored
+// from openclaw.json.pre-rooms-36. Never apply to the live profile.
+{
+  agents: {
+    entries: {
+      arm: {
+        name: "arm",
+        workspace: "/home/jorah/scratch-dev/rooms/arm",
+        model: { primary: "anthropic/claude-haiku-5-5", fallbacks: [] },
+        sandbox: { mode: "non-main" },
+        identity: { name: "Jorah (arm room)" },
+      },
+    },
+  },
+  plugins: {
+    load: {
+      paths: [
+        "/home/jorah/scratch-dev/canary/src-main/plugins/jorah-guard",
+        "/home/jorah/scratch-dev/canary/src-main/plugins/jorah-sites",
+        "/home/jorah/scratch-dev/canary/src-main/plugins/jorah-projects",
+        "/home/jorah/scratch-dev/canary/src-main/plugins/jorah-errands",
+        "/home/jorah/scratch-dev/canary/ctx-probe",
+        "/home/jorah/scratch-dev/rooms-spike",
+      ],
+    },
+    allow: ["anthropic", "memory-core", "active-memory", "memory-wiki", "device-pair", "talk-voice", "browser", "duckduckgo", "acpx",
+      "jorah-guard", "jorah-sites", "jorah-projects", "jorah-errands", "jorah-ctx-probe", "jorah-rooms-spike"],
+    entries: {
+      "jorah-rooms-spike": { enabled: true },
+      "jorah-guard": { config: { cleanSessionKeys: ["agent:main:main", "agent:arm:main"] } },
+    },
+  },
+}

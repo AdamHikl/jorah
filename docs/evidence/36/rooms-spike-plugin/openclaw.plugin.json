@@ -1,0 +1,1 @@
+{ "id": "jorah-rooms-spike", "name": "rooms spike (jorah-dev only)", "description": "Issue #36: routes 'arm: ...' from main to agent:arm:main.", "categories": ["other"], "activation": { "onStartup": true }, "configSchema": { "type": "object", "additionalProperties": false } }

@@ -1,0 +1,16 @@
+[project]
+name = "jorah-graphics"
+version = "0.1.0"
+description = "Overlay specs (title card, lower third, code callout, diagram, captions) rendered with Pillow for Jorah videos"
+requires-python = ">=3.12"
+dependencies = ["pillow==10.2.0", "numpy==1.26.4"]
+
+[project.scripts]
+jorah-graphics = "jorah_graphics.cli:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["jorah_graphics"]

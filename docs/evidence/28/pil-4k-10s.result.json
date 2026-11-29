@@ -1,0 +1,59 @@
+{
+  "spec": "compare-10s.json",
+  "spec_sha256": "84516459651aca6a2ea7d7110e3651c64dd8d55b9684f20ad8af999d969fda59",
+  "host": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "cpus": 28,
+    "python": "3.12.3"
+  },
+  "scene": {
+    "width": 3840,
+    "height": 2160,
+    "fps": 30,
+    "duration": 10
+  },
+  "started": "2026-11-29T13:36:58+0100",
+  "pil": {
+    "engine": "pil",
+    "encoder": "h264_nvenc",
+    "workers": 6,
+    "fonts": {
+      "regular": "OpenSans-Regular.ttf",
+      "semibold": "OpenSans-Semibold.ttf",
+      "bold": "OpenSans-Bold.ttf",
+      "black": "OpenSans-ExtraBold.ttf",
+      "mono": "UbuntuMono-R.ttf"
+    },
+    "runs": [
+      {
+        "frames": 300,
+        "unique": 172,
+        "seconds": 10.43,
+        "exit": 0,
+        "peak_rss_mb": 2946,
+        "sha256": "a6ea42750d90c0c7132574540bbe74f50cbf88c135f61069b55473a01a27b731"
+      },
+      {
+        "frames": 300,
+        "unique": 172,
+        "seconds": 9.64,
+        "exit": 0,
+        "peak_rss_mb": 3624,
+        "sha256": "a6ea42750d90c0c7132574540bbe74f50cbf88c135f61069b55473a01a27b731"
+      }
+    ],
+    "hash_seconds": 8.96,
+    "frames": 300,
+    "deterministic": true,
+    "unique_frames": 168,
+    "stills": [
+      "stills/pil_001.80.png",
+      "stills/pil_005.50.png",
+      "stills/pil_008.80.png"
+    ]
+  },
+  "hyperframes": {
+    "skipped": "no --hf-bin (install waits for Adam's yes)"
+  }
+}

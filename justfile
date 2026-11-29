@@ -40,6 +40,7 @@ unit:
     python3 -m unittest discover -s scripts/pc/tests
     python3 -m unittest discover -s services/jorah-youtube/tests
     python3 -m unittest discover -s services/jorah-studiod/tests
+    python3 -m unittest discover -s services/jorah-media/graphics/tests
     node --test plugins/jorah-voice-provider/test/ plugins/jorah-github/test/ plugins/jorah-ios/test/ plugins/jorah-guard-spike/test/ plugins/jorah-guard/test/ plugins/jorah-sites/test/ plugins/jorah-phone/test/ plugins/jorah-google/test/ plugins/jorah-youtube/test/ plugins/jorah-proactive/test/ services/jorah-site-proxy/test/
     node --test plugins/jorah-projects/test/
     node --test plugins/jorah-errands/test/

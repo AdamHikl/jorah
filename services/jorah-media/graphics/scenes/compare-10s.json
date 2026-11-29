@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "width": 3840,
+  "height": 2160,
+  "fps": 30,
+  "duration": 10,
+  "background": "studio",
+  "footer": ["JORAH  ·  GRAPHICS SPIKE", "3840 × 2160  ·  30 FPS"],
+  "overlays": [
+    {"type": "title_card", "start": 0, "end": 3.6,
+     "kicker": "JORAH BUILD LOG  ·  SPIKE", "title": "Two engines, one scene",
+     "subtitle": "The same ten seconds, drawn by Pillow and by HyperFrames"},
+    {"type": "code_callout", "start": 3.6, "end": 7.6, "title": "terminal",
+     "caption": "Every commit is scanned before it lands.",
+     "lines": ["$ git commit -m \"Add overlays\"", "# pre-commit: gitleaks --redact", "OK no leaks found",
+               "[main 1a2b3c4] Add overlays"]},
+    {"type": "lower_third", "start": 7.0, "end": 10, "name": "Adam", "role": "Building Jorah on OpenClaw",
+     "accent": "teal"}
+  ]
+}

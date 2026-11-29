@@ -404,12 +404,13 @@ def gate_format(edl: dict, ffprobe_data, faststart) -> dict:
         return _gate("format", UNKNOWN, "missing video or audio stream in ffprobe")
 
     edl_fps = float(Fraction(edl["fps"]))
+    want_w, want_h = int(edl.get("width", 3840)), int(edl.get("height", 2160))
     actual_fps = _parse_rate_float(vid.get("avg_frame_rate")) or _parse_rate_float(vid.get("r_frame_rate"))
     checks = [
         ("codec", vid.get("codec_name") == "h264", vid.get("codec_name")),
         ("profile", str(vid.get("profile", "")).lower() == "high", vid.get("profile")),
         ("pix_fmt", vid.get("pix_fmt") == "yuv420p", vid.get("pix_fmt")),
-        ("resolution", vid.get("width") == 3840 and vid.get("height") == 2160, f"{vid.get('width')}x{vid.get('height')}"),
+        ("resolution", vid.get("width") == want_w and vid.get("height") == want_h, f"{vid.get('width')}x{vid.get('height')}"),
         ("fps", actual_fps is not None and abs(actual_fps - edl_fps) < 0.02, actual_fps),
         ("audio_codec", aud.get("codec_name") == "aac", aud.get("codec_name")),
         ("sample_rate", str(aud.get("sample_rate")) == "48000", aud.get("sample_rate")),
@@ -424,7 +425,7 @@ def gate_format(edl: dict, ffprobe_data, faststart) -> dict:
     bad = [f"{name}={val}" for name, ok, val in checks if not ok]
     if bad:
         return _gate("format", "fail", "; ".join(bad))
-    return _gate("format", "pass", "h264 High yuv420p 3840x2160 bt709 aac 48kHz faststart")
+    return _gate("format", "pass", f"h264 High yuv420p {want_w}x{want_h} bt709 aac 48kHz faststart")
 
 
 def gate_captions(

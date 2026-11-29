@@ -38,6 +38,18 @@ are optional and imported lazily when needed.
   (`project/.lock`).
 - `jorah_roughcut/cli.py`: `argparse` entrypoint (`bin/jorah-roughcut`).
 
+## Any video (ADR 0013, 2026-11-29)
+
+- A clip with no Mac WAV (`pairs[].status == "camera"`, `sound == "camera"`) uses its own audio track
+  for transcription, silences, render and the OTIO audio; Mac pairs are `status "ok"`, `sound "mac"`.
+- One constant timeline rate: the clips' rate when they all agree, else 30 fps. VFR clips and clips at
+  another rate get an `fps=` conform at render; EDL frames are timeline frames.
+- `layout` "short" renders a 9:16 master (2160x3840); in "wide" (3840x2160) a portrait clip is
+  pillarboxed. Any other shape is fitted with black bars instead of refused. Without a `layout` key, a
+  take made only of portrait clips is a Short.
+- The EDL records `layout`, `width`, `height` and `master` (`sdr709`). The format gate checks that size.
+  Only the SDR BT.709 master is built; an HDR master is a later `MASTERS` entry in `render.py`.
+
 ## Commands
 
 Run as `python3 -I bin/jorah-roughcut [--root DIR] [--config FILE] <command>`. Default root comes

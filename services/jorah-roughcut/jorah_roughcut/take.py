@@ -28,6 +28,16 @@ class Clip:
     proxy_path: Path | None
     sidecar_lines: list[dict] = field(default_factory=list)
     wav_duration_s: float | None = None
+    # "mac": the paired Mac WAV. "camera": the clip's own audio track, so wav_* point at the clip
+    # itself and offset_s is 0 (ingestd pair {"status": "camera", "sound": "camera"}).
+    sound: str = "mac"
+    vfr: bool = False
+    orientation: str = "landscape"  # upright, after the clip's rotation is applied
+
+
+# Output frame per layout (ADR 0013, 2026-11-29): "short" is a 9:16 vertical master, "wide" is 16:9.
+LAYOUT_SIZE = {"wide": (3840, 2160), "short": (2160, 3840)}
+DEFAULT_TIMELINE_FPS = "30/1"
 
 
 @dataclass(frozen=True)
@@ -35,6 +45,17 @@ class Take:
     take_id: str
     spool_dir: Path
     clips: list[Clip]
+    layout: str = "wide"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return LAYOUT_SIZE[self.layout]
+
+    @property
+    def timeline_fps(self) -> str:
+        """One constant rate for the whole video: the clips' rate if they all agree, else 30 fps."""
+        rates = {c.fps for c in self.clips}
+        return rates.pop() if len(rates) == 1 else DEFAULT_TIMELINE_FPS
 
     def clip_by_id(self, clip_id: str) -> Clip:
         for c in self.clips:
@@ -138,18 +159,34 @@ def load_take(spool_take_dir: str | Path) -> Take:
         pair = pairs_by_clip.get(rel)
         if not pair:
             raise TakeError(f"{rel}: no sound pair recorded")
-        if pair.get("status") != "ok":
-            reason = pair.get("reason") or f"pair status is {pair.get('status')!r}"
+        pstatus = pair.get("status")
+        if pstatus == "ok":
+            sound = pair.get("sound", "mac")
+            if sound != "mac":
+                raise TakeError(f"{rel}: pair status 'ok' with sound {sound!r}, expected 'mac'")
+        elif pstatus == "camera":
+            sound = pair.get("sound")
+            if sound != "camera":
+                raise TakeError(f"{rel}: pair status 'camera' with sound {sound!r}, expected 'camera'")
+        else:
+            reason = pair.get("reason") or f"pair status is {pstatus!r}"
             raise TakeError(f"{rel}: {reason}")
 
-        wav_rel = pair.get("wav")
-        offset_s = pair.get("offset_s")
-        if not wav_rel or wav_rel not in files:
-            raise TakeError(f"{rel}: paired wav {wav_rel!r} missing from files")
-        if not isinstance(offset_s, (int, float)) or isinstance(offset_s, bool):
-            raise TakeError(f"{rel}: invalid offset_s {offset_s!r}")
-
         probe = info.get("probe") or {}
+        if sound == "camera":
+            if pair.get("wav") is not None:
+                raise TakeError(f"{rel}: camera sound pair names a wav {pair.get('wav')!r}")
+            if not probe.get("audio"):
+                raise TakeError(f"{rel}: uses its own sound but has no audio track")
+            wav_rel, offset_s = rel, 0.0
+        else:
+            wav_rel = pair.get("wav")
+            offset_s = pair.get("offset_s")
+            if not wav_rel or wav_rel not in files:
+                raise TakeError(f"{rel}: paired wav {wav_rel!r} missing from files")
+            if not isinstance(offset_s, (int, float)) or isinstance(offset_s, bool):
+                raise TakeError(f"{rel}: invalid offset_s {offset_s!r}")
+
         vid = probe.get("video") or {}
         dur = probe.get("duration_s")
         if not isinstance(dur, (int, float)) or dur <= 0:
@@ -158,6 +195,17 @@ def load_take(spool_take_dir: str | Path) -> Take:
         if not isinstance(width, int) or not isinstance(height, int) or width <= 0 or height <= 0:
             raise TakeError(f"{rel}: video dimensions are unknown ({width!r}x{height!r})")
         fps = fps_to_fraction(vid.get("fps"))
+        vfr = info.get("vfr", False)
+        if not isinstance(vfr, bool):
+            raise TakeError(f"{rel}: vfr is {vfr!r}, expected true or false")
+        orientation = info.get("orientation")
+        if orientation is None:
+            orientation = "portrait" if height > width else "landscape"
+        if orientation not in ("portrait", "landscape"):
+            raise TakeError(f"{rel}: orientation is {orientation!r}")
+        # Probe sizes can be the stored (unrotated) frame; ffmpeg decodes upright, so use upright sizes.
+        if (orientation == "portrait") != (height > width) and width != height:
+            width, height = height, width
 
         color = (info.get("color") or {}).get("value")
         if not isinstance(color, str) or not color:
@@ -173,6 +221,7 @@ def load_take(spool_take_dir: str | Path) -> Take:
 
         wav_dur = (wav_info.get("probe") or {}).get("duration_s")
         wav_dur_val = float(wav_dur) if isinstance(wav_dur, (int, float)) and wav_dur > 0 else None
+        sidecar_lines = _sidecar_lines_for(wav_rel, sidecars) if sound == "mac" else []
 
         proxy_rec = proxies.get(rel) or {}
         proxy_path = (
@@ -197,12 +246,20 @@ def load_take(spool_take_dir: str | Path) -> Take:
                 wav_sha256=wav_sha,
                 offset_s=float(offset_s),
                 proxy_path=proxy_path,
-                sidecar_lines=_sidecar_lines_for(wav_rel, sidecars),
+                sidecar_lines=sidecar_lines,
                 wav_duration_s=wav_dur_val,
+                sound=sound,
+                vfr=vfr,
+                orientation=orientation,
             )
         )
 
     take_id = man.get("take")
     if not isinstance(take_id, str) or not take_id:
         take_id = spool_dir.name
-    return Take(take_id=take_id, spool_dir=spool_dir, clips=clips)
+    layout = man.get("layout")
+    if layout is None:
+        layout = "short" if all(c.orientation == "portrait" for c in clips) else "wide"
+    if layout not in LAYOUT_SIZE:
+        raise TakeError(f"take layout is {layout!r}, expected 'short' or 'wide'")
+    return Take(take_id=take_id, spool_dir=spool_dir, clips=clips, layout=layout)

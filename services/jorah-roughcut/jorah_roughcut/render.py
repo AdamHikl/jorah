@@ -67,14 +67,26 @@ def tonemap_filter(color: str) -> str:
             "zscale=t=bt709:m=bt709:r=limited")
 
 
-def _video_filter(clip: Clip, lut_path: str | None) -> str:
+# Masters this renderer can make. Publishing is SDR BT.709 (ADR 0013, 2026-11-29); an HDR master for a
+# video Adam picks is a later addition here (its own filter chain and tags), not built yet.
+MASTERS = ("sdr709",)
+
+
+def _video_filter(clip: Clip, lut_path: str | None, fps: str = "30/1", size: tuple[int, int] = (3840, 2160)) -> str:
     parts: list[str] = []
-    if (clip.width, clip.height) != (3840, 2160):
-        if clip.width * 9 != clip.height * 16:
-            raise RenderError(
-                f"{clip.id}: non-16:9 resolution {clip.width}x{clip.height} cannot be scaled cleanly to 3840x2160"
-            )
-        parts.append("scale=3840:2160:flags=lanczos")
+    if clip.vfr or clip.fps != fps:
+        # Conform a variable or different rate to the constant timeline rate.
+        parts.append(f"fps=fps={fps}")
+    w, h = size
+    if (clip.width, clip.height) != (w, h):
+        if clip.width * h == clip.height * w:
+            parts.append(f"scale={w}:{h}:flags=lanczos")
+        else:
+            # Other shapes fit inside the frame with black bars (a portrait clip in a wide video
+            # is pillarboxed; a landscape clip in a Short is letterboxed).
+            parts.append(f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos")
+            parts.append(f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black")
+        parts.append("setsar=1")
     if clip.color == "apple_log":
         if not lut_path or not isinstance(lut_path, str):
             raise RenderError(f"{clip.id}: apple_log clip requires a LUT path")
@@ -96,8 +108,9 @@ def segment_cmd(
     lut_path: str | None,
     out: str | Path,
     encoder: str = "h264_nvenc",
+    size: tuple[int, int] = (3840, 2160),
 ) -> list[str]:
-    """Build ffmpeg command to render one 4K BT.709 segment with Mac WAV audio and 30ms fades."""
+    """Build ffmpeg command to render one 4K BT.709 segment (Mac WAV or the clip's own sound, 30 ms fades)."""
     fps_val = float(Fraction(fps))
     in_s = float(seg["in_frame"]) / fps_val
     out_s = float(seg["out_frame"]) / fps_val
@@ -111,7 +124,7 @@ def segment_cmd(
     wav_t = in_s + clip.offset_s
     lead_s = max(0.0, -wav_t)
     wav_in_s = max(0.0, wav_t)
-    vf = _video_filter(clip, lut_path)
+    vf = _video_filter(clip, lut_path, fps, size)
     fade_out_st = max(0.0, dur_s - 0.03)
     af = f"afade=t=in:st=0:d=0.03,afade=t=out:st={fade_out_st:.6f}:d=0.03"
     if lead_s > 0:
@@ -380,6 +393,10 @@ def render(
     ffmpeg = cfg.get("ffmpeg", "ffmpeg")
     preferred_enc = cfg.get("encoder", "h264_nvenc")
     fps = edl["fps"]
+    size = (int(edl.get("width", 3840)), int(edl.get("height", 2160)))
+    master = edl.get("master", "sdr709")
+    if master not in MASTERS:
+        raise RenderError(f"master {master!r} is not built yet; only {', '.join(MASTERS)}")
 
     needs_lut = any(take.clip_by_id(s["source"]).color == "apple_log" for s in edl["segments"])
     lut_path = validate_lut(cfg) if needs_lut else None
@@ -389,7 +406,7 @@ def render(
 
     for seg in edl["segments"]:
         clip = take.clip_by_id(seg["source"])
-        probe_cmd = segment_cmd(ffmpeg, clip, seg, fps, lut_path, Path("OUT"), encoder=preferred_enc)
+        probe_cmd = segment_cmd(ffmpeg, clip, seg, fps, lut_path, Path("OUT"), encoder=preferred_enc, size=size)
         h12 = segment_hash(probe_cmd)
         seg_out = seg_dir / f"{seg['id']}.{h12}.mp4"
         if seg_out.is_file() and seg_out.stat().st_size > 0:
@@ -403,7 +420,7 @@ def render(
         errors: list[str] = []
         ok = False
         for enc in tried:
-            cmd = segment_cmd(ffmpeg, clip, seg, fps, lut_path, tmp_seg, encoder=enc)
+            cmd = segment_cmd(ffmpeg, clip, seg, fps, lut_path, tmp_seg, encoder=enc, size=size)
             ok, err = _run_to_atomic(runner, cmd, seg_out, tmp_seg)
             if ok:
                 encoders_used[seg["id"]] = enc

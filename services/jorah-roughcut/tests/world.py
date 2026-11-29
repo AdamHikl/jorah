@@ -65,6 +65,7 @@ class SpoolWorld:
         clips: list[dict] | None = None,
         questions: list[str] | None = None,
         sidecars: dict | None = None,
+        layout: str | None = None,
     ) -> Path:
         take_dir = self.spool / take_id
         media = take_dir / "media"
@@ -105,10 +106,13 @@ class SpoolWorld:
                         "height": c.get("height", 2160),
                         "fps": c.get("fps", 29.97),
                     },
-                    "audio": [{"codec": "aac", "sample_rate": 48000, "channels": 2}],
+                    "audio": [] if c.get("no_audio") else [{"codec": "aac", "sample_rate": 48000, "channels": 2}],
                 },
                 "color": {"value": c.get("color", "apple_log"), "basis": "tag"},
             }
+            for key in ("vfr", "orientation"):
+                if key in c:
+                    files[rel][key] = c[key]
             wav_rel = c.get("wav")
             if wav_rel and wav_rel not in files:
                 wav_bytes = c.get("wav_bytes", f"wav-{wav_rel}".encode("utf-8"))
@@ -124,7 +128,9 @@ class SpoolWorld:
                         "audio": [{"codec": "pcm_s24le", "sample_rate": 48000, "channels": 1}],
                     },
                 }
-            if c.get("include_pair", True):
+            if c.get("include_pair", True) and c.get("sound") == "camera":
+                pairs.append({"clip": rel, "status": "camera", "sound": "camera", "wav": None, "offset_s": 0.0})
+            elif c.get("include_pair", True):
                 pair = {
                     "clip": rel,
                     "wav": wav_rel,
@@ -132,7 +138,9 @@ class SpoolWorld:
                     "offset_s": c.get("offset_s", 4.0),
                     "drift_ms": 0.5,
                 }
-                if pair["status"] != "ok":
+                if pair["status"] == "ok":
+                    pair["sound"] = "mac"
+                else:
                     pair["reason"] = c.get("pair_reason", "low sync confidence")
                 pairs.append(pair)
             if c.get("proxy_done", True):
@@ -153,6 +161,8 @@ class SpoolWorld:
             "questions": questions or [],
             "notes": [],
         }
+        if layout is not None:
+            manifest["layout"] = layout
         (take_dir / "take.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
         return take_dir
 
@@ -185,8 +195,11 @@ class FakeRunner:
         silence_stderr: str = "",
         black_stderr: str = "",
         freeze_stderr: str = "",
+        width: int = 3840,
+        height: int = 2160,
     ) -> None:
         self.cmds: list[list[str]] = []
+        self.width, self.height = width, height
         self.duration_s = duration_s
         self.fps = fps
         self.lufs = lufs
@@ -211,8 +224,8 @@ class FakeRunner:
                         "codec_name": "h264",
                         "profile": "High",
                         "pix_fmt": "yuv420p",
-                        "width": 3840,
-                        "height": 2160,
+                        "width": self.width,
+                        "height": self.height,
                         "avg_frame_rate": self.fps,
                         "color_primaries": "bt709",
                         "color_trc": "bt709",

@@ -216,7 +216,9 @@ def compile_edl(
         raise EdlError("no segments remain after applying overrides")
 
     # Resolve frame edges, word integrity, overlaps, and chapter timings.
-    edl_fps = take.clips[0].fps
+    # One constant timeline rate for every clip (VFR or mixed rates are conformed at render).
+    edl_fps = take.timeline_fps
+    fps_val = float(Fraction(edl_fps))
     compiled_segments: list[dict] = []
     seg_frames_by_clip: dict[str, list[tuple[int, int, str]]] = {}
     phrase_to_out_start: dict[str, float] = {}
@@ -262,7 +264,6 @@ def compile_edl(
             raw_out = min(raw_out, gap_mid)
         raw_out = max(0.0, min(clip.duration_s, raw_out))
 
-        fps_val = float(Fraction(clip.fps))
         in_frame = math.floor(round(raw_in * fps_val, 9))
         out_frame = math.ceil(round(raw_out * fps_val, 9))
         if out_frame <= in_frame:
@@ -325,6 +326,10 @@ def compile_edl(
     return {
         "schema": 1,
         "fps": edl_fps,
+        "layout": take.layout,
+        "width": take.size[0],
+        "height": take.size[1],
+        "master": "sdr709",
         "target_seconds": target_seconds,
         "hard_length": hard_length,
         "computed_seconds": computed_seconds,

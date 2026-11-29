@@ -1,0 +1,17 @@
+[project]
+name = "jorah-studiod"
+version = "0.1.0"
+description = "Jorah's studio endpoint: what the HUD's Studio mode reads and writes on the PC (loopback, bearer token)"
+requires-python = ">=3.12"
+# Standard library only.
+dependencies = []
+
+[project.scripts]
+jorah-studiod = "jorah_studiod.cli:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["jorah_studiod"]

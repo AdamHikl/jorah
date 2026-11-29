@@ -1,0 +1,58 @@
+# Jorah's studio endpoint (issue #30; docs/runbooks/video-studio.md, contract
+# docs/contracts/jorah-studio-v1.md). What the Mac HUD's Studio mode reads, and the two files it
+# writes (edit/overrides.json, edit/notes.json). NOT INSTALLED: Adam's yes first, then Serve.
+#
+# User jorah-media, like the intake: no root, no login, no home. It listens on 127.0.0.1:43240
+# only, every request needs the bearer token in /etc/jorah-media/studiod.token (0600, jorah-media),
+# and it can't open a connection to anything but loopback.
+[Unit]
+Description=Jorah: studio endpoint for the HUD (loopback, token)
+After=local-fs.target
+ConditionPathIsDirectory=/srv/jorah-media/projects
+ConditionPathExists=/etc/jorah-media/studiod.token
+
+[Service]
+Type=simple
+User=jorah-media
+Group=jorah-media
+UMask=0022
+WorkingDirectory=/srv/jorah-media/state
+Environment=HOME=/nonexistent
+Environment=PATH=/usr/bin:/bin
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -I /opt/jorah/services/jorah-studiod/bin/jorah-studiod serve --root /srv/jorah-media --token-file /etc/jorah-media/studiod.token
+Restart=on-failure
+RestartSec=10
+MemoryMax=512M
+TasksMax=64
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Writes go only to the projects' edit/ folders; the rest of the media root is read-only to it.
+ReadOnlyPaths=/srv/jorah-media
+ReadWritePaths=/srv/jorah-media/projects
+ProtectHome=yes
+InaccessiblePaths=/run/WSL
+PrivateTmp=yes
+PrivateDevices=yes
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

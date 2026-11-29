@@ -39,6 +39,7 @@ unit:
     python3 -m unittest discover -s services/jorah-watchdog/tests
     python3 -m unittest discover -s scripts/pc/tests
     python3 -m unittest discover -s services/jorah-youtube/tests
+    python3 -m unittest discover -s services/jorah-studiod/tests
     node --test plugins/jorah-voice-provider/test/ plugins/jorah-github/test/ plugins/jorah-ios/test/ plugins/jorah-guard-spike/test/ plugins/jorah-guard/test/ plugins/jorah-sites/test/ plugins/jorah-phone/test/ plugins/jorah-google/test/ plugins/jorah-youtube/test/ plugins/jorah-proactive/test/ services/jorah-site-proxy/test/
     node --test plugins/jorah-projects/test/
     node --test plugins/jorah-errands/test/
@@ -82,7 +83,7 @@ mac-hud:
     codesign -d -r- build/JorahHUD.app 2>&1 | tail -1
 
 # Mac only. The HUD's unit tests (HUDCore): approval cards, drive mode, the teleprompter's
-# sidecar, line times and WAV writer, and the rest.
+# sidecar, line times and WAV writer, Studio mode's parsing and cut, and the rest.
 mac-hud-test:
     swift test --package-path clients/mac-hud --scratch-path build/mac-hud-spm-test
 

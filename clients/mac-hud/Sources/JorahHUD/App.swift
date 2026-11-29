@@ -42,14 +42,24 @@ struct JorahHUDApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commands {
-            CommandGroup(after: .windowArrangement) { OpenTeleprompterButton() }
+            CommandGroup(after: .windowArrangement) { OpenTeleprompterButton(); OpenStudioButton() }
         }
+
+        // Studio mode (issue #30): projects, the cut, proxies, gates and the upload pack.
+        Window("Jorah studio", id: "studio") {
+            StudioView(model: AppState.studio, teleprompter: AppState.teleprompter)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1300, height: 860)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
 
         MenuBarExtra {
             Text(menuStatus)
             Divider()
             Button("Show or hide the HUD  (⌃⌥J)") { HotKey.toggle() }
             OpenTeleprompterButton()
+            OpenStudioButton()
             if model.takeRecording { Text("Recording a take") }
             if !model.isDemo {
                 Divider()
@@ -83,6 +93,19 @@ struct JorahHUDApp: App {
 enum AppState {
     static let model = HUDModel()
     static let teleprompter = TeleprompterModel(hud: model)
+    static let studio = StudioModel(hud: model)
+}
+
+/// Opens Studio mode from the menu bar or the Window menu.
+struct OpenStudioButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Studio…") {
+            openWindow(id: "studio")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
 }
 
 /// Opens the teleprompter window from the menu bar or the Window menu.

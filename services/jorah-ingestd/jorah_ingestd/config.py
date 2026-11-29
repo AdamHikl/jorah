@@ -28,6 +28,12 @@ DEFAULTS = {
     "drift_warn_ms": 33.0,
     # Used to read a BWF time, which has no time zone.
     "local_tz": "Europe/Bratislava",
+    # JORAH STORAGE card batches (2026-11-29). Clips in these top-level card folders, or at the
+    # card's root, are loose: each joins the teleprompter take it overlaps in time (with this much
+    # slack), and the rest form one take per run of clips with gaps under card_group_gap_s.
+    "card_loose_dirs": ["DCIM", "PRIVATE", "AVCHD"],
+    "card_join_slack_s": 120,
+    "card_group_gap_s": 900,
     "proxy_height": 1080,
     "proxy_encoder": "h264_nvenc",
     "ffmpeg": "/usr/bin/ffmpeg",
@@ -80,6 +86,9 @@ def load(path=None, overrides=None) -> Config:
         values.update(overrides)
     if values["default_color"] not in COLORS:
         raise ValueError(f"default_color must be one of {', '.join(COLORS)}")
+    dirs = values["card_loose_dirs"]
+    if not isinstance(dirs, list) or not all(isinstance(d, str) and d for d in dirs):
+        raise ValueError("card_loose_dirs must be a list of folder names")
     if values["settle_s"] < 5 or values["space_factor"] < 1:
         raise ValueError("settle_s must be at least 5 and space_factor at least 1")
     return Config(values)

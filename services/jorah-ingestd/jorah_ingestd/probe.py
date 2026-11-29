@@ -84,6 +84,51 @@ def _rotation(stream):
     return int(r) if r and r.lstrip("-").isdigit() else 0
 
 
+def _small_int(v):
+    """An integer that may be 0 (a profile or an id), or unknown."""
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return UNKNOWN
+    return n if n >= 0 else UNKNOWN
+
+
+def _dolby_vision(stream):
+    """{"profile", "level", "compat_id", "base"} from the DOVI configuration record, or None.
+    The iPhone Camera app's HDR is profile 8.4: an HLG base layer (compat_id 4)."""
+    for sd in stream.get("side_data_list") or []:
+        if "dv_profile" in sd or "dovi" in str(sd.get("side_data_type", "")).lower():
+            compat = _small_int(sd.get("dv_bl_signal_compatibility_id"))
+            return {"profile": _small_int(sd.get("dv_profile")), "level": _small_int(sd.get("dv_level")),
+                    "compat_id": compat, "base": DV_BASE.get(compat, UNKNOWN)}
+    return None
+
+
+# Dolby Vision's base-layer compatibility id: what a player without Dolby Vision shows.
+DV_BASE = {1: "pq", 2: "rec709", 4: "hlg", 6: "pq"}
+
+
+def _vfr(stream):
+    """True when r_frame_rate and avg_frame_rate differ (a variable or mixed frame rate), False
+    when they agree, unknown when either is missing."""
+    r, a = _rate(stream.get("r_frame_rate")), _rate(stream.get("avg_frame_rate"))
+    if UNKNOWN in (r, a):
+        return UNKNOWN
+    return abs(r - a) > 0.005
+
+
+def orientation(video) -> str:
+    """"portrait" or "landscape" as the clip is shown, after its rotation; unknown when the size
+    or the rotation is unknown. A square clip is landscape."""
+    v = video or {}
+    w, h, rot = v.get("width"), v.get("height"), v.get("rotation")
+    if not isinstance(w, int) or not isinstance(h, int) or not isinstance(rot, int):
+        return UNKNOWN
+    if rot % 180 != 0:
+        w, h = h, w
+    return "portrait" if h > w else "landscape"
+
+
 def summarize(data: dict) -> dict:
     fmt = data.get("format") or {}
     streams = data.get("streams") or []
@@ -116,7 +161,11 @@ def summarize(data: dict) -> dict:
             "color_space": _str(video.get("color_space")),
             "color_range": _str(video.get("color_range")),
             "rotation": _rotation(video),
+            "r_frame_rate": _rate(video.get("r_frame_rate")),
+            "vfr": _vfr(video),
+            "dolby_vision": _dolby_vision(video),
         }
+        report["video"]["orientation"] = orientation(report["video"])
         if report["duration_s"] == UNKNOWN:
             report["duration_s"] = _num(video.get("duration"))
     for s in audio:
@@ -131,9 +180,15 @@ def summarize(data: dict) -> dict:
     return report
 
 
+SDR_TRANSFERS = {"bt709", "smpte170m", "bt470bg", "bt470m", "iec61966-2-1", "gamma22", "gamma28",
+                 "bt2020-10", "bt2020-12"}
+
+
 def classify_color(report: dict, default: str) -> dict:
-    """{"value", "basis"}. basis is "tag" (a tag names Apple Log), "metadata" (the color fields
-    say Rec.709, HLG or PQ) or "assumed" (Adam's stated default, because nothing says)."""
+    """{"value", "basis"}. basis is "tag" (a tag names Apple Log), "metadata" (the color fields,
+    or a Dolby Vision record, say Rec.709, HLG or PQ) or "assumed" (nothing says). Since
+    2026-11-29 a clip's own tag wins; an untagged 8-bit clip is assumed Rec.709 (no camera records
+    HDR or Log in 8 bits), and only an untagged deeper clip gets Adam's stated default."""
     text = " ".join(f"{k} {v}" for k, v in report.get("tags", {}).items()).lower()
     if re.search(r"apple[ _-]?log", text):
         return {"value": "apple_log", "basis": "tag"}
@@ -143,8 +198,13 @@ def classify_color(report: dict, default: str) -> dict:
         return {"value": "hlg", "basis": "metadata"}
     if trc == "smpte2084":
         return {"value": "pq", "basis": "metadata"}
-    if trc == "bt709" and prim in ("bt709", UNKNOWN):
+    dv = v.get("dolby_vision") or {}
+    if dv.get("base") in ("hlg", "pq"):
+        return {"value": dv["base"], "basis": "metadata"}
+    if trc in SDR_TRANSFERS and prim != "bt2020":
         return {"value": "rec709", "basis": "metadata"}
+    if v.get("bit_depth") == 8:
+        return {"value": "rec709", "basis": "assumed"}
     return {"value": default, "basis": "assumed"}
 
 

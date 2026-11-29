@@ -3,7 +3,11 @@
 Start times narrow the candidates: the clip's creation time against the WAV's start from the
 HUD's sidecar (issue #35), else its BWF time, else the copied file's modification time minus its
 length. The correlation peak then decides. A clip with no WAV, no scratch audio or no trusted
-peak becomes a question for Adam; nothing is guessed."""
+peak becomes a question for Adam; nothing is guessed.
+
+Since 2026-11-29 a take with no Mac WAV at all uses each clip's own sound: the pair is
+{"status": "camera", "sound": "camera", "wav": null, "offset_s": 0.0}, a note and not a question.
+Only a clip with no sound of its own is then a question. A synced pair says "sound": "mac"."""
 from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from zoneinfo import ZoneInfo
@@ -81,7 +85,11 @@ def pair_take(videos, audios, sidecars, cfg, decode, path_of) -> list:
         res = {"clip": name, "wav": None, "status": "ask"}
         results.append(res)
         if not audios:
-            res["reason"] = "no WAV in this take; copy the Mac's WAV into the same folder name"
+            if (v.get("probe") or {}).get("audio"):
+                res.update({"status": "camera", "sound": "camera", "offset_s": 0.0})
+            else:
+                res["reason"] = ("no WAV in this take and the clip has no sound of its own; copy "
+                                 "the Mac's WAV into the same folder name")
             continue
         if not (v.get("probe") or {}).get("audio"):
             res["reason"] = "the clip has no scratch audio to sync against"
@@ -132,5 +140,6 @@ def pair_take(videos, audios, sidecars, cfg, decode, path_of) -> list:
             res["reason"] = f"the WAV drifts {d} ms against the clip over the take"
             continue
         res["status"] = "ok"
+        res["sound"] = "mac"
         res.pop("reason", None)
     return results

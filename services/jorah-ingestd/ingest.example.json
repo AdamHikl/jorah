@@ -8,5 +8,12 @@
  "lut_sha256": null,
  "local_tz": "Europe/Bratislava",
  "proxy_height": 1080,
- "proxy_encoder": "h264_nvenc"
+ "proxy_encoder": "h264_nvenc",
+ "card_loose_dirs": [
+  "DCIM",
+  "PRIVATE",
+  "AVCHD"
+ ],
+ "card_join_slack_s": 120,
+ "card_group_gap_s": 900
 }

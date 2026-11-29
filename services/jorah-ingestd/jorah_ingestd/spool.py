@@ -99,27 +99,42 @@ def ingest_group(cfg, key, folder, entries, now=None, log=print, decode=None) ->
     """Returns {"take", "status", "message"}. status "refused" and "settling" mean try again
     later; anything else means this signature has been dealt with."""
     now = now or utcnow()
-    tid = scan.take_id(key, now)
+    base = folder if folder is not None else cfg.incoming
+    source = f"incoming/{folder.name}" if folder is not None else "incoming/ (loose files)"
+    res = ingest_take(cfg, scan.take_id(key, now), source,
+                      [(e, base / e.rel) for e in entries if e.kind in CONTENT],
+                      junk=[(e, base / e.rel) for e in entries if e.kind == "junk"],
+                      bad=[e for e in entries if e.kind in ("symlink", "special")],
+                      now=now, log=log, decode=decode)
+    if folder is not None and res["status"] != "refused":
+        _remove_empty_dirs(folder)
+    return res
+
+
+def ingest_take(cfg, tid, source, items, junk=(), bad=(), now=None, log=print, decode=None,
+                expect=None, origin=None) -> dict:
+    """Spools items, [(Entry whose rel is the path inside the take, source path)], into take tid.
+    expect maps a rel to the SHA-256 the copy must have (a card's card.json): a copy that differs
+    is not placed, its original stays, and it is reported as "mismatch". origin maps a rel to a
+    record kept with the file (the card and the path on it). The result's "files" says, for each
+    rel, "spooled" (the spool holds exactly these bytes), "mismatch" or "conflict"."""
+    now = now or utcnow()
+    expect, origin = expect or {}, origin or {}
     take_dir = cfg.spool / tid
-    usable = [e for e in entries if e.kind in CONTENT]
-    junk = [e for e in entries if e.kind == "junk"]
-    bad = [e for e in entries if e.kind in ("symlink", "special")]
-    total = sum(e.size for e in usable)
+    total = sum(e.size for e, _ in items)
     free = free_bytes(cfg.root_path)
     if free < cfg.space_factor * total:
-        return {"take": tid, "status": "refused",
+        return {"take": tid, "status": "refused", "files": {},
                 "message": f"free space {gb(free)} is below {cfg.space_factor:g} x the take's "
                            f"{gb(total)}; it retries once space is freed"}
     man = read_manifest(take_dir) or new_manifest(tid, now)
-    base = folder if folder is not None else cfg.incoming
-    source = f"incoming/{folder.name}" if folder is not None else "incoming/ (loose files)"
     if source not in man["sources"]:
         man["sources"].append(source)
     media = take_dir / "media"
     media.mkdir(parents=True, exist_ok=True)
-    left, conflicts = [], []
-    for e in usable:
-        src, dst = base / e.rel, media / e.rel
+    left, conflicts, mismatches, outcome = [], [], [], {}
+    for e, src in items:
+        dst = media / e.rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         tmp = dst.with_name(f".part-{dst.name}")
         tmp.unlink(missing_ok=True)
@@ -129,8 +144,13 @@ def ingest_group(cfg, key, folder, entries, now=None, log=print, decode=None) ->
         if n != e.size or st.st_size != e.size or st.st_mtime_ns != e.mtime_ns:
             tmp.unlink()
             write_json(manifest_path(take_dir), man)
-            return {"take": tid, "status": "settling",
+            return {"take": tid, "status": "settling", "files": outcome,
                     "message": f"{e.rel} changed while it was copied; waiting for it to settle"}
+        if e.rel in expect and expect[e.rel] != sha:
+            tmp.unlink()
+            mismatches.append(e.rel)
+            outcome[e.rel] = "mismatch"
+            continue
         known = man["files"].get(e.rel)
         if known is None and dst.exists():
             # Left by a run that stopped between placing the file and writing the manifest.
@@ -139,6 +159,7 @@ def ingest_group(cfg, key, folder, entries, now=None, log=print, decode=None) ->
         if known and known["sha256"] != sha and not replaceable:
             tmp.unlink()
             conflicts.append(e.rel)
+            outcome[e.rel] = "conflict"
             continue
         if known and known["sha256"] == sha and not known.get("orphan"):
             tmp.unlink()  # the spool already holds these exact bytes
@@ -151,16 +172,19 @@ def ingest_group(cfg, key, folder, entries, now=None, log=print, decode=None) ->
             _place(tmp, dst)
             man["files"][e.rel] = {"kind": e.kind, "size": n, "sha256": sha,
                                    "source_mtime": st.st_mtime_ns / 1e9, "ingested_at": iso(now)}
+        if e.rel in origin:
+            man["files"][e.rel]["origin"] = origin[e.rel]
+        outcome[e.rel] = "spooled"
         try:
             os.unlink(src)
         except OSError:
             left.append(e.rel)
-    for e in junk:
+    for e, src in junk:
         dst = take_dir / "ignored" / e.rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         try:
             if not dst.exists():
-                os.rename(base / e.rel, dst)
+                os.rename(src, dst)
                 man["ignored"].append(e.rel)
         except OSError:
             left.append(e.rel)
@@ -168,19 +192,20 @@ def ingest_group(cfg, key, folder, entries, now=None, log=print, decode=None) ->
         rec = {"name": e.rel, "kind": e.kind}
         if rec not in man["refused"]:
             man["refused"].append(rec)
-    if folder is not None:
-        _remove_empty_dirs(folder)
     man["notes"] = [n for n in man["notes"] if not n.startswith("originals left")]
     if left:
         man["notes"].append(f"originals left in {source}: {len(left)} file(s) could not be removed "
                             "(permission); the spool holds them, so delete them in Explorer")
     man["conflicts"] = [f"{source}/{c} has the same name as a file in this take but different "
                         "content; rename it and copy it again" for c in conflicts]
+    man["conflicts"] += [f"{source}/{m}: the copy's SHA-256 differs from the card's; it stays in "
+                         "incoming. Copy it again from the card's imported folder" for m in mismatches]
     analyze(cfg, take_dir, man, decode=decode, log=log)
     man["updated_at"] = iso(utcnow())
     write_json(manifest_path(take_dir), man)
     log(f"{tid}: {man['status']}, {len(man['files'])} file(s), {len(man['questions'])} question(s)")
-    return {"take": tid, "status": man["status"], "message": "; ".join(man["questions"][:3])}
+    return {"take": tid, "status": man["status"], "files": outcome,
+            "message": "; ".join(man["questions"][:3])}
 
 
 def _read_sidecar(path: Path) -> dict:
@@ -217,6 +242,9 @@ def analyze(cfg, take_dir: Path, man: dict, decode=None, log=print) -> None:
         if f["kind"] == "video":
             f["color"] = (probe.classify_color(f["probe"], cfg.default_color) if f.get("probe")
                           else {"value": cfg.default_color, "basis": "assumed"})
+            vid = (f.get("probe") or {}).get("video") or {}
+            f["orientation"] = vid.get("orientation", probe.UNKNOWN)
+            f["vfr"] = vid.get("vfr", probe.UNKNOWN)
         if f["kind"] == "sidecar" and rel not in man["sidecars"]:
             man["sidecars"][rel] = _read_sidecar(media / rel)
     questions, notes = [], [n for n in man["notes"] if n.startswith("originals left")]
@@ -229,23 +257,30 @@ def analyze(cfg, take_dir: Path, man: dict, decode=None, log=print) -> None:
             questions.append(f"{v['name']}: unreadable ({v.get('probe_error', 'no report')}); "
                              "copy it again from the card")
             continue
-        c = v["color"]
-        if c["basis"] != "assumed" and c["value"] != cfg.default_color:
-            questions.append(f"{v['name']}: tagged {c['value']}, but the stated format is "
-                             f"{cfg.default_color}; which is it?")
         vid = v["probe"]["video"]
         if vid["codec"] not in ("hevc", probe.UNKNOWN):
             notes.append(f"{v['name']}: codec {vid['codec']}, not HEVC")
-        if isinstance(vid["fps"], float) and abs(vid["fps"] - 30.0) > 0.01:
-            notes.append(f"{v['name']}: {vid['fps']} fps, not 30")
-    if videos and sync.np is None:
+        dv = vid.get("dolby_vision")
+        if dv:
+            notes.append(f"{v['name']}: Dolby Vision {dv['profile']}.{dv['compat_id']} on a "
+                         f"{dv['base']} base; the {v['color']['value']} base layer is used")
+        if vid.get("vfr") is True:
+            notes.append(f"{v['name']}: variable frame rate ({vid.get('r_frame_rate')} max, "
+                         f"{vid['fps']} average); the edit conforms it to a constant rate")
+    if videos and audios and sync.np is None:
         man["pairs"] = [{"clip": v["name"], "status": "ask", "reason": "numpy is missing"} for v in videos]
     elif videos:
         dec = decode or (lambda p: sync.decode_mono(cfg.ffmpeg, p, cfg.sync_rate))
         man["pairs"] = pair.pair_take(videos, audios, man["sidecars"], cfg, dec, lambda r: media / r)
+    else:
+        man["pairs"] = []
     for p in man["pairs"]:
-        if p["status"] != "ok":
+        if p["status"] == "camera":
+            notes.append(f"{p['clip']}: no Mac WAV in this take; uses the clip's own sound")
+        elif p["status"] != "ok":
             questions.append(f"{p['clip']}: {p['reason']}")
+    shown = [man["files"][v["name"]].get("orientation") for v in videos if v.get("probe")]
+    man["layout"] = (("short" if all(o == "portrait" for o in shown) else "wide") if shown else None)
     questions += man.get("conflicts", [])
     man["questions"], man["notes"] = questions, notes
     set_status(cfg, man)
@@ -334,8 +369,9 @@ def status_summary(cfg, incoming_status=None) -> dict:
         free = free_bytes(cfg.root_path)
     except OSError:
         free = probe.UNKNOWN
+    from . import card
     return {"schema": "jorah-media/status@1", "updated_at": iso(utcnow()), "free_bytes": free,
-            "incoming": incoming_status or {}, "takes": takes}
+            "incoming": incoming_status or {}, "takes": takes, "cards": card.summary(cfg)}
 
 
 def remove_tree_owned(path: Path) -> None:

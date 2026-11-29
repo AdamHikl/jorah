@@ -18,7 +18,7 @@ import sys
 import time
 
 from . import config as config_mod
-from . import probe, proxy, scan, spool, sync
+from . import card, probe, proxy, scan, spool, sync
 
 STOP = False
 SYSTEM_CONFIG = "/etc/jorah-media/ingest.json"
@@ -67,7 +67,12 @@ class Runner:
                 break
             folder, entries = found[key]
             try:
-                res = spool.ingest_group(self.cfg, key, folder, entries, log=log, decode=self.decode)
+                if scan.is_card(key):
+                    res = card.ingest_card(self.cfg, key, folder, entries, log=log,
+                                           decode=self.decode)
+                else:
+                    res = spool.ingest_group(self.cfg, key, folder, entries, log=log,
+                                             decode=self.decode)
             except Exception as e:  # one bad take must not stop the others
                 res = {"status": "error", "message": f"{type(e).__name__}: {e}"}
             if res["status"] in ("refused", "settling"):
@@ -98,8 +103,15 @@ class Runner:
         return job is not None
 
     def write_status(self, found):
-        pending = {k: "settling" for k, (_, e) in found.items()
-                   if scan.has_content(e) and self.settler.handled.get(k) != scan.signature(e)}
+        pending = {}
+        for k, (_, e) in found.items():
+            if self.settler.handled.get(k) == scan.signature(e):
+                continue
+            if scan.is_card(k):
+                if not scan.card_ready(e):
+                    pending[k] = "waiting for card.json (the watcher writes it last)"
+            elif scan.has_content(e):
+                pending[k] = "settling"
         pending.update(self.waiting)
         spool.write_json(self.cfg.state / "status.json", spool.status_summary(self.cfg, pending))
 
@@ -164,6 +176,11 @@ def cmd_status(cfg, args):
             print(f"    ? {q}")
         for n in t["notes"]:
             print(f"    - {n}")
+    for c in data.get("cards", []):
+        print(f"  card {c['card']}: {c['status']}, {c['spooled']} of {c['files']} file(s) spooled"
+              f" into {', '.join(c['takes']) or 'no take'}")
+        for q in c["questions"]:
+            print(f"    ? {q}")
     return 0
 
 

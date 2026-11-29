@@ -1,7 +1,9 @@
 """What is in incoming/, and when a take has stopped growing.
 
-Each top-level folder is one take. Loose files at the top level form one take together. Nothing
-is followed through a symlink, and Mac and Windows litter (AppleDouble `._` files, Thumbs.db,
+Each top-level folder is one take. Loose files at the top level form one take together. A folder
+named card-YYYYMMDD-HHMMSS is a card batch from the JORAH STORAGE watcher instead: it is ready once
+its card.json is there (the watcher writes it last), with no settle time, and card.py splits it
+into takes. Nothing is followed through a symlink, and Mac and Windows litter (AppleDouble `._` files, Thumbs.db,
 `:Zone.Identifier` streams) is set aside, not hashed."""
 import hashlib
 import os
@@ -11,12 +13,15 @@ import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-VIDEO_EXT = {".mov", ".mp4", ".m4v"}
+# Any video since 2026-11-29 (ADR 0013 point 2), the iPhone Camera app's included.
+VIDEO_EXT = {".mov", ".mp4", ".m4v", ".mkv", ".webm", ".mts", ".m2ts", ".avi"}
 AUDIO_EXT = {".wav", ".bwf", ".m4a", ".aif", ".aiff", ".flac"}
 JUNK_NAMES = {".ds_store", "thumbs.db", "desktop.ini", ".localized"}
 JUNK_DIRS = {".spotlight-v100", ".trashes", ".fseventsd", ".temporaryitems",
              "system volume information", "$recycle.bin"}
 LOOSE = "loose"
+CARD_DIR = re.compile(r"^card-\d{8}-\d{6}(-\d{1,3})?$", re.I)
+CARD_JSON = "card.json"
 
 
 @dataclass(frozen=True)
@@ -92,7 +97,8 @@ def groups(incoming: Path) -> dict:
             if name.lower() in JUNK_DIRS:  # a card's .Trashes or .Spotlight-V100 copied over
                 entries = [replace(e, kind="junk") if e.kind not in ("symlink", "special") else e
                            for e in entries]
-            result[f"dir:{name}"] = (path, entries)
+            prefix = "card" if CARD_DIR.match(name) else "dir"
+            result[f"{prefix}:{name}"] = (path, entries)
         else:
             loose.append(_entry(path, name, False))
     if loose:
@@ -105,6 +111,14 @@ def signature(entries) -> str:
     for e in entries:
         h.update(f"{e.rel}\0{e.size}\0{e.mtime_ns}\n".encode())
     return h.hexdigest()
+
+
+def is_card(key: str) -> bool:
+    return key.startswith("card:")
+
+
+def card_ready(entries) -> bool:
+    return any(e.rel == CARD_JSON and e.kind == "sidecar" for e in entries)
 
 
 def has_content(entries) -> bool:
@@ -126,6 +140,11 @@ class Settler:
         ready = []
         for key, (_, entries) in found.items():
             sig = signature(entries)
+            if is_card(key):  # the watcher writes card.json last, so it needs no settle time
+                if card_ready(entries) and self.handled.get(key) != sig:
+                    ready.append(key)
+                self.seen[key] = (sig, now)
+                continue
             last = self.seen.get(key)
             if last is None or last[0] != sig:
                 self.seen[key] = (sig, now)

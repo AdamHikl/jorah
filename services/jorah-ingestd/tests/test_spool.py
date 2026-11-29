@@ -189,10 +189,30 @@ class HdrTest(Base):
         self.assertIn("zscale=tin=arib-std-b67", " ".join(self.fakes.encodes[-1]))
         self.assertFalse([n for n in self.manifest()["notes"] if "tone-mapped" in n])
 
-    def test_a_pq_clip_is_asked_about(self):
+    def test_a_clips_own_tag_wins_and_is_no_question(self):
         self.hlg_take("smpte2084")
-        self.assertIn("A001.mov: tagged pq, but the stated format is hlg; which is it?",
-                      self.manifest()["questions"])
+        man = self.manifest()
+        self.assertEqual(man["files"]["A001.mov"]["color"], {"value": "pq", "basis": "metadata"})
+        self.assertFalse([q for q in man["questions"] if "tagged" in q], man["questions"])
+
+    def test_dolby_vision_vfr_and_a_portrait_take(self):
+        self.fakes.reports["A001.mov"] = video_report(
+            70.0, audio=False, color_transfer="unknown", r_frame_rate="60/1",
+            avg_frame_rate="5994/200", side_data_list=[
+                {"side_data_type": "DOVI configuration record", "dv_profile": 8, "dv_level": 7,
+                 "dv_bl_signal_compatibility_id": 4},
+                {"side_data_type": "Display Matrix", "rotation": -90}])
+        self.root.take("Take 1", {"A001.mov": CLIP})
+        self.ingest()
+        man = self.manifest()
+        f = man["files"]["A001.mov"]
+        self.assertEqual(f["color"], {"value": "hlg", "basis": "metadata"})
+        self.assertEqual((f["orientation"], f["vfr"]), ("portrait", True))
+        self.assertEqual(man["layout"], "short")
+        self.assertTrue([n for n in man["notes"] if "Dolby Vision 8.4 on a hlg base" in n],
+                        man["notes"])
+        self.assertTrue([n for n in man["notes"] if "variable frame rate" in n])
+        self.assertFalse([q for q in man["questions"] if "fps" in q or "frame" in q])
 
     def test_an_untone_mapped_proxy_is_a_note_on_the_take(self):
         self.hlg_take()

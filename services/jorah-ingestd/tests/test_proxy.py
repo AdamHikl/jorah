@@ -54,6 +54,11 @@ class CommandTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             proxy.build_cmd("ffmpeg", "a", "b", "apple_log", self.video, 1080, "h264_nvenc")
 
+    def test_proxies_come_out_upright(self):
+        # ffmpeg applies a clip's rotation unless told not to, so a portrait clip stays portrait.
+        cmd = proxy.build_cmd("ffmpeg", "a", "b", "rec709", {"rotation": -90}, 1080, "libx264")
+        self.assertNotIn("-noautorotate", cmd)
+
     def test_rec709_has_no_lut(self):
         cmd = proxy.build_cmd("ffmpeg", "a", "b", "rec709", {}, 1080, "libx264")
         self.assertNotIn("lut3d", cmd[cmd.index("-vf") + 1])

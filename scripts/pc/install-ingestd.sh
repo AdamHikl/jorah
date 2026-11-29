@@ -116,7 +116,7 @@ fi
 fail=0
 need() { if ! "$@" >/dev/null 2>&1; then echo "MISSING: $*"; fail=1; fi; }
 for f in services/jorah-ingestd/bin/jorah-ingestd services/jorah-ingestd/ingest.example.json \
-         services/jorah-ingestd/jorah_ingestd/{__init__,cli,config,pair,probe,proxy,scan,spool,sync}.py \
+         services/jorah-ingestd/jorah_ingestd/{__init__,card,cli,config,pair,probe,proxy,scan,spool,sync}.py \
          config/video/tools.lock "deploy/$UNIT"; do
   if [ ! -f "$SRC/$f" ]; then echo "MISSING: $SRC/$f (copy the reviewed commit to $SRC first)"; fail=1
   elif [ "$(stat -c %U "$SRC/$f")" != root ]; then echo "NOT ROOT-OWNED: $SRC/$f"; fail=1; fi

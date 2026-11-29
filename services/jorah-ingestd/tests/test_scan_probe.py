@@ -107,6 +107,43 @@ class ProbeTest(unittest.TestCase):
         sdr = probe.summarize(video_report(color_transfer="bt709", color_primaries="bt709"))
         self.assertEqual(probe.classify_color(sdr, "apple_log")["value"], "rec709")
 
+    def test_any_video_and_its_own_tag(self):
+        for ext in (".mov", ".MP4", ".m4v", ".mkv", ".webm", ".mts", ".m2ts", ".avi"):
+            self.assertEqual(scan.kind_of("clip" + ext), "video", ext)
+        # An untagged 8-bit clip is Rec.709, assumed, whatever default_color says.
+        sdr8 = probe.summarize(video_report(pix_fmt="yuv420p", color_transfer="unknown",
+                                            color_primaries="unknown"))
+        self.assertEqual(probe.classify_color(sdr8, "hlg"), {"value": "rec709", "basis": "assumed"})
+        # A 10-bit untagged clip takes default_color.
+        self.assertEqual(probe.classify_color(probe.summarize(video_report()), "hlg"),
+                         {"value": "hlg", "basis": "assumed"})
+
+    def test_iphone_dolby_vision_8_4_is_hlg(self):
+        dv = video_report(color_transfer="unknown", side_data_list=[
+            {"side_data_type": "DOVI configuration record", "dv_version_major": 1,
+             "dv_profile": 8, "dv_level": 7, "dv_bl_signal_compatibility_id": 4}])
+        rep = probe.summarize(dv)
+        self.assertEqual(rep["video"]["dolby_vision"],
+                         {"profile": 8, "level": 7, "compat_id": 4, "base": "hlg"})
+        self.assertEqual(probe.classify_color(rep, "rec709"), {"value": "hlg", "basis": "metadata"})
+        self.assertIsNone(probe.summarize(video_report())["video"]["dolby_vision"])
+
+    def test_vfr_and_orientation(self):
+        v = probe.summarize(video_report(r_frame_rate="60/1", avg_frame_rate="5994/200"))["video"]
+        self.assertIs(v["vfr"], True)
+        v = probe.summarize(video_report(r_frame_rate="30/1", avg_frame_rate="30/1"))["video"]
+        self.assertIs(v["vfr"], False)
+        self.assertEqual(probe.summarize(video_report())["video"]["vfr"], probe.UNKNOWN)
+        self.assertEqual(v["orientation"], "landscape")
+        portrait = probe.summarize(video_report(side_data_list=[
+            {"side_data_type": "Display Matrix", "rotation": -90}]))["video"]
+        self.assertEqual(portrait["orientation"], "portrait")
+        tall = probe.summarize(video_report(width=1080, height=1920))["video"]
+        self.assertEqual(tall["orientation"], "portrait")
+        self.assertEqual(probe.orientation({"width": 1080, "height": 1920, "rotation": 90}),
+                         "landscape")
+        self.assertEqual(probe.orientation({}), probe.UNKNOWN)
+
     def test_parse_time(self):
         utc = timezone.utc
         self.assertEqual(probe.parse_time("2026-11-28T10:00:00.000000Z"),

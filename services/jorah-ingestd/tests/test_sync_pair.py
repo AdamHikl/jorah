@@ -85,13 +85,25 @@ class PairTest(unittest.TestCase):
 
     def test_questions_instead_of_guesses(self):
         clip = self.entry("A001.mov", video_report(40.0))
-        self.assertIn("no WAV", self.pair([clip], [])[0]["reason"])
         silent = self.entry("A001.mov", video_report(40.0, audio=False))
+        self.assertIn("no sound of its own", self.pair([silent], [])[0]["reason"])
         self.assertIn("no scratch audio", self.pair([silent], [self.entry("mac-1.wav", wav_report())])[0]["reason"])
         wrong = self.entry("mac-2.wav", wav_report(90.0, "2026-11-28", "11-00-00"))
         res = self.pair([clip], [wrong])[0]
         self.assertEqual(res["status"], "ask")
         self.assertIn("low sync confidence", res["reason"])
+        self.assertNotIn("sound", res)
+
+    def test_no_mac_wav_uses_the_clips_own_sound(self):
+        clip = self.entry("A001.mov", video_report(40.0))
+        self.assertEqual(self.pair([clip], []), [{"clip": "A001.mov", "status": "camera",
+                                                  "sound": "camera", "wav": None, "offset_s": 0.0}])
+
+    def test_a_synced_pair_says_the_sound_is_the_macs(self):
+        clip = self.entry("A001.mov", video_report(40.0, "2026-11-28T10:00:04Z"))
+        a = self.entry("mac-1.wav", wav_report(90.0, "2026-11-28", "11-00-00"))
+        [res] = self.pair([clip], [a])
+        self.assertEqual((res["status"], res["sound"]), ("ok", "mac"))
 
 
 if __name__ == "__main__":

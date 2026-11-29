@@ -59,7 +59,7 @@ Run as `python3 -I bin/jorah-ingestd [--config FILE] <command>`. The default con
 |---|---|
 | `run` | the service loop |
 | `once` | scans, waits `settle_s`, ingests and makes every proxy, then exits |
-| `status [--json]` | the takes and card batches, their questions and notes, and free space |
+| `status [--json]` | the takes and card batches, their questions and notes, and free space. As jorah, who can't read the live config (root:jorah-media 0640), it says so and reads the default paths |
 | `check` | the folders, ffmpeg, numpy, one NVENC encode, the HDR tone-map filters, the LUT (only when `default_color` is `apple_log`) and free space |
 | `probe FILE` | one file's report |
 | `sync CLIP WAV` | the offset and confidence of one pair |

@@ -20,7 +20,8 @@ $Main = Join-Path $Dir 'jorah-card-import.ps1'
 $Link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Jorah Card Import.lnk'
 $PsExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $PsArgs = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Main`""
-$User = "$env:USERDOMAIN\$env:USERNAME"
+# The signed-in identity, not %USERDOMAIN%: over ssh that is WORKGROUP, which no account maps to.
+$User = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 
 function Confirm-Step([string]$Question) {
     if ($Yes) { return $true }

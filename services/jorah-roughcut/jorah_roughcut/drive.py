@@ -43,6 +43,7 @@ class Deps:
     # library caller decides; the CLI turns it on. Without it those two gates stay unknown.
     retranscribe: bool = False
     language: str | None = None
+    model: str | None = None  # faster-whisper model directory; None is transcribe.DEFAULT_MODEL
     silence_threshold: float = 0.5
     noise_db: float = -35.0
     min_silence_s: float = 0.3
@@ -154,7 +155,7 @@ def _retranscribe_final(proj: Path, final_path: Path, deps: Deps, run_fn) -> lis
     transcriber = deps.transcriber
     if transcriber is None:
         try:
-            transcriber = transcribe.FasterWhisperTranscriber()
+            transcriber = transcribe.FasterWhisperTranscriber(model=deps.model)
         except transcribe.TranscribeError as e:
             deps.log(f"re-transcript skipped: {e}")
             return None
@@ -250,7 +251,7 @@ def drive(
             return {"status": "prepared", "take": take.take_id, "project": str(proj)}
 
         # 4. transcribe
-        t_name = deps.transcriber.name if deps.transcriber is not None else "faster-whisper:default"
+        t_name = deps.transcriber.name if deps.transcriber is not None else f"faster-whisper:{deps.model or transcribe.DEFAULT_MODEL}"
         transcribe_hash = sha256_json(["transcribe", silence_hash, t_name, deps.language or ""])
         tr_files = [proj / "edit" / "transcripts" / f"{c.id}.json" for c in take.clips]
         words_by_clip: dict[str, list[dict]] = {}
@@ -259,7 +260,7 @@ def drive(
             invalidated = True
             transcriber = deps.transcriber
             if transcriber is None:
-                transcriber = transcribe.FasterWhisperTranscriber()
+                transcriber = transcribe.FasterWhisperTranscriber(model=deps.model)
             for clip, tfile in zip(take.clips, tr_files):
                 rec = transcribe.transcribe_clip(
                     clip,

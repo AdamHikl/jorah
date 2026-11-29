@@ -74,6 +74,7 @@ def _build_deps(args, cfg: dict) -> drive_mod.Deps:
         cfg=cfg,
         language=getattr(args, "language", None),
         retranscribe=True,
+        model=getattr(args, "model", None),
         log=lambda m: print(m, file=sys.stderr),
     )
 
@@ -193,6 +194,7 @@ def main(argv=None) -> int:
         sp.add_argument("take_dir", type=Path, help="Spooled take directory")
         sp.add_argument("--transcriber", default="faster-whisper", help="'faster-whisper' or 'fake:<path.json>'")
         sp.add_argument("--language", default=None)
+        sp.add_argument("--model", default=None, help="faster-whisper model directory (default /opt/jorah-tools/models/faster-whisper-large-v3)")
 
     for name in ("compile", "render", "export"):
         sp = sub.add_parser(name)

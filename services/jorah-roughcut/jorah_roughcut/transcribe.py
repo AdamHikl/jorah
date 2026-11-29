@@ -26,14 +26,25 @@ class Transcriber(Protocol):
         """Return {"language": str, "words": [{"text", "start", "end", "prob"}]} in audio time."""
 
 
+# The PC's pinned, root-owned model directory (large-v3 at revision edaa852e, hashes in
+# config/video/tools.lock). The PC wheels are CPU-only, so CPU int8 is the default.
+DEFAULT_MODEL = "/opt/jorah-tools/models/faster-whisper-large-v3"
+DEFAULT_DEVICE = "cpu"
+DEFAULT_COMPUTE = "int8"
+
+
 class FasterWhisperTranscriber:
-    """Lazy faster-whisper wrapper; module imports without faster_whisper installed."""
+    """Lazy faster-whisper wrapper; module imports without faster_whisper installed.
+
+    The model is a local directory and is never downloaded (local_files_only, and the PC wrapper
+    sets HF_HUB_OFFLINE=1).
+    """
 
     def __init__(
         self,
-        model: str = "large-v3",
-        device: str = "auto",
-        compute_type: str = "auto",
+        model: str | None = None,
+        device: str = DEFAULT_DEVICE,
+        compute_type: str = DEFAULT_COMPUTE,
         beam_size: int = 5,
         initial_prompt: str = DEFAULT_INITIAL_PROMPT,
     ) -> None:
@@ -41,6 +52,9 @@ class FasterWhisperTranscriber:
             from faster_whisper import WhisperModel  # type: ignore
         except ImportError as e:
             raise TranscribeError("faster-whisper is not installed; see the install preview in README") from e
+        model = model or DEFAULT_MODEL
+        if not Path(model).is_dir():
+            raise TranscribeError(f"model directory {model} is missing; install it (docs/runbooks/video-roughcut.md) or pass --model DIR")
         self._whisper_cls = WhisperModel
         self._model_instance = None
         self.model = model
@@ -60,6 +74,7 @@ class FasterWhisperTranscriber:
                 self.model,
                 device=self.device,
                 compute_type=self.compute_type,
+                local_files_only=True,
             )
         return self._model_instance
 

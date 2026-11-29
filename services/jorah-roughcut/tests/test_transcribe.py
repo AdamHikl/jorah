@@ -87,14 +87,30 @@ class TranscribeTests(unittest.TestCase):
         self.assertAlmostEqual(suspects[2]["start"], 5.8)
         self.assertAlmostEqual(suspects[2]["end"], 6.4)
 
-    def test_prompt_changes_cache_name(self):
-        import sys, types
+    def _fake_fw(self):
+        import types
         fake = types.ModuleType("faster_whisper")
-        fake.WhisperModel = object
-        with mock.patch.dict(sys.modules, {"faster_whisper": fake}):
-            a = transcribe.FasterWhisperTranscriber(initial_prompt="uh")
-            b = transcribe.FasterWhisperTranscriber(initial_prompt="um")
+        fake.WhisperModel = mock.MagicMock(name="WhisperModel")
+        return fake
+
+    def test_prompt_changes_cache_name(self):
+        model_dir = str(self.w.root)
+        with mock.patch.dict(sys.modules, {"faster_whisper": self._fake_fw()}):
+            a = transcribe.FasterWhisperTranscriber(model=model_dir, initial_prompt="uh")
+            b = transcribe.FasterWhisperTranscriber(model=model_dir, initial_prompt="um")
         self.assertNotEqual(a.name, b.name)
+
+    def test_default_is_pinned_local_dir_on_cpu_int8_offline(self):
+        self.assertEqual(transcribe.DEFAULT_MODEL, "/opt/jorah-tools/models/faster-whisper-large-v3")
+        fake = self._fake_fw()
+        with mock.patch.dict(sys.modules, {"faster_whisper": fake}):
+            with self.assertRaises(transcribe.TranscribeError) as ctx:
+                transcribe.FasterWhisperTranscriber(model=str(self.w.root / "no-such-model"))
+            self.assertIn("--model", str(ctx.exception))
+            t = transcribe.FasterWhisperTranscriber(model=str(self.w.root))
+            t._get_model()
+        fake.WhisperModel.assert_called_once_with(str(self.w.root), device="cpu", compute_type="int8", local_files_only=True)
+        self.assertIn(":device=cpu:compute=int8:", t.name)
 
 
 if __name__ == "__main__":

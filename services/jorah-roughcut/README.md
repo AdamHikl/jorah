@@ -66,7 +66,7 @@ from `/etc/jorah-media/ingest.json` if present, else `/srv/jorah-media`. Project
 | `run TAKE_DIR` | resumes through all stages (pauses at `needs_selection` if `selection.json` missing) |
 | `status [--json]` | prints project `state.json` and `gates.json` summary |
 
-Dry runs without a model: pass `--transcriber fake:<path.json>` to `prepare` or `run`.
+Dry runs without a model: pass `--transcriber fake:<path.json>` to `prepare` or `run`. The real transcriber loads a local model directory only (default `/opt/jorah-tools/models/faster-whisper-large-v3`, CPU `int8`, never downloaded); `--model DIR` picks another.
 
 ## Optional runtime tools (install preview)
 

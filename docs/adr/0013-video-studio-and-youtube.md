@@ -13,6 +13,17 @@ The inputs are Adam's own asks:
   - Jorah manages YouTube Studio and analyzes each video's analytics.
 - **2026-11-28, later:** "HEVC, apple log, 30fps, the sound will be recorded on mac, I will connect an external mic to it, you can make integration into hud so that it works together with the teleprompter".
 - **2026-11-29:** "I changed it and I will use the rec.2020 hdr". Blackmagic Camera now records HEVC in Rec.2020 HDR (HLG or PQ, read from the clip's tags). Adam also asked why Studio was a separate window; it is now a mode of the main HUD window (point 2a and #30). Publishing stays SDR (BT.709) for now; an HDR upload is a later decision.
+- **2026-11-29, later:** Adam wants an SD card named "JORAH STORAGE" that Jorah empties into its workspace when it goes into the PC, so Adam can take it out again, and wants the intake to take any video, the iPhone Camera app's included. Adam's answers (the recommended one each time, except publishing):
+  - the card's copied files move to `imported/<date>/` on the card and are deleted on a later insert, once 7 days old and Jorah's copies still match;
+  - only video, sound and their sidecars are taken;
+  - a folder on the card is one video; a loose clip joins the teleprompter take it overlaps in time; leftover clips shot within 15 minutes of each other form one video;
+  - a notice and an eject when the copy is checked;
+  - the teleprompter also copies each finished take to the card when the card is in the Mac;
+  - a clip with no Mac sound uses its own sound, with a note;
+  - a video made only of vertical clips becomes a 9:16 Short; a vertical clip in a wide video gets side bars;
+  - `/etc/jorah-media` is `root:jorah-media 0750`;
+  - no HyperFrames spike for now: the PIL renderer stays (#28's recommendation);
+  - publishing is SDR now, with HDR later for videos Adam picks (Adam's own choice).
 
 A silent 2-minute 4K mock was rendered on the PC the same day. It used h264_nvenc and took 95 s for 3,600 frames. Adam's verdict on its quality: "it's good".
 
@@ -53,8 +64,10 @@ This ADR answers:
 ### What changes
 
 1. **Intake by SD card, not SFTP.**
-   - Adam puts the card in the PC. In Windows Explorer, they copy the take folder to `\\wsl.localhost\jorah\srv\jorah-media\incoming\`, which they can pin in Quick Access.
+   - **The JORAH STORAGE card (2026-11-29).** The card is exFAT and named `JORAH STORAGE` (FAT32 names stop at 11 characters). When it goes into the PC, a watcher in Adam's Windows session (a logon task, no admin) copies its video, sound and sidecar files into `incoming\card-<date>-<time>\`, checks each copy's SHA-256 against the card, and writes `card.json` last. It then shows "copied and checked, safe to remove" and ejects the card. On the card, the copied files move to `imported/<date>/`; a later insert deletes them once they are 7 days old and Jorah's spooled copies still match. It never opens or runs anything from the card. Other files stay on the card and are listed in the notice.
+   - Copying a take folder by hand to `\\wsl.localhost\jorah\srv\jorah-media\incoming\` still works.
    - Nothing in WSL reads the card or `C:`. Automount stays off.
+   - A card folder waits for its `card.json`, and is split into videos: a folder on the card is one video, a loose clip joins the teleprompter take it overlaps in time, and leftover clips shot within 15 minutes of each other form one video.
    - `jorah-ingestd` waits until the files stop growing. It then:
      - hashes each file (SHA-256);
      - moves the files read-only into the spool;
@@ -64,12 +77,13 @@ This ADR answers:
 
 2. **Blackmagic media.**
    - **Adam's format (2026-11-29):** HEVC in `.mov`, Rec.2020 HDR (HLG, or PQ if the app writes PQ), 30 fps, 4K. Ingest also accepts Apple Log, ProRes and Rec.709, but they are not the planned path.
+   - **Any video (2026-11-29).** Clips from other apps, the iPhone Camera app's included, are taken too: `.mov`, `.mp4`, `.m4v`, `.mkv`, `.webm`, `.mts`, `.m2ts` and `.avi`. Camera-app HDR (Dolby Vision on an HLG base) takes the HLG path. A variable or mixed frame rate is conformed to the timeline's constant rate. Vertical clips are turned upright: a video made only of vertical clips becomes a 9:16 Short, and a vertical clip in a wide video gets side bars.
    - HLG and PQ are tone-mapped to BT.709 with ffmpeg `zscale` and `tonemap` (Hable), for the 1080p proxies and the 4K master alike. A proxy made where the tone-map is missing or failed carries a note; a master render fails instead, so no washed-out file is ever tagged BT.709.
    - Apple Log (optional since 2026-11-29) is converted with Apple's published LUT through ffmpeg `lut3d`. The LUT is downloaded only if Adam records Apple Log again, and its SHA-256 goes in the tool lock. A take tagged Apple Log with no LUT in place stops and says so.
-   - When the clip's metadata doesn't say HLG, PQ, Apple Log or Rec.709, ingest uses Adam's stated default (`hlg` since 2026-11-29) and marks the color as assumed, not read. A tag that differs from the stated default is a question for Adam.
+   - When the clip's metadata doesn't say HLG, PQ, Apple Log or Rec.709, ingest uses Adam's stated default (`hlg` since 2026-11-29) and marks the color as assumed, not read. Since 2026-11-29 a clip's own tag wins and is no question; an untagged 8-bit clip is assumed Rec.709, not the default.
    - **Sound comes from the Mac,** from an external mic, not from the card (point 2a).
    - The Mac WAV is synced to the iPhone's scratch audio by cross-correlation. This is our own numpy code, about 100 lines, with `bbc/audio-offset-finder` (Apache-2.0) as the reference.
-   - A take is paired with its WAV by start time first, then by the correlation peak. A sync with low confidence, or a clip with no WAV, stops and asks Adam.
+   - A take is paired with its WAV by start time first, then by the correlation peak. A sync with low confidence stops and asks Adam. A clip with no WAV uses its own sound, with a note (2026-11-29).
 
 2a. **A teleprompter in the HUD records the sound.**
    - Studio mode has a teleprompter: the script scrolls at Adam's speed on the Mac, near the iPhone's lens.
@@ -79,13 +93,13 @@ This ADR answers:
      - the mic's name;
      - which script line was on screen at each moment.
      The rough cut can use those line times, alongside the transcript.
-   - The HUD sends the WAV and sidecar to the PC's intake over the tailnet, on the same tailnet-only endpoint as the proxies (point 4). This needs no copy to the card. Until that endpoint exists, Adam copies the WAV into the take folder by hand.
+   - The HUD sends the WAV and sidecar to the PC's intake over the tailnet, on the same tailnet-only endpoint as the proxies (point 4). This needs no copy to the card. Until that endpoint exists, Adam copies the WAV into the take folder by hand. Since 2026-11-29, when the JORAH STORAGE card is in the Mac, the HUD also copies each finished take onto it, so clips and sound reach the PC together.
    - Adam presses record on the iPhone. The HUD doesn't control the Blackmagic app.
 
 3. **4K output.**
    - 3840x2160 at 30 fps, unless the source says otherwise.
    - Encoded with h264_nvenc, which the mock proved on the RTX 5070, or with hevc_nvenc.
-   - Tagged BT.709.
+   - Tagged BT.709 (SDR) for now. HDR uploads come later, only for videos Adam picks (2026-11-29).
    - Review uses 1080p proxies.
 
 4. **Studio mode in the Mac HUD, with no review web page.** This is a mode like Drive mode (ADR 0012), in `clients/mac-hud`. For each project it shows:
@@ -102,6 +116,7 @@ This ADR answers:
    - **Adam's hand edits** are saved apart from Jorah's EDL, so Jorah's next pass keeps them. The idea comes from OpenFilm's `overrides`.
 
 5. **Graphics.**
+   - **No spike for now (2026-11-29):** Adam took #28's recommendation. The PIL renderer draws the overlays; the HyperFrames plan below stays on file in case that changes.
    - HyperFrames (`heygen-com/hyperframes`) draws the animated overlays and explainer scenes. It is Apache-2.0, has 91.6k stars, and gets commits daily [verified: GitHub API, 2026-11-28].
    - Headless Chromium renders it inside `jorah-media`, with no network and `HYPERFRAMES_NO_TELEMETRY=1` set. Its CLI telemetry is on by default.
    - Its skills are read and vendored, never installed live with `npx skills add`.

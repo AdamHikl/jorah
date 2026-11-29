@@ -5,8 +5,8 @@ Contract: `docs/contracts/jorah-studio-v1.md`. Server: `services/jorah-studiod`.
 window (the top bar's ◧ STUDIO toggle).
 
 **Status: source and unit tests only. Nothing below has been run.** Every step on the PC and every
-Tailscale change needs Adam's yes first. Adam runs the token step himself in a separate Terminal
-attached to no agent.
+Tailscale change needs Adam's yes first. Adam runs the token step in a separate Terminal attached to
+no agent.
 
 ## 0. Try it on the Mac with no PC (demo data)
 
@@ -56,7 +56,7 @@ only `/srv/jorah-media/projects`, and is denied every address but localhost.
 On the PC:
 
 ```bash
-sudo install -d -m 0750 -o jorah-media -g jorah-media /etc/jorah-media
+sudo install -d -m 0750 -o root -g jorah-media /etc/jorah-media
 ```
 
 ```bash

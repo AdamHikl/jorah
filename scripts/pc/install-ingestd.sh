@@ -171,8 +171,10 @@ install -d -o jorah-media -g jorah-media -m 755 "$ROOT/spool" "$ROOT/proxies" "$
 getfacl -p "$ROOT/incoming" 2>/dev/null | grep -E "jorah-media|mask" | sed 's/^/  incoming acl: /'
 
 # ---- 3. config ------------------------------------------------------------------------------------
-install -d -o root -g root -m 755 /etc/jorah-media
-[ -f "$CONF" ] || install -o root -g root -m 644 "$SVC/ingest.example.json" "$CONF"
+# root:jorah-media 0750 (ADR 0013, 2026-11-29): only root writes, the service reads, the agent user
+# jorah can't read the leak denylist or the studio token kept here.
+install -d -o root -g jorah-media -m 0750 /etc/jorah-media
+[ -f "$CONF" ] || install -o root -g jorah-media -m 0640 "$SVC/ingest.example.json" "$CONF"
 
 # ---- 4. check -------------------------------------------------------------------------------------
 if ! as_media check; then

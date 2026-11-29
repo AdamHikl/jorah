@@ -20,6 +20,8 @@
     <string>15.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>The teleprompter copies each finished take to the JORAH STORAGE card, so the PC can import it with the iPhone clips. The Mac keeps its copy.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Jorah HUD listens for the word Jorah on this Mac, and streams your voice to Jorah on your PC while you talk to it. The teleprompter records the mic you pick to a file on this Mac for each video take.</string>
     <key>NSSpeechRecognitionUsageDescription</key>

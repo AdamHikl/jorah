@@ -31,6 +31,7 @@ struct TeleprompterView: View {
         .onAppear {
             focused = true
             model.refreshMics()
+            model.refreshCard()
             DispatchQueue.main.async { model.placeWindow() }
         }
         .onKeyPress(.space) { model.togglePlay(); return .handled }
@@ -111,6 +112,12 @@ struct TeleprompterView: View {
             .help("Fill the screen nearest the iPhone's lens")
             if model.lastTakeFolder != nil, !model.isRecording {
                 Button("Show take") { model.revealLastTake() }
+            }
+            if model.copyingToCard {
+                ProgressView().controlSize(.small).help("Copying to the JORAH STORAGE card")
+            } else if model.card != nil, model.pendingForCard > 0, !model.isRecording {
+                Button("Copy takes to card (\(model.pendingForCard))") { model.copyPendingToCard() }
+                    .help("Copies takes not yet on the JORAH STORAGE card. The Mac copies stay.")
             }
         }
         .controlSize(.regular)

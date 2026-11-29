@@ -1,7 +1,8 @@
 # HUD teleprompter (issue #35, ADR 0013 point 2a)
 
 The HUD has a teleprompter window that scrolls the video's script and records the Mac's external
-mic for each take. The sound and its sidecar stay on this Mac until Adam copies them to the PC,
+mic for each take. The sound and its sidecar stay on this Mac, and go onto the JORAH STORAGE card
+when it is in (below), until they reach the PC,
 where the intake (#25, `video-intake.md`) pairs them with the iPhone clips. Studio mode (#30) is a mode
 of the main HUD window (◧ STUDIO in the top bar); the teleprompter stays its own window, so it can
 sit next to the lens and be mirrored. Later, Studio will send takes over the tailnet; that endpoint is a config change and is
@@ -25,6 +26,31 @@ One folder per take, in `~/Movies/Jorah Takes/`:
   marker. A line counts again when Adam steps back to it. It never holds the script's words.
 - The WAV header is rewritten every second, so a take cut short, or a HUD that quits, still leaves
   a playable file. Quitting the HUD stops the take and writes the sidecar.
+
+## Copying takes to the JORAH STORAGE card
+
+Adam's answer 5a of 2026-11-29: takes also go onto the SD card named JORAH STORAGE, so the PC imports
+them with the iPhone clips.
+
+- Recording always goes to `~/Movies/Jorah Takes/` first. After Stop take writes the sidecar, if a
+  volume named JORAH STORAGE (any case) is mounted, the take folder is copied to
+  `/Volumes/JORAH STORAGE/Jorah Takes/<take>/`. Each file is written under a hidden `.partial` name,
+  its size and SHA-256 are checked against the Mac's, and only then is it renamed. The message line
+  says "<take> copied to the card." or why not.
+- The folder is copied as it is; the sidecar schema does not change. The PC intake finds the take
+  by its sidecar anywhere on the card.
+- A file already on the card with the same content is kept. One with different content stops that
+  take's copy, and nothing on the card is overwritten.
+- Without the card, nothing is said. When the card is in and some takes are not on it,
+  **Copy takes to card (N)** appears in the control bar and copies them.
+- What was copied is remembered in `~/Movies/Jorah Takes/.copied-to-card.json` (names, sizes and
+  SHA-256 per take, not on the card, because the PC intake moves what it imports). A take whose
+  files change afterwards counts as not copied. The Mac copy is never deleted.
+- **Permission:** the HUD is not sandboxed (it has no entitlements), but macOS still guards
+  removable volumes. The first copy asks whether Jorah HUD may access files on a removable volume;
+  the text says the teleprompter copies each finished take to the JORAH STORAGE card. Allow. If it
+  was refused, the copy fails with a permission error: System Settings > Privacy & Security > Files
+  and Folders > Jorah HUD > turn on Removable Volumes, then Copy takes to card.
 
 ## How it behaves
 
@@ -75,4 +101,12 @@ Each step is its own tier; one passing proves nothing about the next.
    `ready`, with the pair `ok` and the sidecar as the WAV's start.
 8. **Missing mic check:** unplug the mic, Record take. Expected: "<mic name> is not connected…
    The take did not start." and no new folder.
-9. Tell Jorah whether the speed and type size work from where you stand.
+9. **Card copy:** put the SD card named JORAH STORAGE in the Mac, record a short take and Stop
+   take. Expected, the first time: macOS asks about files on a removable volume, with the
+   JORAH STORAGE text; Allow. Then the message reads "<take> saved, x s. <take> copied to the card."
+   In Finder, `JORAH STORAGE/Jorah Takes/<take>/` holds the same `.wav` and `.json` as
+   `~/Movies/Jorah Takes/<take>/`, with no `.partial` files, and the Mac copy is still there.
+10. **Takes made without the card:** eject the card, record a take. Expected: only "<take> saved,
+    x s.", no warning. Put the card back. Expected: "Copy takes to card (1)" appears; click it.
+    Expected: "<take> copied to the card." and the button goes away.
+11. Tell Jorah whether the speed and type size work from where you stand.

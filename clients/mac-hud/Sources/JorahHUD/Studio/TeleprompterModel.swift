@@ -30,6 +30,10 @@ final class TeleprompterModel {
     private(set) var seconds = 0.0
     var message: String?
     private(set) var lastTakeFolder: URL?
+    /// The mounted JORAH STORAGE card, takes not yet on it, and whether a copy is running.
+    private(set) var card: URL?
+    private(set) var pendingForCard = 0
+    private(set) var copyingToCard = false
 
     @ObservationIgnored private weak var hud: HUDModel?
     @ObservationIgnored private var recorder: TakeRecorder?
@@ -40,6 +44,7 @@ final class TeleprompterModel {
     @ObservationIgnored private var micAtStart: MicChoice?
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var lastTick: Double?
+    @ObservationIgnored private var volumeObservers: [NSObjectProtocol] = []
 
     static let takesRoot = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Movies/Jorah Takes", isDirectory: true)
@@ -54,6 +59,7 @@ final class TeleprompterModel {
         } else if let path = UserDefaults.standard.string(forKey: Self.lastScriptKey) {
             load(url: URL(fileURLWithPath: path), remember: false)
         }
+        watchForCard()
     }
 
     var isRecording: Bool { recordingTake != nil }
@@ -250,6 +256,7 @@ final class TeleprompterModel {
                 ? "\(name): the mic sent no sound."
                 : String(format: "%@ saved, %.0f s.", name, length)
         }
+        if let folder = lastTakeFolder, card != nil { copyToCard([folder]) } else { refreshCard() }
     }
 
     func resetClip() {
@@ -272,6 +279,72 @@ final class TeleprompterModel {
     func revealLastTake() {
         guard let folder = lastTakeFolder else { return }
         NSWorkspace.shared.activateFileViewerSelecting([folder])
+    }
+
+    // MARK: The JORAH STORAGE card
+
+    // After each take, the take folder is copied to `<card>/Jorah Takes/<take>/` when the card is in,
+    // and each file's size and SHA-256 are checked there. Without the card nothing is said; the
+    // take waits, and "Copy takes to card" sends every take not yet on it. The Mac copy stays.
+
+    private func watchForCard() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            volumeObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshCard() }
+            })
+        }
+        refreshCard()
+    }
+
+    func refreshCard() {
+        let mounted = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil,
+                                                            options: [.skipHiddenVolumes]) ?? []
+        card = TakeCard.find(mounted: mounted)
+        pendingForCard = card == nil ? 0
+            : CardCopyRecord.load(from: Self.takesRoot).pending(in: Self.takesRoot, recording: recordingTake).count
+    }
+
+    func copyPendingToCard() {
+        refreshCard()
+        let pending = CardCopyRecord.load(from: Self.takesRoot).pending(in: Self.takesRoot, recording: recordingTake)
+        guard card != nil, !pending.isEmpty, !copyingToCard else { return }
+        message = nil
+        copyToCard(pending)
+    }
+
+    private func copyToCard(_ folders: [URL]) {
+        guard let card, !copyingToCard, !isDemo else { return }
+        copyingToCard = true
+        let root = Self.takesRoot
+        Task {
+            let result = await Task.detached(priority: .utility) { () -> (copied: [String], failure: String?) in
+                var record = CardCopyRecord.load(from: root)
+                var copied: [String] = []
+                for folder in folders {
+                    do {
+                        let files = try TakeCard.copy(take: folder, toCard: card)
+                        record.note(take: folder.lastPathComponent, files: files)
+                        try record.save(to: root)
+                        copied.append(folder.lastPathComponent)
+                    } catch {
+                        return (copied, "\(folder.lastPathComponent) was not copied to the card: "
+                                + error.localizedDescription)
+                    }
+                }
+                return (copied, nil)
+            }.value
+            copyingToCard = false
+            refreshCard()
+            let done: String? = switch result.copied.count {
+            case 0: nil
+            case 1: "\(result.copied[0]) copied to the card."
+            default: "\(result.copied.count) takes copied to the card."
+            }
+            let note = [done, result.failure].compactMap { $0 }.joined(separator: " ")
+            guard !note.isEmpty, !isRecording else { return }
+            message = [message, note].compactMap { $0 }.joined(separator: " ")
+        }
     }
 
     // MARK: Screens

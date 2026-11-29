@@ -214,6 +214,19 @@ class HdrTest(Base):
         self.assertTrue([n for n in man["notes"] if "variable frame rate" in n])
         self.assertFalse([q for q in man["questions"] if "fps" in q or "frame" in q])
 
+    def test_unknown_orientation_and_vfr_are_left_out_of_the_file_entry(self):
+        # jorah-roughcut reads a missing key as "work it out"; "unknown" there would be refused.
+        self.fakes.reports["A001.mov"] = video_report(70.0, width=None)
+        self.root.take("Take 1", {"A001.mov": CLIP})
+        self.ingest()
+        man = self.manifest()
+        f = man["files"]["A001.mov"]
+        self.assertNotIn("orientation", f)
+        self.assertNotIn("vfr", f)
+        self.assertEqual(f["probe"]["video"]["orientation"], "unknown")
+        self.assertEqual(f["probe"]["video"]["vfr"], "unknown")
+        self.assertIsNone(man["layout"])
+
     def test_an_untone_mapped_proxy_is_a_note_on_the_take(self):
         self.hlg_take()
         with mock.patch.object(proxy, "has_filters", lambda *a: False):

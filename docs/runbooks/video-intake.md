@@ -148,9 +148,11 @@ Notes (`-`) need nothing:
 Colour, orientation and layout, per clip in `take.json`:
 - the clip's own colour fields win (`basis: metadata`, or `tag` for Apple Log). Untagged 8-bit video is Rec.709 with
   `basis: assumed`; only untagged 10-bit video falls back to `default_color`;
-- `orientation` is `landscape` or `portrait`, after the clip's rotation. Proxies are made upright;
-- the take's `layout` is `short` when all its clips are portrait, else `wide` (none when no clip's
-  size is known).
+- `orientation` is `landscape` or `portrait`, after the clip's rotation, and `vfr` is true or
+  false. When the probe can't tell, the key is left out (the probe report says `unknown`) and the
+  rough cut works it out from the size. Proxies are made upright;
+- the take's `layout` is `short` when all its clips are portrait, else `wide`, and null when any
+  clip's orientation is unknown, so the rough cut decides.
 
 Copying the same file again with the same bytes is harmless: it is dropped. A failed proxy is
 tried again when the clip is copied in again.

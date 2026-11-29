@@ -242,9 +242,13 @@ def analyze(cfg, take_dir: Path, man: dict, decode=None, log=print) -> None:
         if f["kind"] == "video":
             f["color"] = (probe.classify_color(f["probe"], cfg.default_color) if f.get("probe")
                           else {"value": cfg.default_color, "basis": "assumed"})
+            # Only what is known: an unknown stays "unknown" in the probe report, and the key is
+            # left out here (jorah-roughcut reads a missing key as "work it out", never a value).
             vid = (f.get("probe") or {}).get("video") or {}
-            f["orientation"] = vid.get("orientation", probe.UNKNOWN)
-            f["vfr"] = vid.get("vfr", probe.UNKNOWN)
+            for key, ok in (("orientation", ("portrait", "landscape")), ("vfr", (True, False))):
+                f.pop(key, None)
+                if vid.get(key) in ok:
+                    f[key] = vid[key]
         if f["kind"] == "sidecar" and rel not in man["sidecars"]:
             man["sidecars"][rel] = _read_sidecar(media / rel)
     questions, notes = [], [n for n in man["notes"] if n.startswith("originals left")]
@@ -279,8 +283,10 @@ def analyze(cfg, take_dir: Path, man: dict, decode=None, log=print) -> None:
             notes.append(f"{p['clip']}: no Mac WAV in this take; uses the clip's own sound")
         elif p["status"] != "ok":
             questions.append(f"{p['clip']}: {p['reason']}")
-    shown = [man["files"][v["name"]].get("orientation") for v in videos if v.get("probe")]
-    man["layout"] = (("short" if all(o == "portrait" for o in shown) else "wide") if shown else None)
+    # short or wide only when every clip's orientation is known; else null, and the edit decides.
+    shown = [man["files"][v["name"]].get("orientation") for v in videos]
+    man["layout"] = ((("short" if all(o == "portrait" for o in shown) else "wide")
+                      if shown and None not in shown else None))
     questions += man.get("conflicts", [])
     man["questions"], man["notes"] = questions, notes
     set_status(cfg, man)

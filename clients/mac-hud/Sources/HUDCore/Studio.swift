@@ -410,6 +410,9 @@ public struct StudioBundle: Equatable, Sendable {
     public let slug: String
     /// Clip id (`c01`) → whether its proxy is ready to stream.
     public let clips: Known<[String: Bool]>
+    /// Clip id → the intake's colour reading from take.json (rec709, hlg, pq, …), or "unknown".
+    /// Studio assumes no colour space: Adam's camera files are HDR or SDR, proxies are Rec.709.
+    public let colors: [String: String]
     public let cut: Known<CutPlan>
     public let notes: Known<[ProxyNote]>
     public let gates: GateResults
@@ -426,6 +429,12 @@ public struct StudioBundle: Equatable, Sendable {
             var m: [String: Bool] = [:]
             for (k, v) in c where StudioSlug.isValidClip(k) { m[k] = (v as? String) == "done" }
             clips = .known(m)
+        }
+        var colors: [String: String] = [:]
+        let rawColors = o["colors"] as? [String: Any] ?? [:]
+        for k in clips.value?.keys ?? [String: Bool]().keys {
+            let v = (rawColors[k] as? String).map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            colors[k] = (v.isEmpty || v.count > 32) ? "unknown" : v
         }
 
         var cut: Known<CutPlan> = .unknown(unknown["phrases"] ?? "no transcript yet")
@@ -450,7 +459,7 @@ public struct StudioBundle: Equatable, Sendable {
 
         let notes: Known<[ProxyNote]> = ProxyNotes.parse(o["notes"]).map { .known($0) }
             ?? .unknown("notes.json in a shape this HUD doesn't read")
-        return StudioBundle(slug: slug, clips: clips, cut: cut, notes: notes,
+        return StudioBundle(slug: slug, clips: clips, colors: colors, cut: cut, notes: notes,
                             gates: GateResults.parse(quality: o["gates"], leak: o["leak_gate"]),
                             pack: UploadPack.parse(o["pack"]))
     }

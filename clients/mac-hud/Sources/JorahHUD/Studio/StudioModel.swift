@@ -234,7 +234,7 @@ final class StudioModel {
         """#.utf8))
         if selected == nil { selected = "what-jorah-does-1" }
         bundle = try? StudioBundle.parse(Data(#"""
-        {"schema":"jorah-studio/project@1","slug":"what-jorah-does-1","clips":{"c01":"done"},
+        {"schema":"jorah-studio/project@1","slug":"what-jorah-does-1","clips":{"c01":"done"},"colors":{"c01":"hlg"},
          "phrases":{"schema":"jorah-video/phrases@1","phrases":[
           {"id":"p0001","clip":"c01","start":0.4,"end":3.1,"text":"This is Jorah, my assistant.","script_line":1},
           {"id":"p0002","clip":"c01","start":3.8,"end":5.0,"text":"um, so","cluster":"r01"},

@@ -149,7 +149,10 @@ class Store:
         return t, None
 
     def clips(self, slug, proj):
-        """→ ({cNN: {status, path}}, reason). Clip ids are c01.. over the sorted video files, as in #27."""
+        """→ ({cNN: {status, path, color}}, reason). Clip ids are c01.. over the sorted video files, as in #27.
+
+        color is the intake's reading of the clip (take.json files[rel].color.value: rec709, hlg, pq, …),
+        or "unknown". Studio assumes no colour space of its own; proxies are 1080p Rec.709 either way."""
         take, why = self._take(slug, proj)
         if take is None:
             return None, why
@@ -158,8 +161,11 @@ class Store:
         out = {}
         for n, rel in enumerate(rels, 1):
             p = proxies.get(rel) if isinstance(proxies.get(rel), dict) else {}
+            c = take["files"][rel].get("color")
+            color = c.get("value") if isinstance(c, dict) and isinstance(c.get("value"), str) and c.get("value") else "unknown"
             out[f"c{n:02d}"] = {"status": p.get("status") if isinstance(p.get("status"), str) else "unknown",
-                                "path": p.get("path") if p.get("status") == "done" else None}
+                                "path": p.get("path") if p.get("status") == "done" else None,
+                                "color": color}
         return out, None
 
     def proxy_path(self, slug, clip):
@@ -189,6 +195,7 @@ class Store:
             unknown["clips"] = why
         else:
             body["clips"] = {k: v["status"] for k, v in clips.items()}
+            body["colors"] = {k: v["color"] for k, v in clips.items()}
 
         def part(key, rel, missing):
             if proj is None:

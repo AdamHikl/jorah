@@ -45,15 +45,6 @@ struct JorahHUDApp: App {
             CommandGroup(after: .windowArrangement) { OpenTeleprompterButton(); OpenStudioButton() }
         }
 
-        // Studio mode (issue #30): projects, the cut, proxies, gates and the upload pack.
-        Window("Jorah studio", id: "studio") {
-            StudioView(model: AppState.studio, teleprompter: AppState.teleprompter)
-                .preferredColorScheme(.dark)
-        }
-        .defaultSize(width: 1300, height: 860)
-        .defaultLaunchBehavior(.suppressed)
-        .restorationBehavior(.disabled)
-
         MenuBarExtra {
             Text(menuStatus)
             Divider()
@@ -96,14 +87,16 @@ enum AppState {
     static let studio = StudioModel(hud: model)
 }
 
-/// Opens Studio mode from the menu bar or the Window menu.
+/// Switches the main Jorah window to Studio mode (#30) and brings it to the front.
+/// There is no second window: the top bar's STUDIO toggle switches back.
 struct OpenStudioButton: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Button("Studio…") {
-            openWindow(id: "studio")
-            NSApp.activate(ignoringOtherApps: true)
+            AppState.model.studioMode = true
+            openWindow(id: "hud")
+            HotKey.show()
         }
     }
 }
@@ -181,6 +174,15 @@ enum HotKey {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+
+    /// Brings the main window to the front without hiding it if it already is.
+    @MainActor
+    static func show() {
+        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("hud") == true }) {
+            window.makeKeyAndOrderFront(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
 

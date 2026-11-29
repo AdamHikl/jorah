@@ -260,7 +260,7 @@ struct StudioView: View {
             case .unknown(let r): Text("Clips: unknown (\(r))").font(.caption).foregroundStyle(Theme.amber)
             case .known(let clips):
                 Picker("Clip", selection: Binding(get: { model.clip ?? "" }, set: { model.pick(clip: $0) })) {
-                    ForEach(clips.keys.sorted(), id: \.self) { c in Text(c + (clips[c] == true ? "" : " (no proxy yet)")).tag(c) }
+                    ForEach(clips.keys.sorted(), id: \.self) { c in Text(c + " · colour " + (b.colors[c] ?? "unknown") + (clips[c] == true ? "" : " (no proxy yet)")).tag(c) }
                 }
                 .labelsHidden()
                 if let p = model.player {

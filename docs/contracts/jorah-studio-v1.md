@@ -47,7 +47,7 @@ Mac HUD ──tailnet, HTTPS──> Windows: tailscale serve :43241 ──> 127.
 
 ```json
 {"schema": "jorah-studio/project@1", "slug": "intro-video-1",
- "clips": {"c01": "done", "c02": "waiting"},
+ "clips": {"c01": "done", "c02": "waiting"}, "colors": {"c01": "hlg", "c02": "unknown"},
  "phrases": {…phrases.json…}, "selection": {…selection.json…} , "overrides": {…} ,
  "notes": {…notes.json…}, "gates": {…evidence/gates.json…}, "leak_gate": {…},
  "pack": {"name": "2026-11-30-intro-video", "titles": ["1. …", "2. …", "3. …"],
@@ -58,6 +58,7 @@ Mac HUD ──tailnet, HTTPS──> Windows: tailscale serve :43241 ──> 127.
 | Key | From | Missing | Unreadable |
 |---|---|---|---|
 | `clips` | `spool/<take>/take.json`; clip ids `c01`.. over the sorted video files, as in #27; the take is `state.json`'s `take`, else the slug | absent, `unknown.clips` | absent, `unknown.clips` |
+| `colors` | the same take.json: `files[rel].color.value` per clip (rec709, hlg, pq, …), as the intake read it from the file's tags | `"unknown"` for that clip | `"unknown"` for that clip |
 | `phrases` | `projects/<slug>/edit/phrases.json` (`jorah-video/phrases@1`) | null, `unknown.phrases` | null, `unknown.phrases` |
 | `selection` | `edit/selection.json` (`jorah-video/selection@1`) | null, `unknown.selection` | null, `unknown.selection` |
 | `overrides` | `edit/overrides.json` (`jorah-video/overrides@1`) | null (no hand edits) | `{"unreadable": …}`; the HUD won't edit |
@@ -65,6 +66,9 @@ Mac HUD ──tailnet, HTTPS──> Windows: tailscale serve :43241 ──> 127.
 | `gates` | `edit/../evidence/gates.json` (`jorah-video/gates@1`, #27) | null: unknown | `{"unreadable": …}`: unknown |
 | `leak_gate` | `renders/<slug>/gates.json`: #29's flat `jorah-media/leak-gate@1`, or #31's `{"leak": {…}}` | null: unknown | `{"unreadable": …}`: unknown |
 | `pack` | the newest `outbox/<YYYY-MM-DD>-<name>/` where name is the slug or its video | null: unknown | `{"unreadable": …}`: unknown |
+
+Studio assumes no colour space. The camera files may be Rec.2020 HDR (HLG or PQ) or SDR; the HUD
+shows each clip's `colors` value next to it. Proxies are 1080p Rec.709 either way.
 
 Phrase times are clip time, which is also proxy time, so the HUD seeks the proxy to a phrase's
 `start`. With no selection, every phrase is shown as unknown, not as cut.

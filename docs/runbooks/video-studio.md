@@ -1,7 +1,8 @@
 # Runbook: HUD Studio mode and its PC endpoint (#30)
 
 Contract: `docs/contracts/jorah-studio-v1.md`. Server: `services/jorah-studiod`. Unit:
-`deploy/jorah-studiod.service`. Client: the HUD's Window ▸ Studio… window.
+`deploy/jorah-studiod.service`. Client: Studio mode in the HUD's main
+window (the top bar's ◧ STUDIO toggle).
 
 **Status: source and unit tests only. Nothing below has been run.** Every step on the PC and every
 Tailscale change needs Adam's yes first. Adam runs the token step himself in a separate Terminal
@@ -13,14 +14,19 @@ attached to no agent.
 just mac-hud-demo
 ```
 
-Then Window ▸ Studio… (or the menu bar icon ▸ Studio…). Expected:
+Then click **◧ STUDIO** in the HUD's top bar (or Window ▸ Studio…, or the menu bar icon ▸
+Studio…: both switch the main window to Studio and bring it to the front). Expected:
+
+- The top bar stays, with ◧ STUDIO highlighted; everything below it is Studio. There is no second
+  window. Click ◧ STUDIO again to get the conversation back.
 
 - Left: the project list grouped by video, with intake labels (ready, ask with its question, and
   one unknown), free space, and a cut status per take.
 - Middle: the script (or "unknown" when no teleprompter script matches), then the phrases with a
   tick for kept, a cross for cut, a grey question mark for unknown, and a time code per phrase.
   Unticking a phrase in the demo shows "demo: not saved".
-- Right: the clip picker and an empty player (no proxies in the demo), notes, the gates with any
+- Right: the clip picker, each clip with its colour as the intake read it (`c01 · colour hlg`;
+  `unknown` when take.json has none, never an assumed Apple Log), an empty player (no proxies in the demo), notes, the gates with any
   leak hits, and the pack's three titles, description and tags with Copy buttons.
 - Nothing says "approve". Approvals stay cards.
 
@@ -101,7 +107,7 @@ lets the Windows side reach `127.0.0.1:43240` the way it does for pcstats on 432
 
 ## 4. Connect the HUD (needs the HUD installed with Studio: `just mac-hud-install`, Adam's yes)
 
-1. Window ▸ Studio… ▸ Connection.
+1. Click ◧ STUDIO in the top bar, then open Connection at the top left.
 2. Address: `https://<pc>.<tailnet>.ts.net:43241` (no path).
 3. Token: paste it into the token field, then Save. It goes into the Keychain, not a file.
 4. Refresh.
@@ -130,4 +136,4 @@ tailscale serve --https=43241 off
 sudo systemctl disable --now jorah-studiod
 ```
 
-Then, in the HUD, Studio ▸ Connection ▸ Forget.
+Then, in the HUD, ◧ STUDIO ▸ Connection ▸ Forget.

@@ -132,6 +132,9 @@ final class HUDModel {
     var commandMode: Bool = HUDProfile.defaults.object(forKey: "hud.commandMode") as? Bool ?? true {
         didSet { HUDProfile.defaults.set(commandMode, forKey: "hud.commandMode") }
     }
+    /// Studio mode (#30): the main window shows StudioView instead of the HUD. Not remembered:
+    /// the HUD always opens on the conversation.
+    var studioMode = false
 
     var voiceURLText: String = HUDProfile.defaults.string(forKey: "hud.voiceURL") ?? "wss://rocket.tail1574a5.ts.net:43211" {
         didSet {

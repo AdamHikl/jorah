@@ -14,7 +14,7 @@ private let phrasesJSON = """
 private func bundle(selection: String = #"{"schema":"jorah-video/selection@1","target_seconds":480,"segments":[{"phrase_ids":["p0001"]},{"phrase_ids":["p0003"]}]}"#,
                     overrides: String = "null", extra: String = "") -> Data {
     json("""
-    {"schema":"jorah-studio/project@1","slug":"intro-video-1","clips":{"c01":"done","c02":"waiting","bad":"done"},
+    {"schema":"jorah-studio/project@1","slug":"intro-video-1","clips":{"c01":"done","c02":"waiting","bad":"done"},"colors":{"c01":"hlg"},
      "phrases":\(phrasesJSON),"selection":\(selection),"overrides":\(overrides),"notes":null,
      "gates":null,"leak_gate":null,"pack":null\(extra)}
     """)
@@ -59,6 +59,7 @@ private func bundle(selection: String = #"{"schema":"jorah-video/selection@1","t
         #expect(plan.phrases[2].lastInCluster)
         #expect(plan.phrases[0].scriptLine == 1)
         #expect(b.clips == .known(["c01": true, "c02": false]))
+        #expect(b.colors == ["c01": "hlg", "c02": "unknown"])
     }
 
     @Test func untickWritesCutAndTickBackRemovesIt() throws {

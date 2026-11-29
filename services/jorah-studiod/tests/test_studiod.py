@@ -35,7 +35,7 @@ class World:
             {"take": "intro-1", "status": "ready", "questions": [], "notes": ["ok"]},
             {"take": "intro-2", "status": "ask", "questions": ["c01: which WAV?"]}]})
         put(r / "spool" / "intro-1" / "take.json", {"schema": "jorah-media/take@1", "files": {
-            "b.mov": {"kind": "video"}, "a.mov": {"kind": "video"}, "a.wav": {"kind": "audio"}},
+            "b.mov": {"kind": "video"}, "a.mov": {"kind": "video", "color": {"value": "hlg", "basis": "metadata"}}, "a.wav": {"kind": "audio"}},
             "proxies": {"a.mov": {"status": "done", "path": str(proxy)}, "b.mov": {"status": "waiting"}}})
         p = r / "projects" / "intro-1"
         put(p / "state.json", {"schema": "jorah-roughcut/state@1", "status": "needs_selection", "take": "intro-1"})
@@ -80,6 +80,7 @@ class StoreReads(unittest.TestCase):
     def test_bundle_clips_in_sorted_order_and_unknowns(self):
         b = self.s.bundle("intro-1")
         self.assertEqual(b["clips"], {"c01": "done", "c02": "waiting"})
+        self.assertEqual(b["colors"], {"c01": "hlg", "c02": "unknown"})  # read from take.json, never assumed
         self.assertEqual(b["phrases"], PHRASES)
         self.assertIsNone(b["selection"])
         self.assertEqual(b["unknown"], {"selection": "Jorah hasn't picked the cut yet"})

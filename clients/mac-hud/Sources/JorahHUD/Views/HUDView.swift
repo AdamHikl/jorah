@@ -10,6 +10,11 @@ struct HUDView: View {
         VStack(spacing: 12) {
             if model.driveSince != nil { DriveBanner() }
             TopBar()
+            if model.studioMode {
+                // Studio mode (#30) takes the window below the top bar; STUDIO there switches back.
+                // The teleprompter stays its own window, next to the lens. Approvals stay cards.
+                StudioView(model: AppState.studio, teleprompter: AppState.teleprompter)
+            } else {
             HStack(spacing: 12) {
                 ConversationView()
                     .frame(minWidth: 300, idealWidth: 380, maxWidth: 440)
@@ -32,6 +37,7 @@ struct HUDView: View {
                     PCPanel()
                 }
                 .frame(height: 190)
+            }
             }
         }
         .padding(16)
@@ -112,6 +118,12 @@ struct TopBar: View {
                       : "Claude Code is driving. Click to switch it off.")
                 .accessibilityLabel(model.driveSince == nil ? "Let Claude Code drive" : "Stop Claude Code driving")
             }
+            Toggle(isOn: $model.studioMode) {
+                Text("◧ STUDIO").font(Theme.label(10))
+            }
+            .toggleStyle(.button)
+            .help(model.studioMode ? "Back to the HUD" : "Studio mode: video projects, the cut, proxies, gates and the upload pack")
+            .accessibilityLabel(model.studioMode ? "Leave Studio mode" : "Studio mode")
             Toggle(isOn: $model.commandMode) {
                 Text(model.commandMode ? "COMMAND" : "CALM").font(Theme.label(10))
             }

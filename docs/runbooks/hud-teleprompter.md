@@ -2,8 +2,9 @@
 
 The HUD has a teleprompter window that scrolls the video's script and records the Mac's external
 mic for each take. The sound and its sidecar stay on this Mac until Adam copies them to the PC,
-where the intake (#25, `video-intake.md`) pairs them with the iPhone clips. Studio mode (#30) will
-host this window and, later, send takes over the tailnet; that endpoint is a config change and is
+where the intake (#25, `video-intake.md`) pairs them with the iPhone clips. Studio mode (#30) is a mode
+of the main HUD window (◧ STUDIO in the top bar); the teleprompter stays its own window, so it can
+sit next to the lens and be mirrored. Later, Studio will send takes over the tailnet; that endpoint is a config change and is
 previewed for Adam's yes first.
 
 ## What it writes

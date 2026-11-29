@@ -1,0 +1,83 @@
+# google-api-python-client, google-auth and google-auth-oauthlib for Jorah's read-only YouTube CLI
+# (#31, #34, ADR 0013). Every package, with its wheel's SHA-256, for CPython 3.12 on manylinux x86_64
+# (Ubuntu 24.04). Resolved 2026-11-29 with pip's resolver (--only-binary :all:); every wheel was
+# uploaded on or before 2026-11-21 (Adam's 7-day rule). Held back for that rule: charset-normalizer
+# 3.5.3. Upload date of each wheel above it.
+# Installed by scripts/pc/install-video-tools.sh into /opt/jorah-tools/youtube:
+#   pip install --require-hashes --no-deps --only-binary :all:
+
+# certifi-2026.11.20-py3-none-any.whl uploaded 2026-11-20
+certifi==2026.11.20 \
+    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+# cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl uploaded 2026-08-03
+cffi==2.1.1 \
+    --hash=sha256:c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf
+# charset_normalizer-3.5.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl uploaded 2026-09-30
+charset-normalizer==3.5.2 \
+    --hash=sha256:3d31298449090ab8d47b7b1b2a555ff73cac7ed438a08b7ac160980c7ebed649
+# cryptography-50.0.2-cp311-abi3-manylinux_2_28_x86_64.whl uploaded 2026-09-30
+cryptography==50.0.2 \
+    --hash=sha256:4061c0079120205fb760c58acab6443e217307dcf05e3702cf970e0689972856
+# google_api_core-2.44.0-py3-none-any.whl uploaded 2026-11-05
+google-api-core==2.44.0 \
+    --hash=sha256:8cb9ad8af28de9bc75121686d69b697ce0937e21fad2ad80c9a7e89f22b26e1f
+# google_api_python_client-2.202.0-py3-none-any.whl uploaded 2026-11-10
+google-api-python-client==2.202.0 \
+    --hash=sha256:aaa90064c9bb642ff1d065b22ca8958a2cb6e345909cefe70d0e5452fc50e08b
+# google_auth-2.63.1-py3-none-any.whl uploaded 2026-11-21
+google-auth==2.63.1 \
+    --hash=sha256:3c977ca57114a302c2589f3a24be7ca1b6862d30da7619f4230a78809f58a0e9
+# google_auth_httplib2-0.4.4-py3-none-any.whl uploaded 2026-10-01
+google-auth-httplib2==0.4.4 \
+    --hash=sha256:bbe5d7b2401bb3a4017f4720e1e91bd273ab9a2bb60b84e65edbc0de127852da
+# google_auth_oauthlib-1.5.0-py3-none-any.whl uploaded 2026-09-29
+google-auth-oauthlib==1.5.0 \
+    --hash=sha256:71625fdea21c6c03217eb9ff13741c3096e6d257ebca0ad084dbd6e9f4aa4ef4
+# googleapis_common_protos-1.76.0-py3-none-any.whl uploaded 2026-10-22
+googleapis-common-protos==1.76.0 \
+    --hash=sha256:59e13344a9f3651aa201a03e2bee815a3bf43a4baf1f9ff8a9b62a840ce25fac
+# httplib2-0.32.1-py3-none-any.whl uploaded 2026-10-28
+httplib2==0.32.1 \
+    --hash=sha256:82e7a6ab08fcb27879864ddf63dbb529fb032ca336c331cb1597d6dd8b47c92e
+# idna-3.20-py3-none-any.whl uploaded 2026-09-17
+idna==3.20 \
+    --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+# oauthlib-4.0.1-py3-none-any.whl uploaded 2026-10-31
+oauthlib==4.0.1 \
+    --hash=sha256:498a298876e996301950a5b053d12c31628bb7b895db03666430c69ce182eb61
+# opentelemetry_api-1.45.2-py3-none-any.whl uploaded 2026-10-29
+opentelemetry-api==1.45.2 \
+    --hash=sha256:2cbd737377e710ee740d261c94e93fa0f08e6d037c18f17513cc0a2d94479a34
+# proto_plus-1.29.0-py3-none-any.whl uploaded 2026-09-29
+proto-plus==1.29.0 \
+    --hash=sha256:8acd070469a7aaf43f440b022ef9757c8cac1a9f866e933f59ae98669ddc6c8b
+# protobuf-7.36.2-cp310-abi3-manylinux2014_x86_64.whl uploaded 2026-09-17
+protobuf==7.36.2 \
+    --hash=sha256:89f23aa53c24553a2416fd4fd1ec06f74fa42b14b546d8883128813f775bbfd2
+# pyasn1-0.6.5-py3-none-any.whl uploaded 2026-10-27
+pyasn1==0.6.5 \
+    --hash=sha256:4017b0fce125096b8573b39c989fdb1a4b19cf761e683398184550fea0e66587
+# pyasn1_modules-0.4.2-py3-none-any.whl uploaded 2025-03-28
+pyasn1-modules==0.4.2 \
+    --hash=sha256:29253a9207ce32b64c3ac6600edc75368f98473906e8fd1043bd6b5b1de2c14a
+# pycparser-3.12-py3-none-any.whl uploaded 2026-10-22
+pycparser==3.12 \
+    --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+# pyparsing-3.3.3-py3-none-any.whl uploaded 2026-09-20
+pyparsing==3.3.3 \
+    --hash=sha256:ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4
+# requests-2.34.2-py3-none-any.whl uploaded 2026-05-14
+requests==2.34.2 \
+    --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+# requests_oauthlib-2.0.0-py2.py3-none-any.whl uploaded 2024-03-22
+requests-oauthlib==2.0.0 \
+    --hash=sha256:7dd8a5c40426b779b0868c404bdef9768deccf22749cde15852df527e6269b36
+# typing_extensions-4.16.0-py3-none-any.whl uploaded 2026-07-02
+typing_extensions==4.16.0 \
+    --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+# uritemplate-4.2.0-py3-none-any.whl uploaded 2025-06-02
+uritemplate==4.2.0 \
+    --hash=sha256:962201ba1c4edcab02e60f9a0d3821e82dfc5d2d6662a21abd533879bdb8a686
+# urllib3-2.8.0-py3-none-any.whl uploaded 2026-09-15
+urllib3==2.8.0 \
+    --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3

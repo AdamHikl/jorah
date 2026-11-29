@@ -3,8 +3,9 @@
 Issue #31, ADR 0013 point 7. **State: source and unit tests only.** `services/jorah-youtube` (the
 Python CLI), `plugins/jorah-youtube` (7 tools with #34), `packages/contracts/youtube`
 (the result schema), and the guard's new tools in `config/permission-matrix.json`. Nothing is
-installed, no Google Cloud project, client or token exists, and the live Gateway is unchanged. Every
-step below needs Adam's yes. Studio edits (phase B, #32) and uploads (phase C, #33) are separate.
+installed, no Google Cloud project, client or token exists, and the live Gateway is unchanged. The
+install script has Adam's yes of 2026-11-29; the sign-in, the timer and the Gateway plugin are Adam's
+steps. Studio edits (phase B, #32) and uploads (phase C, #33) are separate.
 
 ## What Jorah gets
 
@@ -75,15 +76,42 @@ Expected: the project shows three enabled APIs and one Desktop client.
 To sign out: delete the token file, and remove Jorah at myaccount.google.com > Security > Third-party
 connections.
 
-## Install preview (not done; needs Adam's yes)
+## Install (Adam runs the script; yes of 2026-11-29)
 
-- A venv at `/opt/jorah-tools/youtube`, root-owned, read-only for jorah, with
-  google-api-python-client, google-auth and google-auth-oauthlib pinned with hashes, each release at
-  least 7 days old. `services/jorah-youtube` copied in with `deploy_reviewed.py`; the CLI at
-  `/opt/jorah-tools/youtube/bin/jorah-youtube`.
-- `/srv/jorah-media/outbox` created, owned by jorah, if #25's intake hasn't made it.
-- Then, separately: the `jorah-youtube` plugin installed on the Gateway, its seven tools on main's
-  tool list, and a Gateway restart. The guard already knows the tools once this commit is live.
+The intake must be installed first (`scripts/pc/install-ingestd.sh`). From the repo on the Mac:
+
+```bash
+scripts/pc/deploy_reviewed.py deploy services/jorah-youtube deploy/jorah-youtube-snapshot.service deploy/jorah-youtube-snapshot.timer scripts/pc/install-video-tools.sh
+```
+
+Then on the PC, in a Terminal attached to no agent:
+
+```bash
+sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only youtube,timer --dry-run
+```
+
+```bash
+sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only youtube,timer
+```
+
+What it does:
+
+- A root-owned venv at `/opt/jorah-tools/youtube`, read-only for jorah, from
+  `services/jorah-youtube/requirements.lock.txt` (25 wheels, every one pinned by hash and released at
+  least 7 days before 2026-11-29: google-api-python-client 2.202.0, google-auth 2.63.1,
+  google-auth-oauthlib 1.5.0), installed with `pip --require-hashes --no-deps --only-binary :all:`,
+  then `pip check`. The CLI is `/opt/jorah-tools/youtube/bin/jorah-youtube`.
+- `/srv/jorah-media/outbox`, owned by jorah, if it's absent.
+- The snapshot units copied to `/etc/systemd/system` and checked, the timer **not** enabled.
+- **Not** done: the `jorah-youtube` Gateway plugin, its seven tools on main's tool list and the
+  Gateway restart. That's a separate step with its own yes. The guard already knows the tools.
+
+Expected in the summary: `youtube: /opt/jorah-tools/youtube and the CLI; outbox
+/srv/jorah-media/outbox. Not done: the Gateway plugin and restart` and `timer: units installed, not
+enabled (…)`. Then the sign-in above (phase A), and the timer below.
+
+To undo: `sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only youtube,timer --undo`. It
+keeps the outbox, the token and the store.
 
 ## Insights: snapshot, milestone reports, growth notes (#34)
 
@@ -131,7 +159,7 @@ reports), `[verified: <YouTube Help link>]` (a paraphrase of a YouTube creator d
 notes end with exactly 3 things to try in the next video, most grounded first. With too little data
 (fewer than 3 videos with both numbers) the correlation is listed as unknown instead of guessed.
 
-### Timer preview (not installed; needs Adam's yes)
+### Timer (installed by the script, enabled only after the sign-in)
 
 - Unit: `deploy/jorah-youtube-snapshot.service` (oneshot, `User=jorah`, home read-only except
   `~jorah/.local/share/jorah-youtube`, no capabilities) and `deploy/jorah-youtube-snapshot.timer`.
@@ -142,10 +170,15 @@ notes end with exactly 3 things to try in the next video, most grounded first. W
 - Writes: only that SQLite file. No message, no upload, no Gateway change. Quota: about 1 channel
   read, 1 playlist page per 50 uploads, 1 videos.list per 50, and up to 51 Analytics queries plus 3
   per due report: far under the daily quota.
-- Steps, after phase A is installed and signed in: `sudo cp deploy/jorah-youtube-snapshot.* /etc/systemd/system/`,
-  `sudo systemctl daemon-reload`, then one manual run `sudo systemctl start jorah-youtube-snapshot.service`
-  and `journalctl -u jorah-youtube-snapshot -n 20` (expected: exit 0), then
-  `sudo systemctl enable --now jorah-youtube-snapshot.timer` and `systemctl list-timers jorah-youtube-snapshot.timer`
-  (expected: next run at 11:05). Adam types each sudo.
+- Steps, after the install and the sign-in, on the PC in a Terminal attached to no agent:
+
+  ```bash
+  sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only timer --enable-youtube-timer
+  ```
+
+  It refuses without `~jorah/.config/jorah-youtube/token.json` (checked to exist, never read), runs
+  one snapshot (`systemctl start jorah-youtube-snapshot.service`; on failure it shows the journal and
+  leaves the timer off), then `enable --now` the timer. Expected: `timer: one snapshot ran, the daily
+  timer is on`, and `systemctl list-timers jorah-youtube-snapshot.timer` shows the next run at 11:05.
 - After the next upload: `jorah-youtube link --video <id> --edl <render>/edit/edl.json`, so its
   48 h report can name the segments that lost viewers.

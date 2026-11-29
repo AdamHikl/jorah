@@ -84,5 +84,46 @@ wcwidth	MIT
 webcolors	BSD-3-Clause
 wrapt	BSD-2-Clause
 wsproto	MIT
+# Video tools on the PC (services/jorah-roughcut/requirements.lock.txt and
+# services/jorah-youtube/requirements.lock.txt), checked 2026-11-29 against PyPI metadata; "BSD"
+# alone read from the wheel's licence file (pyasn1-modules: two clauses). Where PyPI gives
+# "A OR B", the option taken: cryptography and uritemplate Apache-2.0. Already listed above and
+# shared: anyio, certifi, charset-normalizer, click, h11, idna, numpy, packaging, pyparsing,
+# requests, typing_extensions, urllib3. cffi (MIT-0) and typing_extensions (PSF-2.0) are accepted
+# for these two lock files only, and av and ctranslate2 bundle the libraries listed, in
+# docs/adr/0014-video-tools-licences.md.
+PyYAML	MIT
+av	BSD-3-Clause
+cffi	MIT-0
+cryptography	Apache-2.0
+ctranslate2	MIT
+faster-whisper	MIT
+filelock	MIT
+flatbuffers	Apache-2.0
+fsspec	BSD-3-Clause
+google-api-core	Apache-2.0
+google-api-python-client	Apache-2.0
+google-auth	Apache-2.0
+google-auth-httplib2	Apache-2.0
+google-auth-oauthlib	Apache-2.0
+googleapis-common-protos	Apache-2.0
+hf-xet	Apache-2.0
+httpcore2	BSD-3-Clause
+httplib2	MIT
+httpx2	BSD-3-Clause
+huggingface-hub	Apache-2.0
+oauthlib	BSD-3-Clause
+onnxruntime	MIT
+opentelemetry-api	Apache-2.0
+proto-plus	Apache-2.0
+protobuf	BSD-3-Clause
+pyasn1	BSD-2-Clause
+pyasn1-modules	BSD-2-Clause
+pycparser	BSD-3-Clause
+requests-oauthlib	ISC
+tokenizers	Apache-2.0
+tqdm	MPL-2.0 AND MIT
+truststore	MIT
+uritemplate	Apache-2.0
 # Model weights (downloaded at install by jorah_voice/models.py; docs/adr/0001-voice-licences.md)
 nemo_en_titanet_large.onnx	CC-BY-4.0	NVIDIA

@@ -1,13 +1,20 @@
 # Video tool lock (docs/plan/05-growth-and-skills.md 8.3, ADR 0013). One line for each tool or file
 # the video pipeline runs or reads: name, version, SHA-256 (or how it is verified), source, the date
 # it was recorded, and who approved it. Tab-separated. "pending" means it isn't on the PC yet.
-# scripts/pc/install-ingestd.sh --pin-lut refuses a LUT whose hash differs from a recorded one.
+# scripts/pc/install-ingestd.sh --pin-lut refuses a LUT whose hash differs from a recorded one, and
+# scripts/pc/install-video-tools.sh a model file whose hash differs. Python wheels are pinned with
+# their hashes in services/jorah-roughcut/ and services/jorah-youtube/requirements.lock.txt.
 name	version	sha256	source	recorded	approver
 ffmpeg	6.1.1	apt (signed Ubuntu archive)	Ubuntu 24.04 package ffmpeg, already on the PC	2026-11-28	Adam (ADR 0013)
 python3-numpy	1.26.4	apt (signed Ubuntu archive)	Ubuntu 24.04 package python3-numpy, already on the PC	2026-11-28	Adam (ADR 0013)
 apple-log-lut	pending	pending	Apple's Apple Log LUT download: the Apple Log to Rec.709 .cube	pending	Adam
 video-use	43cfc566833548093455c9d4a46bd69913b7e552	git commit (source ported, not run)	https://github.com/browser-use/video-use (MIT), ideas ported into services/jorah-roughcut	2026-11-28	Adam (go-ahead for #27 source)
-faster-whisper	1.2.1	79a66ad50688c0b794dd501dc340a736992a6342f7f95e5811be60b5224a26a7	PyPI faster_whisper-1.2.1-py3-none-any.whl (MIT), for /opt/jorah-tools/roughcut; pending	pending	Adam
-ctranslate2	4.9.0	pending (hash-pinned at install)	PyPI cp312 manylinux x86_64 wheel (MIT); 4.9.1 is under 7 days old; pending	pending	Adam
-whisper-large-v3	edaa852ec7e145841d8ffdb056a99866b5f0a478	69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1	Hugging Face Systran/faster-whisper-large-v3 model.bin, 3087284237 bytes (MIT); pending	pending	Adam
+faster-whisper	1.2.1	79a66ad50688c0b794dd501dc340a736992a6342f7f95e5811be60b5224a26a7	PyPI faster_whisper-1.2.1-py3-none-any.whl (MIT), in services/jorah-roughcut/requirements.lock.txt with every dependency; venv /opt/jorah-tools/roughcut	2026-11-29	Adam (yes 2026-11-29)
+ctranslate2	4.9.0	5d9b3edd73ba665f16a19cd3a498ce74fbfb6204bc0ac321f00f2600a41e8810	PyPI ctranslate2-4.9.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (MIT), CPU only (no NVIDIA wheels); 4.9.1 is under 7 days old	2026-11-29	Adam (yes 2026-11-29)
+whisper-large-v3	edaa852ec7e145841d8ffdb056a99866b5f0a478	69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1	Hugging Face Systran/faster-whisper-large-v3 model.bin, 3087284237 bytes (MIT); into /opt/jorah-tools/models/faster-whisper-large-v3 by scripts/pc/install-video-tools.sh	2026-11-29	Adam (yes 2026-11-29)
+whisper-large-v3/config.json	edaa852ec7e145841d8ffdb056a99866b5f0a478	a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9	the same repo and revision, 2394 bytes	2026-11-29	Adam (yes 2026-11-29)
+whisper-large-v3/preprocessor_config.json	edaa852ec7e145841d8ffdb056a99866b5f0a478	7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711	the same repo and revision, 340 bytes	2026-11-29	Adam (yes 2026-11-29)
+whisper-large-v3/tokenizer.json	edaa852ec7e145841d8ffdb056a99866b5f0a478	6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca	the same repo and revision, 2480617 bytes	2026-11-29	Adam (yes 2026-11-29)
+whisper-large-v3/vocabulary.json	edaa852ec7e145841d8ffdb056a99866b5f0a478	c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1	the same repo and revision, 1068114 bytes	2026-11-29	Adam (yes 2026-11-29)
 opentimelineio	0.18.1	pending (optional, only for FCP7 XML)	PyPI (Apache-2.0); pending	pending	Adam
+youtube-tools	see lock	services/jorah-youtube/requirements.lock.txt (25 wheels, hash-pinned)	PyPI google-api-python-client 2.202.0, google-auth 2.63.1, google-auth-oauthlib 1.5.0 and their dependencies; venv /opt/jorah-tools/youtube	2026-11-29	Adam (yes 2026-11-29)

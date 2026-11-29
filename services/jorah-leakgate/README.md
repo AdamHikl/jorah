@@ -67,18 +67,27 @@ ADR 0013 says `~/.jorah-private`. This uses `/etc/jorah-media` instead, because 
 The format and made-up values are in [`denylist.example.txt`](denylist.example.txt). Rule ids are
 printed in `gates.json`, so a rule id names the kind of thing (`tailnet-name`), never the value.
 
-**Adam writes it, in a Terminal attached to no agent:**
+**The install script makes it empty** (with tesseract, its English and OSD language data, and
+`/etc/jorah-media/gitleaks.toml` from the repo's `.gitleaks.toml`). An existing denylist is kept and
+never read. After deploying the reviewed files (`scripts/pc/deploy_reviewed.py deploy
+services/jorah-leakgate .gitleaks.toml scripts/pc/install-video-tools.sh`), on the PC in a Terminal
+attached to no agent:
 
 ```bash
-sudo install -d -o root -g jorah-media -m 0750 /etc/jorah-media
-sudo install -o root -g jorah-media -m 0640 /dev/null /etc/jorah-media/leak-denylist.txt
+sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only leakgate
+```
+
+Expected in the summary: `leakgate: tesseract and gitleaks config in place; the denylist is empty,
+so the gate says unknown until Adam fills it`. Then **Adam fills it, in that same Terminal:**
+
+```bash
 sudoedit /etc/jorah-media/leak-denylist.txt
 ```
 
 What goes in, one line each: the tailnet name, the PC's and the Mac's tailnet and LAN addresses,
 the Windows and WSL user names, the SSH user, Telegram chat ids, Adam's email addresses, account
-handles that aren't public, and any key prefix Jorah uses that gitleaks doesn't know. The `jorah-media`
-group exists once #25's intake is installed.
+handles that aren't public, and any key prefix Jorah uses that gitleaks doesn't know.
+The script refuses until #25's intake is installed (it makes the `jorah-media` group).
 
 ## Tests
 

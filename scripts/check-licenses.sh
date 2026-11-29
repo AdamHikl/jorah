@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Licence check. Python packages in pyproject.toml, uv.lock and pinned requirements*.txt files must
-# be listed in config/licenses.tsv with an allowed licence (09 section 4.4, docs/adr/0001, 0003).
+# be listed in config/licenses.tsv with an allowed licence (09 section 4.4, docs/adr/0001, 0003, 0014).
 # It fails closed on anything it can't check, including any npm manifest and any requirements line
 # other than `name==version`, `--hash=sha256:...`, comments and blanks.
 set -euo pipefail
@@ -60,6 +60,10 @@ allowed="$allowed LicenseRef-NVIDIA-Proprietary "
 # bench's own lock files (tools installed on the PC, never imported by Jorah's code) that no other
 # manifest uses. The same package in any other manifest must have an allowed licence.
 bench_allowed=" LGPL-2.0-or-later PSF-2.0 Unlicense MIT-CMU LGPL-2.1-only WITH OCCT-exception-1.0 "
+# Accepted in docs/adr/0014-video-tools-licences.md, and only for packages pinned in the two video
+# tool lock files (venvs installed on the PC) that no other manifest uses, the bench's aside.
+video_locks='^services/jorah-(roughcut|youtube)/requirements\.lock\.txt$'
+video_allowed=" PSF-2.0 MIT-0 "
 failed=0
 
 # Names only: the first word of each pinned dependency, then every package in a lock file.
@@ -76,6 +80,10 @@ packages="$(printf '%s\n' "$manifests" | list_packages | sort -u)"
 bench_only=" $(printf '%s\n' "$manifests" | grep -E '^deploy/jorah-bench/' | list_packages | sort -u | tr '\n' ' ') "
 for other in $(printf '%s\n' "$manifests" | grep -vE '^deploy/jorah-bench/' | list_packages | sort -u); do
   bench_only="${bench_only/ $other / }"
+done
+video_only=" $(printf '%s\n' "$manifests" | grep -E "$video_locks" | list_packages | sort -u | tr '\n' ' ') "
+for other in $(printf '%s\n' "$manifests" | grep -vE "$video_locks" | grep -vE '^deploy/jorah-bench/' | list_packages | sort -u); do
+  video_only="${video_only/ $other / }"
 done
 
 for package in $packages; do
@@ -95,6 +103,9 @@ for package in $packages; do
     esac
     case "$bench_only" in
       *" $package "*) case "$bench_allowed" in *" $part "*) continue ;; esac ;;
+    esac
+    case "$video_only" in
+      *" $package "*) case "$video_allowed" in *" $part "*) continue ;; esac ;;
     esac
     echo "NOT ALLOWED: $package is $part" >&2; failed=1
   done

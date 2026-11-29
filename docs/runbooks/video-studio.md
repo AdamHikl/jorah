@@ -4,8 +4,9 @@ Contract: `docs/contracts/jorah-studio-v1.md`. Server: `services/jorah-studiod`.
 `deploy/jorah-studiod.service`. Client: Studio mode in the HUD's main
 window (the top bar's ◧ STUDIO toggle).
 
-**Status: source and unit tests only. Nothing below has been run.** Every step on the PC and every
-Tailscale change needs Adam's yes first. Adam runs the token step in a separate Terminal attached to
+**Status: source and unit tests only. Nothing below has been run on the PC.** The install script
+(`scripts/pc/install-video-tools.sh`) has Adam's yes of 2026-11-29; Adam runs it, and every
+Tailscale command. Adam runs the token step in a separate Terminal attached to
 no agent.
 
 ## 0. Try it on the Mac with no PC (demo data)
@@ -30,49 +31,51 @@ Studio…: both switch the main window to Studio and bring it to the front). Exp
   leak hits, and the pack's three titles, description and tags with Copy buttons.
 - Nothing says "approve". Approvals stay cards.
 
-## 1. Install the endpoint on the PC (needs Adam's yes)
+## 1. Install the endpoint and make the token (Adam runs the script)
 
-Preview, from the repo on the Mac:
+Adam said yes on 2026-11-29. The intake must be installed first (`scripts/pc/install-ingestd.sh`
+makes `jorah-media`, `/srv/jorah-media` and `/etc/jorah-media`); the script refuses without them.
 
-```bash
-scripts/pc/deploy_reviewed.py deploy services/jorah-studiod deploy/jorah-studiod.service
-```
-
-Then on the PC, as Adam (the `sudo` prompts are his):
+From the repo on the Mac, copy the reviewed files to the PC:
 
 ```bash
-sudo install -m 0644 /opt/jorah/deploy/jorah-studiod.service /etc/systemd/system/jorah-studiod.service
+scripts/pc/deploy_reviewed.py deploy services/jorah-studiod deploy/jorah-studiod.service scripts/pc/install-video-tools.sh
 ```
+
+Then on the PC, in a Terminal attached to no agent (the `sudo` prompt is Adam's). Preview first:
 
 ```bash
-sudo systemctl daemon-reload
+sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only studiod --dry-run
 ```
 
-The unit runs as `jorah-media`, binds `127.0.0.1:43240`, may read `/srv/jorah-media` and write
-only `/srv/jorah-media/projects`, and is denied every address but localhost.
-
-## 2. Make the token (Adam, in a separate Terminal attached to no agent)
-
-On the PC:
+Expected: `would:` lines for `/srv/jorah-media/projects`, the token, the unit and `enable`, and
+`Dry run: nothing written.` at the end. Then:
 
 ```bash
-sudo install -d -m 0750 -o root -g jorah-media /etc/jorah-media
+sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only studiod
 ```
+
+What it does:
+
+- Makes `/etc/jorah-media/studiod.token` only if it's absent: 43 random characters, owned
+  `jorah-media:jorah-media`, mode `0600`. It never prints or reads the token; an existing one is
+  checked by owner, mode and size only.
+- Installs `deploy/jorah-studiod.service`, checks it with `systemd-analyze verify`, and enables it.
+  The unit runs as `jorah-media`, binds `127.0.0.1:43240`, may read `/srv/jorah-media` and write
+  only `/srv/jorah-media/projects`, and is denied every address but localhost.
+- Checks that `curl` without the token gets `401`. Any other answer shows the journal, disables the
+  unit and stops.
+
+Expected: `studiod: running on 127.0.0.1:43240, token at /etc/jorah-media/studiod.token` in the
+summary, then `Next, for Adam:` with the Tailscale lines for step 3.
+
+To copy the token into the HUD (step 4), read it in that same Terminal:
 
 ```bash
-sudo sh -c 'umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(32))" > /etc/jorah-media/studiod.token; chown jorah-media:jorah-media /etc/jorah-media/studiod.token'
+sudo cat /etc/jorah-media/studiod.token
 ```
 
-Then copy it once into the HUD (step 4) by reading it in that same Terminal. Never paste it into a
-chat, an issue, a file in the repo or an environment variable.
-
-```bash
-sudo systemctl enable --now jorah-studiod
-```
-
-Expected: `systemctl status jorah-studiod` is active, and on the PC
-`curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:43240/v1/projects` prints `401`
-(no token).
+Never paste it into a chat, an issue, a file in the repo or an environment variable.
 
 ## 3. Put it on the tailnet (PREVIEW ONLY: needs Adam's yes)
 
@@ -102,8 +105,11 @@ Undo:
 tailscale serve --https=43241 off
 ```
 
-Open question before this step: confirm that the distro firewall (`deploy/jorah-firewall.nft`)
-lets the Windows side reach `127.0.0.1:43240` the way it does for pcstats on 43230.
+Firewall (answered 2026-11-29): no change is needed. `deploy/jorah-firewall.nft` has only an
+output chain, and it accepts every socket not owned by uid 1000 (`jorah`); studiod runs as
+`jorah-media` (uid 1104), so its replies pass. Inbound traffic to the distro isn't filtered. The
+Gateway (43181) and voice (43210) Serve routes reach the distro's loopback the same way. (pcstats on
+43230 runs on Windows itself, so it was not the right comparison.)
 
 ## 4. Connect the HUD (needs the HUD installed with Studio: `just mac-hud-install`, Adam's yes)
 
@@ -133,7 +139,7 @@ tailscale serve --https=43241 off
 ```
 
 ```bash
-sudo systemctl disable --now jorah-studiod
+sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only studiod --undo
 ```
 
-Then, in the HUD, ◧ STUDIO ▸ Connection ▸ Forget.
+It disables and removes the unit and keeps the token and `projects/`. Then, in the HUD, ◧ STUDIO ▸ Connection ▸ Forget.

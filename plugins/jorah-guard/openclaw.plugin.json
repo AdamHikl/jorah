@@ -24,6 +24,10 @@
     {
       "name": "jorah-today",
       "kind": "runtime-slash"
+    },
+    {
+      "name": "jorah-memory",
+      "kind": "runtime-slash"
     }
   ],
   "configSchema": {
@@ -70,5 +74,10 @@
         "description": "jorah-dev only: load test sites (plain http to a fake site on loopback)"
       }
     }
+  },
+  "contracts": {
+    "tools": [
+      "jorah_recent"
+    ]
   }
 }

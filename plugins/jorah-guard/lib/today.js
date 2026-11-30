@@ -64,7 +64,18 @@ function timeOf(ms, timeZone) {
   return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hour12: false }).format(ms);
 }
 
-export function doneLedger({ entries, matrix, memory, readFile, today, timeZone = "Europe/Bratislava" }) {
+// What a ledger entry can be reversed by (memory fix 2): the reminder's cron job id (or its name when
+// no id came back), the loop's id. Logged by after_tool_call as a "ref" row keyed by the call id.
+// A job name is Adam's own reminder wording, cut to 60 characters.
+export function refText(ref) {
+  if (!ref || typeof ref !== "object") return null;
+  if (typeof ref.jobId === "string" && ref.jobId) return `job ${ref.jobId.slice(0, 80)}`;
+  if (typeof ref.name === "string" && ref.name) return `job "${ref.name.slice(0, 60)}"`;
+  if (typeof ref.loopId === "string" && ref.loopId) return `loop ${ref.loopId.slice(0, 20)}`;
+  return null;
+}
+
+export function doneLedger({ entries, matrix, memory, readFile, today, timeZone = "Europe/Bratislava", refs = new Map() }) {
   const items = [];
   for (const e of entries) {
     if (e.verdict !== "allow" || e.readAction === true) continue;
@@ -73,7 +84,8 @@ export function doneLedger({ entries, matrix, memory, readFile, today, timeZone 
     const at = Date.parse(e.t);
     const what = cls === "schedule" ? "reminder" : cls === "ownWordsWrite" ? "open loop" : "record";
     const undo = REVERSAL[e.tool] ?? REVERSAL[cls] ?? `ask Jorah to undo that ${e.tool} call`;
-    items.push({ at, text: `${timeOf(at, timeZone)} ${what} (${e.tool}): ${undo}` });
+    const id = typeof e.call === "string" ? refText(refs.get(e.call)) : null;
+    items.push({ at, text: `${timeOf(at, timeZone)} ${what} (${e.tool}${id ? `, ${id}` : ""}): ${undo}` });
   }
   const notes = [];
   if (memory?.unreadable) notes.push("Memory writes: unknown (the memory log couldn't be read).");
@@ -95,21 +107,29 @@ export function doneLedger({ entries, matrix, memory, readFile, today, timeZone 
   return ["Done without asking (say which number to undo):", ...items.map((x, i) => `${i + 1}. ${x.text}`), ...notes];
 }
 
-export function summarizeDay(tail, { matrix, now = Date.now(), timeZone = "Europe/Bratislava", memory, readFile } = {}) {
-  if (!tail || tail.missing) return "No decision log yet, so what Jorah did today is unknown.";
-  if (!matrix) return "The permission list is unreadable, so today's log can't be sorted.";
+// The decision-log entries of one local day, the per-call references, and the unreadable count.
+export function dayEntries(tail, { now = Date.now(), timeZone = "Europe/Bratislava" } = {}) {
   const today = localDate(now, timeZone);
   let unreadable = 0;
   const entries = [];
-  for (const line of String(tail.text ?? "").split("\n")) {
+  const refs = new Map();
+  for (const line of String(tail?.text ?? "").split("\n")) {
     if (!line.trim()) continue;
     let e;
     try { e = JSON.parse(line); } catch { unreadable++; continue; }
     const at = Date.parse(e?.t);
     if (Number.isNaN(at) || localDate(at, timeZone) !== today) continue;
+    if (e.verdict === "ref" && typeof e.call === "string") { refs.set(e.call, e.ref); continue; }
     if (!["allow", "confirm", "block"].includes(e.verdict)) continue;
     entries.push(e);
   }
+  return { today, entries, refs, unreadable };
+}
+
+export function summarizeDay(tail, { matrix, now = Date.now(), timeZone = "Europe/Bratislava", memory, readFile } = {}) {
+  if (!tail || tail.missing) return "No decision log yet, so what Jorah did today is unknown.";
+  if (!matrix) return "The permission list is unreadable, so today's log can't be sorted.";
+  const { today, entries, refs, unreadable } = dayEntries(tail, { now, timeZone });
   const head = `Today (${today}), from the guard's log:`;
   const notes = [];
   if (tail.cut && entries.length > 0) notes.push("Only the last 4 MB of the log were read, so earlier calls today may be missing.");
@@ -137,6 +157,6 @@ export function summarizeDay(tail, { matrix, now = Date.now(), timeZone = "Europ
   const blocks = entries.filter((e) => e.verdict === "block");
   lines.push(blocks.length ? `Blocked: ${blocks.length} (${listed(countBy(blocks, (e) => e.tool))}).` : "Blocked: 0.");
   lines.push(`By agent: ${listed(countBy(entries, (e) => e.agent ?? "unknown"), 5)}.`);
-  lines.push(...doneLedger({ entries, matrix, memory, readFile, today, timeZone }));
+  lines.push(...doneLedger({ entries, matrix, memory, readFile, today, timeZone, refs }));
   return [...lines, ...notes].join("\n");
 }

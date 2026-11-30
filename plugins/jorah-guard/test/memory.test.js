@@ -311,12 +311,14 @@ async function plugin({ answer, files = {} } = {}) {
   for (const [rel, text] of Object.entries(files)) writeFileSync(join(ws, rel), text);
   const hooks = {};
   const commands = {};
+  const tools = {};
   const calls = [];
   p.register({
     pluginConfig: { stateDir: dir, matrixFile, sitesDir: join(dir, "none"), sitesPrivateFile: join(dir, "none.json"), workspace: ws, projectsFile: join(dir, "projects.json") },
     logger: { info: () => {}, warn: () => {} },
     on: (name, fn) => { hooks[name] = fn; },
     registerCommand: (def) => { commands[def.name] = def; },
+    registerTool: (def) => { tools[def.name] = def; },
     runtime: { llm: { complete: async (req) => { calls.push(req); return { text: answer ?? JSON.stringify({ verdict: "pass", reason: "ok", quotes: [] }), stopReason: "stop", model: "test-model" }; } } },
   });
   let n = 0;
@@ -331,7 +333,7 @@ async function plugin({ answer, files = {} } = {}) {
   };
   const rows = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
   const raw = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : "");
-  return { dir, ws, hooks, commands, calls, turn, call, rows, raw };
+  return { dir, ws, hooks, commands, tools, calls, turn, call, rows, raw };
 }
 const settle = () => new Promise((r) => setTimeout(r, 30));
 const sha = (l) => createHash("sha256").update(l.trim()).digest("hex");
@@ -392,7 +394,10 @@ test("plugin: a card's outcome is logged through onResolution; an approved memor
   await r2.requireApproval.onResolution("deny");
   const r3 = await p.call(ctx, "edit", append("memory/inbox/2026-11-30.md", `Third price${OBS}`));
   await r3.requireApproval.onResolution("timeout");
-  assert.deepEqual(p.rows("decisions.jsonl").filter((e) => e.kind === "outcome").map((e) => e.outcome), ["approved", "denied", "expired"]);
+  // A cancelled card (the run ended) is its own outcome, never "expired" (memory fix 2).
+  const r4 = await p.call(ctx, "edit", append("memory/inbox/2026-11-30.md", `Fourth price${OBS}`));
+  await r4.requireApproval.onResolution("cancelled");
+  assert.deepEqual(p.rows("decisions.jsonl").filter((e) => e.kind === "outcome").map((e) => e.outcome), ["approved", "denied", "expired", "cancelled"]);
   assert.equal(p.rows("memory-writes.jsonl").length, 1);
 });
 
@@ -432,6 +437,51 @@ test("/jorah-memory: a read-only numbered list with tag and file:line; a missing
   assert.match(text, /MEMORY\.md:2/);
   assert.match(text, /adam-said/);
   assert.equal(readFileSync(join(p.ws, "MEMORY.md"), "utf8"), before, "read-only");
+  // Text only in Adam's own chat; a group chat, or a chat that can't be named, gets file:line only.
+  const own = (await p.commands["jorah-memory"].handler({ senderIsOwner: true, channel: "telegram", sessionKey: "agent:main:main" })).text;
+  assert.match(own, /arm has 5 joints/);
+  const group = (await p.commands["jorah-memory"].handler({ senderIsOwner: true, channel: "telegram", sessionKey: "agent:main:telegram:group:-100123" })).text;
+  assert.match(group, /1\. \[adam-said · MEMORY\.md:2\]/);
+  assert.doesNotMatch(group, /joints/);
+  assert.doesNotMatch(text, /joints/, "no session key: file:line only");
+});
+
+test("plugin: a channel-less owner turn (the CLI) logs as cli-owner, not adam-typed", async () => {
+  const p = await plugin();
+  const cli = { agentId: "main", sessionKey: "agent:main:main", requester: { senderIsOwner: true } };
+  const ctx = await p.turn("remember that the gripper pad is blue", cli);
+  await p.call(ctx, "edit", append("MEMORY.md", `The gripper pad is blue${SAID}`));
+  const froms = p.rows("decisions.jsonl").filter((e) => e.tool === "edit").map((e) => e.from);
+  assert.deepEqual(froms, ["cli-owner"]);
+  assert.ok(p.rows("memory-writes.jsonl").every((m) => m.from === "cli-owner"));
+});
+
+test("jorah_recent: read-only memory list and ledger with ids; text only in Adam's own chat, never in a group", async () => {
+  const p = await plugin();
+  assert.equal(typeof p.tools.jorah_recent?.execute, "function");
+  const ctx = await p.turn("remember that the arm has 5 joints, and remind me tomorrow at 9 to call the dentist");
+  const line = `The arm has 5 joints${SAID}`;
+  await p.call(ctx, "edit", append("MEMORY.md", line));
+  writeFileSync(join(p.ws, "MEMORY.md"), `# Memory\n${line}\n`);
+  const job = { action: "add", job: { name: "call the dentist", schedule: { kind: "at", at: "2026-12-01T08:00:00Z" }, sessionTarget: "main", payload: { kind: "systemEvent", text: "call the dentist" } } };
+  assert.equal(await p.call(ctx, "cron", job), undefined);
+  const cronCall = p.rows("decisions.jsonl").find((e) => e.tool === "cron").call;
+  p.hooks.after_tool_call({ toolName: "cron", params: job, toolCallId: cronCall, result: { details: { id: "job-7f3a" } } }, { ...ctx, toolCallId: cronCall });
+  const ask = async (c) => {
+    const id = `rc${Math.random()}`;
+    assert.equal(await p.hooks.before_tool_call({ toolName: "jorah_recent", params: {}, toolCallId: id }, { ...c, toolCallId: id }), undefined, "a read: no card");
+    return (await p.tools.jorah_recent.execute(id, {})).content[0].text;
+  };
+  const own = await ask(ctx);
+  assert.match(own, /1\. .*arm has 5 joints/);
+  assert.match(own, /MEMORY\.md:2/);
+  assert.match(own, /Done without asking/);
+  assert.match(own, /reminder \(cron, job job-7f3a\)/);
+  const group = await ask({ ...ctx, sessionKey: "agent:main:telegram:group:-100123" });
+  assert.match(group, /MEMORY\.md:2/);
+  assert.doesNotMatch(group, /joints/);
+  const unknown = (await p.tools.jorah_recent.execute("never-seen", {})).content[0].text;
+  assert.doesNotMatch(unknown, /joints/, "a caller the guard didn't see gets file:line only");
 });
 
 test("listing and ledger helpers: lines no longer in their file say so; today's ledger is numbered with reversals", () => {

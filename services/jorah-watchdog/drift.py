@@ -50,6 +50,7 @@ LIVE_NAMES = ("AGENTS.md", "SOUL.md", "IDENTITY.md", "DEEP.md")
 ROOMS_ALLOWED = ("/home/jorah/rooms/arm/",)
 ROOM_NAMES = ("AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md")
 # Reviewed skills in main's workspace (memory-tidy, 2026-11-30): skills/<name>/SKILL.md only. Jorah's
+# own skill drafts elsewhere are not recorded, so they never count as drift.
 # Any change to a recorded live copy (by hand or by Jorah's file tools) shows as drift.
 SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 SECRET_NAMES = ("openclaw.json", "*.token", "*.key", "*.pem", ".env", ".env.*", "*credentials*",

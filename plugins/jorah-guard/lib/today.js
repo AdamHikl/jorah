@@ -64,13 +64,14 @@ function timeOf(ms, timeZone) {
   return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hour12: false }).format(ms);
 }
 
-// What a ledger entry can be reversed by (memory fix 2): the reminder's cron job id (or its name when
-// no id came back), the loop's id. Logged by after_tool_call as a "ref" row keyed by the call id.
-// A job name is Adam's own reminder wording, cut to 60 characters.
+// What a ledger entry can be reversed by (memory fix 2): the reminder's cron job id, the loop's id.
+// Logged by after_tool_call as a "ref" row keyed by the call id. A reminder's name is never logged
+// or shown (it is Adam's wording, and the ledger also reaches groups and the model): with no id,
+// the entry says to look it up in the automations list. An old row with a name shows the same.
 export function refText(ref) {
   if (!ref || typeof ref !== "object") return null;
   if (typeof ref.jobId === "string" && ref.jobId) return `job ${ref.jobId.slice(0, 80)}`;
-  if (typeof ref.name === "string" && ref.name) return `job "${ref.name.slice(0, 60)}"`;
+  if (ref.noId === true || (typeof ref.name === "string" && ref.name)) return "job id unknown: check the automations list (cron list)";
   if (typeof ref.loopId === "string" && ref.loopId) return `loop ${ref.loopId.slice(0, 20)}`;
   return null;
 }
@@ -99,7 +100,7 @@ export function doneLedger({ entries, matrix, memory, readFile, today, timeZone 
     }
     const where = typeof readFile === "function" ? locate(r, readFile) : null;
     const place = where ? `${where.file}:${where.line}` : `${r.file} (no longer in the file)`;
-    const undo = where ? "forget it: /jorah-memory, then \"forget N\"" : "nothing to undo";
+    const undo = where ? "forget it: \"forget N\" (N from the memory list)" : "nothing to undo";
     items.push({ at, text: `${timeOf(at, timeZone)} memory line (${r.tag ?? "untagged"}, ${r.verifiedBy}) at ${place}: ${undo}` });
   }
   items.sort((a, b) => a.at - b.at);

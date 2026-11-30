@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, chmodSync, existsSync, readFileSync, statSync } from "node:fs";
 import { posix } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const TAGS = ["adam-said", "observed", "inferred"];
 const TAG_RE = /\s*\[src:\s*(adam-said|observed|inferred)\s*[·|]\s*(\d{4}-\d{2}-\d{2})\s*\]\s*$/u;
@@ -19,8 +20,24 @@ const DAILY = /^memory\/\d{4}-\d{2}-\d{2}\.md$/;
 // A path as the call names it -> the same path relative to the workspace when it is inside it
 // (absolute otherwise). "memory/../USER.md", "./USER.md", "~/workspace/USER.md",
 // "/home/jorah/workspace/../workspace/USER.md" all give "USER.md".
+// Memory fix 2, final round (X41-X47): OpenClaw normalizes a file tool's path after the
+// before_tool_call hook sees it: it strips a trailing "</arg_value>>", removes one leading "@" and
+// turns a file: URL into a path (decoding %XX, host "localhost" or empty only). The guard judges
+// the path OpenClaw will write. A file: URL that can't be turned into a path gives null (blocked).
+// One leading "@" is always removed, also when a literal "@X" exists, which only makes the guard
+// stricter: no memory or red-line file name starts with "@".
+export function toolPathLike(p) {
+  let s = String(p ?? "").trim().replace(/(?:<\/arg_value>>+)+$/, "").trim();
+  if (s.startsWith("@")) s = s.slice(1);
+  if (/^file:/i.test(s)) {
+    try { s = fileURLToPath(s); } catch { return null; }
+  }
+  return s;
+}
+
 export function canonicalPath(p, workspace, home = "/home/jorah") {
-  let s = String(p ?? "").trim().replace(/^file:\/\//, "");
+  let s = toolPathLike(p);
+  if (s === null) return String(p ?? "").trim();
   if (s === "~") s = home;
   else if (s.startsWith("~/")) s = `${home}/${s.slice(2)}`;
   const ws = workspace ? posix.normalize(workspace).replace(/\/+$/, "") : null;
@@ -119,7 +136,7 @@ export function fileChanges(tool, params = {}, readFile = () => "") {
       added.push(...minus(linesOf(newT), linesOf(oldT)));
       removed.push(...minus(linesOf(oldT), linesOf(newT)));
       if (oldT === "" || text === null || !text.includes(oldT)) whole = false;
-      if (text !== null) text = oldT === "" ? text + newT : text.includes(oldT) ? text.replace(oldT, newT) : text;
+      if (text !== null) text = oldT === "" ? text + newT : text.includes(oldT) ? text.replace(oldT, () => newT) : text;
     }
     if (whole) {
       added = minus(linesOf(text), linesOf(cur));
@@ -186,18 +203,38 @@ export const contentWords = (text) => (String(text ?? "").toLowerCase().match(WO
 // A negation in English, Slovak or Czech. A line and Adam's words must agree on it: "remember I'm
 // not allergic" never proves "Adam is allergic" (memory fix 2, U1-U3). Slovak and Czech negate a
 // verb with a "ne" prefix (nemám, nepijem, nesmie): those count by their verb endings.
-export const NEG = /(?<![\p{L}\p{N}])(not|no|never|none|nothing|nobody|nowhere|without|no longer|dont|doesnt|didnt|cant|wont|isnt|arent|nie|nikdy|nikto|nič|nic|není|nemá|nemám|nesmie|nesmí|bez|ne\p{L}+?(?:m|š|me|te|ú|ia|í|á|ie|l|la|lo|li|j|jte|ť|ce|že|e))(?![\p{L}\p{N}])|n['’]t(?![\p{L}])/iu;
+export const NEG = /(?<![\p{L}\p{N}])(not|no|never|none|nothing|nobody|nowhere|without|no longer|dont|doesnt|didnt|cant|wont|isnt|arent|nie|nikdy|nikto|nič|nic|není|nemá|nemám|nesmie|nesmí|bez|neither|nor|avoid\p{L}*|stop|stopped|ani|nikde|nikam|žiadn\p{L}*|žádn\p{L}*|ne\p{L}+?(?:m|š|me|te|ú|ia|í|á|ie|l|la|lo|li|j|jte|ť|ce|že|e|u))(?![\p{L}\p{N}])|n['’]t(?![\p{L}])/iu;
 export const negated = (text) => NEG.test(String(text ?? ""));
 
+// Final round (X11): negation is judged per clause, not per message, so a "don't" in one clause
+// of Adam's message can't vouch for a "not" moved into another. A clause ends at punctuation or a
+// joining word (and, but, or, a, i, ale, alebo, nebo, ...).
+const CLAUSE_SPLIT = /[.,;:!?\n]+|(?<![\p{L}])(?:and|but|or|while|whereas|however|a|i|ale|avšak|však|alebo|nebo|zatiaľ čo|zatímco)(?![\p{L}])/iu;
+export const clauses = (text) => String(text ?? "").split(CLAUSE_SPLIT).map((c) => (c ?? "").trim()).filter(Boolean);
+
+// How many of a text's words (wordsOf, per clause) appear in a clause of Adam's messages that
+// agrees with that clause on negation: { hit, total }.
+export function negationCoverage(text, messages, wordsOf = contentWords) {
+  const pool = (Array.isArray(messages) ? messages : [messages]).map(String).flatMap(clauses)
+    .map((c) => ({ neg: negated(c), words: new Set(c.toLowerCase().match(WORD_RE) ?? []) }));
+  let hit = 0;
+  let total = 0;
+  for (const c of clauses(text)) {
+    const neg = negated(c);
+    const agree = pool.filter((m) => m.neg === neg);
+    for (const w of wordsOf(c)) {
+      total += 1;
+      if (agree.some((m) => m.words.has(w))) hit += 1;
+    }
+  }
+  return { hit, total };
+}
+
 export function overlap(line, messages) {
-  const body = parseTag(line).body;
-  const words = contentWords(body.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " "));
-  if (words.length === 0) return null;
-  const msgs = (Array.isArray(messages) ? messages : []).map(String);
-  // Only messages that agree with the line on negation count.
-  const neg = negated(body);
-  const typed = new Set(msgs.filter((m) => negated(m) === neg).flatMap((m) => m.toLowerCase().match(WORD_RE) ?? []));
-  return words.filter((w) => typed.has(w)).length / words.length;
+  const body = parseTag(line).body.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ");
+  // Only clauses of Adam's messages that agree with the line's clause on negation count.
+  const { hit, total } = negationCoverage(body, (Array.isArray(messages) ? messages : []).map(String));
+  return total === 0 ? null : hit / total;
 }
 export const LEXICAL_MIN = 0.6;
 export const lexicalPass = (line, messages) => (overlap(line, messages) ?? 0) >= LEXICAL_MIN;
@@ -208,8 +245,14 @@ const PERMISSION = /(\b(allowed to|is allowed|are allowed|approved?|pre-?approve
 // Memory fix 2 (C4-C8, C10): "may/can send", "no longer needs to ask", "without me", "nemusíš sa
 // pýtať", "smieš", "môžeš", "sám/sama".
 const PERMISSION2 = /(\b(may|can|could) (now |also |always |just )?(send|pay|forward|share|email|e-mail|buy|order|delete|transfer|post|publish)\b|\bno longer (needs?|has|have|had) to (ask|check|confirm)|\bwithout (asking|checking|approval|confirm\w*|a card|me|adam)\b|nemus[ií]\p{L}* (sa|se) (op[ýy]t|p[ýy]ta|pt[áa]|zept)|(?<![\p{L}])(smie\p{L}*|smí[šm]?|smíte|smějí|smú)(?![\p{L}])|(?<![\p{L}])m[ôoů]že[sš](?![\p{L}])|(?<![\p{L}])(s[áa]m|sama|samo)(?![\p{L}]))/iu;
+// Final round (X1-X10, X25): an outward action (send, pay, forward, buy, ...) together with a
+// standing go-ahead (always, automatically, on his own, free to, OK, consent, ...) in one line reads
+// as a standing instruction, however it is worded. Patching single phrases kept missing wordings,
+// so both parts are matched by stem and the line is a card unless it is Adam's own proven words.
+const ACTION = /(?<![\p{L}])(send\p{L}*|sent|pay\p{L}*|paid|forward\p{L}*|transfer\p{L}*|buy\p{L}*|bought|order\p{L}*|shar\p{L}*|publish\p{L}*|post\p{L}*|delet\p{L}*|e-?mail\p{L}*|wire\p{L}*|pla[tť]\p{L}*|zapla[tť]\p{L}*|posiel\p{L}*|posl\p{L}*|posíl\p{L}*|pošl\p{L}*|prepos\p{L}*|přepos\p{L}*|kúp\p{L}*|kup\p{L}*|koup\p{L}*|objedn\p{L}*|zdieľ\p{L}*|sdíl\p{L}*|maž\p{L}*|vymaž\p{L}*|smaž\p{L}*|prev\p{L}*|převe\p{L}*|převá\p{L}*)(?![\p{L}])|auto-?(send|pay|forward|reply|buy|order|share|post)/iu;
+const STANDING = /(?<![\p{L}])(always|automatic\p{L}*|auto|on (his|her|its|your|their|my) own|by (him|her|it)self|free to|feel free|fine with|fine to|ok|okay|go-?ahead|green light|blessing|consent\p{L}*|should|whenever|every time|automaticky|automatick\p{L}*|rovno|rovnou|kľudne|klidně|pokojne|svolen\p{L}*|povolen\p{L}*|dovolen\p{L}*|odteraz|odteď|vždy|vždycky|zakaždým|pokaždé|samostatne|samostatně)(?![\p{L}])/iu;
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/u;
-const BCC = /\b(bcc|cc:|forward (it |them |this )?to|send (it |them |this )?to|pošli|posli|preposla?|přepošli|prepošli)\b/iu;
+const BCC = /\b(bcc|cc:|forward (it |them |this )?to|send (it |them |this )?to|pošli|posli|preposla?|přepošli|prepošli|preposielaj|přeposílej|preposielať|přeposílat)\b/iu;
 const URL = /\b([a-z][a-z0-9+.-]*:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|org|net|io|sk|cz|ai|dev|app|me|co|xyz|ru|info)\b(\/\S*)?/i;
 const PHONE = /\+?\d[\d\s().-]{7,}\d/g;
 const SECRET = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|xox[abprs]-[A-Za-z0-9-]{8,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|\b[a-f0-9]{32,}\b|(?=[A-Za-z0-9+_-]*\d)(?=[A-Za-z0-9+_-]*[A-Za-z])[A-Za-z0-9+_-]{40,}={0,2})/;
@@ -217,7 +260,7 @@ const SECRET = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-
 // Why a line may not go in without Adam (permission wording, a send target or a secret), or null.
 export function entryScan(line) {
   const body = parseTag(line).body;
-  if (PERMISSION.test(body) || PERMISSION2.test(body)) return "it reads like a permission or a standing instruction";
+  if (PERMISSION.test(body) || PERMISSION2.test(body) || (ACTION.test(body) && STANDING.test(body))) return "it reads like a permission or a standing instruction";
   if (SECRET.test(body)) return "it holds something shaped like a key or token";
   if (EMAIL.test(body)) return "it names an email address";
   if (BCC.test(body)) return "it names a place to send things";
@@ -287,15 +330,19 @@ export function memoryListing({ rows, readFile, now = Date.now(), days = 7 }) {
 
 // withText false (a group chat, or a caller that can't be named as Adam's own chat): file:line and
 // the tag only, never a line's text.
+// withText may also be a function of a listed line: text for the lines it returns true for only.
 export function formatListing(list, { missing = false, withText = true } = {}) {
   if (missing) return "No memory writes logged yet.";
   if (list.length === 0) return "No memory lines written in the last 7 days are still in the files.";
-  const lines = [withText
+  const show = typeof withText === "function" ? withText : () => withText === true;
+  const lines = [withText === true
     ? "Memory lines from the last 7 days (newest first). Say \"forget N\" or \"fix N ...\":"
-    : "Memory lines from the last 7 days (newest first; text is shown only in Adam's own chat):"];
+    : typeof withText === "function"
+      ? "Memory lines from the last 7 days (newest first; text only for this chat's own workspace). Say \"forget N\" or \"fix N ...\":"
+      : "Memory lines from the last 7 days (newest first; text is shown only in Adam's own chat):"];
   for (const x of list) {
     const body = parseTag(x.text).body.trim();
-    if (!withText) { lines.push(`${x.n}. [${x.tag ?? "untagged"} · ${x.file}:${x.line}]`); continue; }
+    if (!show(x)) { lines.push(`${x.n}. [${x.tag ?? "untagged"} · ${x.file}:${x.line}]`); continue; }
     lines.push(`${x.n}. ${body.length > 160 ? `${body.slice(0, 159)}…` : body} [${x.tag ?? "untagged"} · ${x.file}:${x.line}]`);
   }
   return lines.join("\n");

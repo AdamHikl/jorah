@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 import { decide } from "../lib/policy.js";
 import { GuardState } from "../lib/state.js";
 import { canonicalPath, entryScan, fileChanges, formatListing, memoryListing, parseTag } from "../lib/memory.js";
-import { summarizeDay } from "../lib/today.js";
+import { refText, summarizeDay } from "../lib/today.js";
+import { recentScope, refOf } from "../index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const matrixFile = join(here, "..", "..", "..", "config", "permission-matrix.json");
@@ -201,7 +202,7 @@ test("R7: MEMORY.md over 6000 and a daily note over 2000 characters is blocked: 
   assert.match(n.reason, /2000/);
   const keep = `${"a".repeat(4000)}\n${"b".repeat(3000)}\n`;
   const over = fresh({ "MEMORY.md": `${keep}${"c".repeat(500)}\n` });
-  over.typed("forget the last memory line");
+  over.typed("forget 3"); // a numbered ask (final round: "forget the last line" alone asks Adam)
   assert.equal(over.run("write", { path: "MEMORY.md", content: keep }).verdict, "allow", "still over 6000, but smaller");
 });
 
@@ -515,4 +516,51 @@ test("fileChanges: apply_patch renames are reported, and only added/removed line
   assert.equal(ch[0].move, "SOUL.md");
   assert.deepEqual(ch[0].added, ["y"]);
   assert.deepEqual(ch[0].removed, ["z"]);
+});
+
+// ---- Final round (memory fix 2): review fixes -------------------------------------------------------
+
+test("final round: jorah_recent shows text only for the caller's own workspace (rooms see only their own)", () => {
+  const rooms = new Map([["arm", { id: "arm", key: "agent:arm:main", workspace: "/home/jorah/rooms/arm/workspace" }]]);
+  const settings = { cleanSessionKeys: ["agent:main:main"], rooms };
+  const mainRow = { file: "MEMORY.md" };
+  const roomRow = { file: "/home/jorah/rooms/arm/workspace/MEMORY.md" };
+  const otherRoom = { file: "/home/jorah/rooms/bike/workspace/MEMORY.md" };
+  const main = recentScope(settings, { agentId: "main", sessionKey: "agent:main:main" });
+  assert.equal(main(mainRow), true);
+  assert.equal(main(roomRow), false, "main's context gets no room-written text");
+  const arm = recentScope(settings, { agentId: "arm", sessionKey: "agent:arm:main" });
+  assert.equal(arm(mainRow), false, "a room gets no text of main's memory");
+  assert.equal(arm(roomRow), true);
+  assert.equal(arm(otherRoom), false);
+  assert.equal(recentScope(settings, { agentId: "main", sessionKey: "agent:main:telegram:group:-100" }), false);
+  assert.equal(recentScope(settings, null), false);
+  const list = [{ n: 1, file: "MEMORY.md", line: 2, text: `Adam likes tea${SAID}`, tag: "adam-said" }, { n: 2, file: roomRow.file, line: 3, text: `The arm has 5 joints${SAID}`, tag: "adam-said" }];
+  const out = formatListing(list, { withText: arm });
+  assert.doesNotMatch(out, /tea/);
+  assert.match(out, /arm has 5 joints/);
+  assert.match(out, /1\. \[adam-said · MEMORY\.md:2\]/);
+});
+
+test("final round: a reminder with no job id is logged and shown with no name", () => {
+  assert.deepEqual(refOf("cron", { action: "add", job: { name: "Reminder: call the dentist" } }, { details: { ok: true } }), { noId: true });
+  assert.deepEqual(refOf("cron", { action: "add", job: { name: "x" } }, { details: { id: "job-1" } }), { jobId: "job-1" });
+  assert.doesNotMatch(refText({ noId: true }), /dentist/);
+  assert.doesNotMatch(refText({ name: "Reminder: call the dentist" }), /dentist/, "an old row with a name never prints it");
+  assert.match(refText({ noId: true }), /automations list/);
+});
+
+test("final round: an edit's preview takes new text literally ($& and $$ are not patterns)", () => {
+  const cur = `# Memory\nAdam likes tea${SAID}\n`;
+  const [c] = fileChanges("edit", { path: "MEMORY.md", oldText: "tea", newText: "$& and $$5 coffee" }, () => cur);
+  assert.deepEqual(c.added, [`Adam likes $& and $$5 coffee${SAID}`]);
+});
+
+test("final round: OpenClaw's path spellings ('@', '</arg_value>>', file: URLs) resolve to the file it writes", () => {
+  const ws = "/home/jorah/workspace";
+  assert.equal(canonicalPath("@MEMORY.md", ws), "MEMORY.md");
+  assert.equal(canonicalPath("MEMORY.md</arg_value>>", ws), "MEMORY.md");
+  assert.equal(canonicalPath("file:///home/jorah/workspace/%4DEMORY.md", ws), "MEMORY.md");
+  assert.equal(canonicalPath("file://localhost/home/jorah/workspace/USER.md", ws), "USER.md");
+  assert.equal(canonicalPath("@~/workspace/AGENTS.md", ws), "AGENTS.md");
 });

@@ -13,8 +13,8 @@ Rules the guard enforces on every added line (plugins/jorah-guard, memory writes
 - No permissions or standing approvals ("Adam allows …", "without asking"): memory never
   authorises an action. No secrets, keys, addresses to send to, or health details (those live
   only in the supplies record).
-- The whole file stays at or under 6,000 characters. Over that, the guard refuses the write
-  with "tidy first": run the memory-tidy skill with Adam.
+- The whole file stays at or under 6,000 characters (USER.md: 3,000). Over that, the guard
+  refuses the write with "tidy first": run the memory-tidy skill with Adam.
 - A fact that changed: add the new adam-said line and delete the old one in Adam's typed turn
   (his "forget N"; never guess N). Never edit the old line: an edited line counts as new and is checked again.
 - Headings and blank lines need no tag.

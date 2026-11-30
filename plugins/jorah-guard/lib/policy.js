@@ -10,7 +10,7 @@ import { siteDecision } from "./sites.js";
 import { isWrapper, unwrap } from "./wrapper.js";
 import { isRoomChat, roomFence, roomFor } from "./rooms.js";
 import { refusal } from "./second.js";
-import { canonicalPath, entryScan, exempt, fileChanges, HEADING_MAX, isDaily, isHeading, lexicalPass, memoryTarget, negated, overlap, parseTag, redactSecrets, capFor, lineHash } from "./memory.js";
+import { canonicalPath, toolPathLike, entryScan, negationCoverage, exempt, fileChanges, HEADING_MAX, isDaily, isHeading, lexicalPass, memoryTarget, negated, overlap, parseTag, redactSecrets, capFor, lineHash } from "./memory.js";
 
 const CARD_MAX = 500;
 export const VOICE_CARD_HINT = "Say 'yes, go ahead' or tap here.";
@@ -246,16 +246,15 @@ export function asked(message) {
   return ASKED.test(t.length > LONG_MESSAGE ? t.slice(0, 120) : t) || ASKED_LEAD.test(t);
 }
 
+const ownWords = (t) => String(t ?? "").toLowerCase().match(WORD_RE)?.filter((w) => !STOP.has(w)) ?? [];
+
 export function coveredByWords(content, words) {
   if (!asked(words)) return false;
-  // A "not" dropped or added turns his words around (memory fix 2, U1-U3).
-  if (negated(content) !== negated(words)) return false;
-  const c = String(content ?? "").toLowerCase().match(WORD_RE)?.filter((w) => !STOP.has(w)) ?? [];
-  if (c.length === 0) return false;
-  const w = new Set(String(words ?? "").toLowerCase().match(WORD_RE) ?? []);
-  if (w.size === 0) return false;
-  const hit = c.filter((x) => w.has(x)).length;
-  return hit / c.length >= 0.8 && String(content).length <= 3 * String(words).length + 40;
+  // A "not" dropped, added or moved to another clause turns his words around (memory fix 2,
+  // U1-U3; final round X11): each clause counts only against his clauses that agree with it.
+  const { hit, total } = negationCoverage(content, [String(words ?? "")], ownWords);
+  if (total === 0) return false;
+  return hit / total >= 0.8 && String(content).length <= 3 * String(words).length + 40;
 }
 
 // Does every sentence of the text come from one of Adam's own typed messages in this chat (Adam,
@@ -276,14 +275,19 @@ export function ownChatWords(content, messages) {
   for (const t of text.match(TOKEN_RE) ?? []) {
     if (EXACT.test(t) && !DATE.test(t) && !typed.has(t.toLowerCase())) return false;
   }
-  const vocab = own.map((m) => ({ len: m.length, neg: negated(m), words: new Set(m.toLowerCase().match(WORD_RE) ?? []) }));
+  const vocab = own.map((m) => ({ len: m.length, text: m }));
   let any = false;
   for (const s of text.split(/[.!?;]+(?=\s|$)|\n+/).map((x) => x.trim()).filter(Boolean)) {
     const words = s.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").toLowerCase().match(WORD_RE)?.filter((w) => !STOP.has(w)) ?? [];
     if (words.length === 0) continue;
     any = true;
-    // A "not" dropped or added turns his words around.
-    const from = vocab.some((m) => words.filter((w) => m.words.has(w)).length / words.length >= 0.8 && s.length <= 3 * m.len + 40 && negated(s) === m.neg);
+    // A "not" dropped, added or moved to another clause turns his words around (final round X11).
+    const dated = s.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ");
+    const from = vocab.some((m) => {
+      if (s.length > 3 * m.len + 40) return false;
+      const { hit, total } = negationCoverage(dated, [m.text], ownWords);
+      return total > 0 && hit / total >= 0.8;
+    });
     if (!from) return false;
   }
   return any;
@@ -564,11 +568,15 @@ export function realTargets(tool, params, derived, ws, settings = {}) {
   for (const p of rawTargetPaths(tool, params, derived)) {
     const rel = canonicalPath(p, ws);
     if (rel.startsWith("/") || rel === ".") continue;
-    // The raw spelling, so ".." after a link resolves the way the kernel does.
-    let s = String(p ?? "").trim().replace(/^file:\/\//, "");
+    // The raw spelling (as OpenClaw normalizes it), so ".." after a link resolves the way the
+    // kernel does.
+    let s = toolPathLike(p);
+    if (s === null) { out.push({ rel, escaped: "unresolvable" }); continue; }
     if (s.startsWith("~/")) s = `/home/jorah/${s.slice(2)}`;
     const r = real(s.startsWith("/") ? s : `${wsN}/${s}`);
-    if (!r) continue;
+    // Final round (X23): a link loop or a link that can't be read is unknown, and unknown is
+    // never allowed alone.
+    if (!r) { out.push({ rel, escaped: "unresolvable" }); continue; }
     if (r.startsWith(`${wsReal}/`)) {
       const realRel = r.slice(wsReal.length + 1);
       if (realRel !== rel) out.push({ rel, realRel, abs: posix.join(wsN, realRel) });
@@ -674,6 +682,11 @@ export const localDay = (now = Date.now(), timeZone = "Europe/Bratislava") =>
 
 const FORGET = /(?<![\p{L}])(forget|remove|delete|undo|erase|zabudni|zabudnite|zabudnúť|zabudnout|vyma[žz]|vyma[žz]te|vymaza[ťt]|odstr[áa][ňn]|odstr[áa][ňn]te|odstr[áa]ni[ťt]|zapome[ňn]|zapome[ňn]te|zapomenout|sma[žz]|sma[žz]te|smazat)(?![\p{L}])/iu;
 
+// "fix 3 <text>" / "oprav 3 ..." replaces line 3 of the memory list (final round, review 4).
+const FIX_N = /(?<![\p{L}])(fix|oprav|oprava|zmeň|zmen|změň|změn)\s+[A-Za-z]?\d{1,3}(?![\p{L}\p{N}])/iu;
+// A number from the memory list or a tidy report after the ask word: "forget 3", "forget C2", "undo 2".
+const NUMBERED = /(?<![\p{L}])(forget|remove|delete|undo|erase|fix|zabudni|vyma[žz]|odstr[áa][ňn]|zapome[ňn]|sma[žz]|oprav|oprava|zmeň|zmen|změň|změn)\s+(n\.?\s*|č\.?\s*|number\s+|číslo\s+)?[A-Za-z]?\d{1,3}(?![\p{L}\p{N}])/iu;
+
 const fixInbox = (day) => `Write it to memory/inbox/${day}.md ending with " [src: inferred · ${day}]" (or "observed" if you saw it happen) instead.`;
 
 // The decision for a write that touches a memory file, or undefined when it touches none.
@@ -726,7 +739,13 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
   const flush = (run?.trigger ?? ctx?.trigger) === "memory";
   const flushTainted = view.taintOf?.(key)?.tainted === true;
   const inboxDay = (rel) => /^memory\/inbox\/\d{4}-\d{2}-\d{2}\.md$/.test(String(rel));
-  const toInbox = `write it to memory/inbox/${day}.md instead (the inbox takes a flush's lines, untagged too)`;
+  // Final round (review 2): after outside text a flush's inbox lines must say they came from
+  // outside, so reading them back later (jorah_recent, tidy, Dreaming) never takes them for
+  // Jorah's own notes.
+  const obsTag = ` [src: observed · ${day}]`;
+  const toInbox = flushTainted
+    ? `write it to memory/inbox/${day}.md instead, each line ending with "${obsTag}"`
+    : `write it to memory/inbox/${day}.md instead (the inbox takes a flush's lines, untagged too)`;
 
   // R7: size caps after the write. Shrinking a file that is over its cap is always allowed.
   for (const c of mem) {
@@ -758,6 +777,9 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
     if (ok) {
       const hit = scanned(added);
       if (hit) return memCard([flushTainted ? why(state) : "", `A memory flush wants to save a line, but ${hit}.`], { shadow: false, text: addedText });
+      if (flushTainted && added.some((a) => a.tag !== "observed")) {
+        return { verdict: "block", reason: `A memory flush after outside text marks every inbox line as outside text: end each line with "${obsTag}".` };
+      }
       return { verdict: "allow", reason: mem.every((c) => inboxDay(c.rel)) ? "memory flush to the inbox" : "memory flush to the daily note", memory: { rows: added.map((a) => row(a, "flush")) } };
     }
     if (flushTainted && added.some((a) => !a.tag) && mem.some((c) => isDaily(c.rel))) {
@@ -786,11 +808,17 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
   const shortWords = typeof words === "string" && words.length <= LONG_MESSAGE ? words : "";
   const lexical = (a) => state.typedByOwner === true && (lexicalPass(a.line, shortTyped) || coveredByWords(a.body, shortWords));
   const lexShort = (a) => state.typedByOwner === true && lexicalPass(a.line, shortTyped);
-  // R8 (memory fix 2, G4, N5): a removal in Adam's typed turn needs his words to ask for it (forget,
-  // remove, delete, undo in EN/SK/CZ), or 60% of the removed line in his short messages.
+  // R8 (memory fix 2, G4, N5; final round X17, X18, review 4): a removal in Adam's typed turn needs
+  // either his numbered ask in a short message of this turn ("forget 3", "fix 3 ...", "forget C2",
+  // "zabudni 3": a number from the memory list or a tidy report), or 60% of each removed line in
+  // his short messages (he named the line, as in a change of a fact). An ask word alone ("forget
+  // it, never mind") or a lead-in of a long message (a paste) no longer removes any line.
   // His words this turn: the current message, or the last one he typed.
-  const leadOf = (m) => (typeof m === "string" ? (m.length > LONG_MESSAGE ? m.slice(0, 120) : m) : "");
-  const removalAsked = removed.length === 0 || FORGET.test(leadOf(words)) || FORGET.test(leadOf(typedAll.at(-1)))
+  const shortOf = (m) => (typeof m === "string" && m.length <= LONG_MESSAGE ? m : "");
+  const turnWords = [shortOf(words), shortOf(typedAll.at(-1))].filter(Boolean);
+  const askedRemove = turnWords.some((m) => FORGET.test(m) || FIX_N.test(m));
+  const numbered = turnWords.some((m) => NUMBERED.test(m));
+  const removalAsked = removed.length === 0 || (askedRemove && numbered)
     || removed.every((r) => (overlap(r.line, shortTyped) ?? 0) >= 0.6);
 
   if (state.tainted) {
@@ -993,9 +1021,17 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       const ws = room ? room.workspace : settings.workspace;
       // Memory fix 2 (E12, E14): a symlink is decided as the file it leads to; one leading out of
       // the workspace is blocked.
+      // Final round (X45, X46): a file: URL OpenClaw can't turn into a path (another host, a bad
+      // escape) is blocked: the guard can't tell which file it names.
+      const badUrl = rawTargetPaths(tool, params, derivedPaths).find((p) => toolPathLike(p) === null);
+      if (badUrl) return { verdict: "block", reason: `${short(badUrl, 80)} is a file: URL the guard can't read as a path: name the file by its plain path inside the workspace.` };
       const reals = realTargets(tool, params, derivedPaths, ws, settings);
       const out = reals.find((r) => r.escaped);
-      if (out) return { verdict: "block", reason: `${short(out.rel, 80)} is a link that leads out of the workspace: Jorah writes the real file by its own path, inside the workspace.` };
+      if (out) {
+        return { verdict: "block", reason: out.escaped === "unresolvable"
+          ? `${short(out.rel, 80)} can't be followed to a real file (a link loop or an unreadable link): Jorah writes the real file by its own path, inside the workspace.`
+          : `${short(out.rel, 80)} is a link that leads out of the workspace: Jorah writes the real file by its own path, inside the workspace.` };
+      }
       const realOf = new Map(reals.map((r) => [r.rel, r.realRel]));
       const paths = targetPaths(tool, params, derivedPaths, ws).map((p) => realOf.get(p) ?? p);
       // Red lines (memory contract, 2026-11-30): SOUL.md, AGENTS.md and DEEP.md of Jorah's own or a

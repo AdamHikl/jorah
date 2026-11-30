@@ -15,7 +15,7 @@ import { eligible, runSecondCheck, secondSettings, turnEligible } from "./lib/se
 import { appendMemoryLog, formatListing, memoryListing, readMemoryLog } from "./lib/memory.js";
 import { findUrls, linkHygiene, normalise, onSiteAllowlist, ownTypedText, seenForms, strings, withoutTracking, writtenTokens } from "./lib/urls.js";
 import { loadSites } from "./lib/sites.js";
-import { isRoomChat, parseRooms } from "./lib/rooms.js";
+import { isRoomChat, parseRooms, roomFor } from "./lib/rooms.js";
 
 const PRIORITY = 1000;
 // The hook's own budget (OpenClaw's default is 15 s, and a timeout blocks the call): the second
@@ -43,7 +43,9 @@ export const outcomeOf = (decision) =>
     : decision === "timeout" ? "expired" : decision === "cancelled" ? "cancelled" : "unknown";
 
 // A reminder's or loop's id from a tool result, for the "done without asking" ledger (memory fix 2).
-// Only ids and a cron job's name; nothing else of the result is kept.
+// Only ids; nothing else of the result is kept. A cron job with no id in the result is logged as
+// { noId: true }, never by its name: the name is Adam's own reminder wording, and the decision log
+// keeps no argument values (final round, X51-X53).
 export function refOf(tool, params, result) {
   const d = result?.details && typeof result.details === "object" ? result.details : result && typeof result === "object" ? result : {};
   const str = (v) => (typeof v === "string" && v.length > 0 ? v : null);
@@ -52,8 +54,7 @@ export function refOf(tool, params, result) {
     const job = d.job && typeof d.job === "object" ? d.job : d;
     const jobId = str(job.jobId) ?? str(job.id) ?? str(d.jobId) ?? str(d.id);
     if (jobId) return { jobId: jobId.slice(0, 80) };
-    const name = str(params?.job?.name) ?? str(params?.name);
-    return name ? { name: name.slice(0, 60) } : null;
+    return { noId: true };
   }
   if (tool === "loop_propose") { const id = str(d.id) ?? str(d.loop?.id); return id ? { loopId: id.slice(0, 20) } : null; }
   if (tool === "loop_done" || tool === "loop_drop") { const id = str(params?.id); return id ? { loopId: id.slice(0, 20) } : null; }
@@ -66,6 +67,22 @@ export function ownChatForText(settings, agentId, sessionKey) {
   if (typeof sessionKey !== "string" || /:(group|channel|thread|topic):/.test(sessionKey)) return false;
   const keys = settings?.cleanSessionKeys ?? ["agent:main:main"];
   return (keys.includes(sessionKey) && (agentId ?? "main") === "main") || isRoomChat(settings, agentId, sessionKey);
+}
+
+// Which lines jorah_recent may show as text (final round, review 1): its reply goes into a model's
+// context, so even in an own chat only lines in the caller's own workspace: main sees main's files
+// (logged by relative path), a room sees files under its own workspace. Every other line is
+// file:line and the tag, and a caller that isn't an own chat sees no text at all. (/jorah-memory
+// replies go to Adam, not a model, and show them all in his own chat.)
+export function recentScope(settings, caller) {
+  if (!caller || !ownChatForText(settings, caller.agentId ?? "main", caller.sessionKey)) return false;
+  if (isRoomChat(settings, caller.agentId, caller.sessionKey)) {
+    const ws = roomFor(settings, caller.agentId)?.workspace;
+    if (typeof ws !== "string" || !ws) return false;
+    const root = posix.normalize(ws).replace(/\/+$/, "");
+    return (x) => String(x?.file ?? "").startsWith(`${root}/`);
+  }
+  return (caller.agentId ?? "main") === "main" ? (x) => !String(x?.file ?? "/").startsWith("/") : false;
 }
 
 // Where a memory file's text comes from: Jorah's own or a room's workspace only, so the guard never
@@ -328,7 +345,7 @@ export default {
       return c ?? null;
     };
     const recentText = (caller) => {
-      const withText = caller ? ownChatForText(settings, caller.agentId ?? "main", caller.sessionKey) : false;
+      const withText = recentScope(settings, caller);
       const out = [];
       let memory;
       try {

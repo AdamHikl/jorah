@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "rooms": {
+    "arm": {
+      "repo": "AdamHikl/jorah-arm",
+      "workDir": "/home/jorah/work/jorah-arm",
+      "project": "jorah-arm",
+      "aliases": ["arm", "arm room"],
+      "workspace": "/home/jorah/scratch-dev/rooms/arm"
+    }
+  }
+}

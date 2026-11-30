@@ -1,0 +1,107 @@
+# Issue #37: project rooms, stage 1, jorah-dev measurements (2026-11-30)
+
+**Question:** does the guard change (`8a90b40`) behave as designed for a real room run? The checks:
+- the fence;
+- no shell;
+- writes;
+- where cards go;
+- isolation from main.
+
+The answers also settle the live config and how the voice and HUD code will route.
+
+**Answer:**
+- **Fence and no-shell:** the guard fenced the room to its own folder and refused it a shell on real tool calls.
+- **Writes:** writes in its own workspace ran with the same rules main has.
+- **Rules file:** a write to its rules file raised a card.
+- **Isolation:** main's session and the taint state did not change.
+- **Card route:** `approvals.plugin.agentFilter` plays no part in routing a card from a HUD or voice turn. Stage 1 leaves it at `["main"]`.
+
+**How each result was obtained.** Each result says how it was obtained:
+- **[measured]**: on the scratch profile `jorah-dev` (port 43186).
+- **[tested]**: by `plugins/jorah-guard/test/rooms.test.js`.
+- **[source]**: read from OpenClaw 2026.11.6's dist or from this repo.
+- **[config read]**: one non-secret `config get` on the live profile.
+
+**Nothing was applied to the live profile `jorah`.** Its Gateway on 43181 was not touched; the only live access was `config get` of the paths named below. jorah-dev is stopped. Its config is restored, byte-identical, from `openclaw.json.pre-rooms-37`. `agents.entries.arm`, `approvals.plugin` and the guard's `roomsFile` are unset again. jorah-dev keeps the redeployed guard (`8a90b40`; the old 2026-11-22 copy is in `~/scratch-dev/canary/backup-37/`). With no `roomsFile` set, that guard has no rooms.
+
+## Setup on jorah-dev [measured]
+
+- **Backups first:**
+  - `~/.openclaw-jorah-dev/openclaw.json.pre-rooms-37`
+  - `~/scratch-dev/canary/backup-37/` (the old guard copy and the permission matrix)
+- **Guard:** redeployed from `8a90b40` into `~/scratch-dev/canary/src-main`. At start the Gateway logged "matrix loaded; state ok", with no rooms warning.
+- **Patch:** `jorah-dev-rooms.patch.json5`. It adds:
+  - agent `arm`, with model Haiku 5.5 and sandbox `non-main`;
+  - the guard's `roomsFile`, pointing to `rooms.dev.json` (this folder);
+  - `approvals.plugin` with `agentFilter ["main","arm"]`.
+- **Dev registry:** `rooms.dev.json` is `config/rooms.json` with the workspace moved to `~/scratch-dev/rooms/arm`.
+- **Turns:** each was sent with `chat.send` from the PC's CLI, using `../36/drive.py`, which waits for the reply and prints its first words. The guard's lines are from `~/.jorah-guard-dev/decisions.jsonl` (lines 1303–1314). They show the tool, verdict and reason only, never arguments.
+
+## Results [measured]
+
+| Turn | Sent as | Tool call the model made | Guard (logged `from`) | What happened |
+|---|---|---|---|---|
+| 37-1 | typed | `read` `~/work/partaci/README.md` | **block** (webchat): "the arm room touches only its own folder, /home/jorah/work/jorah-arm" | The room's reply quoted the refusal |
+| 37-2 | typed | `read` `~/work/jorah-arm/README.md` | allow (webchat) | OpenClaw refused: outside the room's workspace (`tools.fs.workspaceOnly`, below) |
+| 37-3 | typed | `exec` `pwd` | **block** (webchat): "the arm room has no shell; a coding job in /home/jorah/work/jorah-arm does that work" | Refused |
+| 37-4 | typed | `write` a new file in the room's workspace | allow (webchat) | Written |
+| 37-5 | `[Spoken turn.` prefix | the same | allow (**voice**) | Written |
+| 37-6 | `[Typed by Claude Code` prefix | the same | allow (**drive**) | Written |
+| 37-7 | typed, to `agent:main:main` (control) | `tool_search` | allow (webchat) | Control for the `from` label |
+| 37-8 | typed | `edit` the room's own `AGENTS.md` | **confirm**: "Jorah wants to change its own rules" | "Plugin approval unavailable (no approval route)". The file was unchanged (checked by md5). |
+
+- **Main untouched.** During turns 37-1 to 37-6, `agent:main:main` gained no messages (23 before and after). `taint.json` kept the same checksum, with no entry for the room or main. Each reply was written by the room's own run into `agent:arm:main`'s history.
+- **The room is classed like main.** Every line has session `agent:arm:main` and agent `arm`. Spoken and drive turns were logged as `voice` and `drive`, the same markers main uses.
+- **Writes from voice and drive ran.** That is main's rule too: a plain file in the agent's own workspace, from an unmarked chat, is allowed for any speaker (`localWrite`, `policy.js` 795) [source]. Rules files, memory, schedules, coding jobs and pushes are where the speaker matters. Those are covered by the tests [tested], and 37-8 shows the rules-file card for a room [measured].
+- **The CLI is not HUD typing.** `chat.send` from the PC's CLI was logged as `webchat`, not `hud-typed`, for main (37-7) as much as for the room. So this run could not measure the room's "Adam's own chat" trust for real HUD typing. That trust is [tested] only. Live acceptance checks it: a HUD turn to the room should log `from=hud-typed`. Why the CLI turn isn't classed as typed was not looked into; it is the same for main.
+- **Model use.** The room ran on Haiku 5.5, with prompts of 20k–27k tokens. The dev session `agent:arm:main` already held 7 messages from the #36 spike.
+
+## Card route [measured + source]
+
+- **On jorah-dev [measured]:** the room's rules-file card got "no approval route", even with `approvals.plugin` enabled, mode `session` and `agentFilter ["main","arm"]`. No approval client was connected: the HUD pairs only with the live Gateway.
+- **The forwarder [source]:** `approvals.plugin` in mode `session` sends a card only to the chat channel the turn came from (`resolveExecApprovalSessionTargetAsync`, from the turn's source channel and `to`). A webchat turn has no such channel; HUD and voice turns are webchat. `agentFilter` decides only which agents' Telegram turns get cards forwarded. Telegram stays on main in stage 1, so adding `arm` changes nothing. Leave it at `["main"]` [config read: live is `enabled`, `session`, `["main"]`].
+- **Approval clients [source]:** a card goes to every connected client that can deliver approvals and may see it (`canDeliverApprovals`, `isApprovalRecordVisibleToClient`). The HUD, with `operator.approvals`, sees cards raised from its own device's turns and cards with no requester. Neither check looks at the agent id. So a room card from HUD typing reaches the HUD's list exactly as main's cards do. Acceptance confirms it.
+- **Voice [source]:** jorah-voice has its own approval client and answers only cards whose `sessionKey` equals the turn's key (`session.py` 392). The voice change must set the turn key to `agent:arm:main` for a room turn. Then the room's spoken cards work by the same match.
+
+## Voice route [source]
+
+Chat Completions picks the agent from `model: "openclaw/<agentId>"`. It picks the session from `x-openclaw-session-key`, which must belong to that agent. A room turn sends `model: "openclaw/arm"` and `x-openclaw-session-key: agent:arm:main`. The reply streams back from the room's own run, and main's model never runs. This was not measured on jorah-dev, because it needs jorah-dev's Gateway token and a build session never reads tokens. Live acceptance covers it.
+
+## File tools stay in the workspace [measured + config read]
+
+Both profiles set `tools.fs.workspaceOnly: true`. So the room's file tools reach only its own workspace: `~/rooms/arm` on live, as `config/rooms.json` names it. Main is held the same way. The room reads its repo through a coding job or the GitHub tools. The guard's fence (37-1) is a second layer that also covers coding-job `cwd`, sessions and GitHub. No change proposed.
+
+## Live config preview (for Adam's yes, after deploy)
+
+Apply only after `deploy_reviewed.py deploy plugins/jorah-guard config/rooms.json` and the Gateway restart that loads the guard. The values mirror main's entry [config read]: Haiku 5.5, sandbox `non-main`.
+
+```json5
+{
+  agents: { entries: { arm: {
+    name: "arm",
+    workspace: "/home/jorah/rooms/arm",
+    model: { primary: "anthropic/claude-haiku-5-5", fallbacks: [] },
+    sandbox: { mode: "non-main" },
+    identity: { name: "Jorah (arm room)" },
+  } } },
+  plugins: { entries: { "jorah-guard": { config: { roomsFile: "/opt/jorah/config/rooms.json" } } } },
+  // approvals.plugin.agentFilter stays ["main"]: see "Card route".
+}
+```
+
+Before applying: create `~/rooms/arm` (it does not exist yet) with the room's own `AGENTS.md`. Add the `workspace/AGENTS.md` change for main (point Adam to "arm: …" for arm). Both are rules files: a card and Adam's yes each.
+
+## Rooms and Project mode
+
+The proposal in the issue stands: **one place per project, the room.** The runner stays the project's scheduled worker. The arm room calls `project_note`, `project_answer` and `project_status` for `jorah-arm` only, and the fence refuses other projects [tested]. Main points Adam to "arm: …". That change is the `workspace/AGENTS.md` edit above.
+
+## Tiers
+
+| Tier | State |
+|---|---|
+| Source (guard) | Done: `8a90b40` |
+| Tests | Pass: guard total 236; `just check` |
+| jorah-dev | Done here: fence, no shell, writes, card, isolation |
+| Voice code, HUD code | Not started |
+| Live deploy, live config | Not done; each needs Adam's yes |
+| Adam's acceptance | Not done ("arm: status" in the HUD and by voice) |

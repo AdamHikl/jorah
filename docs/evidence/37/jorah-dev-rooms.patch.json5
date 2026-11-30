@@ -1,0 +1,24 @@
+// Issue #37, jorah-dev ONLY (scratch profile, port 43186). Applied for the stage 1 measurements,
+// then restored from openclaw.json.pre-rooms-37. Never apply to the live profile: the live preview
+// is in README.md.
+{
+  agents: {
+    entries: {
+      arm: {
+        name: "arm",
+        workspace: "/home/jorah/scratch-dev/rooms/arm",
+        model: { primary: "anthropic/claude-haiku-5-5", fallbacks: [] },
+        sandbox: { mode: "non-main" },
+        identity: { name: "Jorah (arm room)" },
+      },
+    },
+  },
+  plugins: {
+    entries: {
+      "jorah-guard": { config: { roomsFile: "/home/jorah/scratch-dev/rooms/rooms.dev.json" } },
+    },
+  },
+  approvals: {
+    plugin: { enabled: true, mode: "session", agentFilter: ["main", "arm"] },
+  },
+}

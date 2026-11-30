@@ -64,14 +64,14 @@ test("severity is critical for actions that leave the PC and warning otherwise",
   assert.equal(oneOff.verdict, "confirm");
   assert.equal(oneOff.severity, "warning");
 
-  const mem = run("edit", { path: "MEMORY.md", edits: [{ newText: "plant needs water" }] }, VOICE);
+  const mem = run("edit", { path: "MEMORY.md", edits: [{ newText: "plant needs water [src: adam-said · 2026-11-30]" }] }, VOICE);
   assert.equal(mem.verdict, "confirm");
   assert.equal(mem.severity, "warning");
 });
 
 test("voice cards start with the voice instruction line while non-voice cards do not", () => {
   const { run } = fresh();
-  const memVoice = run("edit", { path: "MEMORY.md", edits: [{ newText: "plant needs water" }] }, VOICE);
+  const memVoice = run("edit", { path: "MEMORY.md", edits: [{ newText: "plant needs water [src: adam-said · 2026-11-30]" }] }, VOICE);
   assert.equal(memVoice.description.split("\n")[0], "Say 'yes, go ahead' or tap here.");
   assert.match(memVoice.description, /\nAsked by voice: confirm only if this was you\./);
 
@@ -80,7 +80,7 @@ test("voice cards start with the voice instruction line while non-voice cards do
   assert.match(msgVoice.description, /To: @other/);
 
   run("web_search", { query: "q" }, TELEGRAM);
-  const memTg = run("edit", { path: "MEMORY.md", edits: [{ newText: "plant needs water" }] }, TELEGRAM);
+  const memTg = run("edit", { path: "MEMORY.md", edits: [{ newText: "plant needs water [src: adam-said · 2026-11-30]" }] }, TELEGRAM);
   assert.equal(memTg.verdict, "confirm");
   assert.doesNotMatch(memTg.description, /Say 'yes, go ahead'/);
 });
@@ -96,7 +96,7 @@ test("plugin sets requireApproval.severity from decide() and falls back fail-clo
   });
   const call = (ev, ctx) => hooks.before_tool_call[0](ev, ctx);
 
-  const local = call({ toolName: "edit", params: { path: "MEMORY.md", edits: [{ newText: "x" }] } }, VOICE);
+  const local = call({ toolName: "edit", params: { path: "MEMORY.md", edits: [{ newText: "x [src: adam-said · 2026-11-30]" }] } }, VOICE);
   assert.equal(local.requireApproval.severity, "warning");
   assert.equal(local.requireApproval.description.split("\n")[0], "Say 'yes, go ahead' or tap here.");
 
@@ -119,7 +119,7 @@ test("webchat spoken marker gives voice wording without leaking to next run, voi
   const call = (ev, ctx) => hooks.before_tool_call[0](ev, ctx);
 
   const webchatBase = { agentId: "main", sessionKey: "agent:main:main", requester: { channel: "webchat", senderIsOwner: true } };
-  const editMem = { toolName: "edit", params: { path: "MEMORY.md", edits: [{ newText: "plant needs water" }] } };
+  const editMem = { toolName: "edit", params: { path: "MEMORY.md", edits: [{ newText: "plant needs water [src: adam-said · 2026-11-30]" }] } };
 
   // 1. webchat run starting with [Spoken turn. (by runId) gets voice wording.
   start({ prompt: "[Spoken turn.]\n\nRemember the plant needs water." }, { ...webchatBase, runId: "run-spoken" });

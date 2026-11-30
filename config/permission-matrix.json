@@ -4,8 +4,7 @@
   "read": [
     "read", "ls", "view_image", "memory_search", "memory_get", "sessions_list", "session_status", "sessions_yield",
     "agents_list", "tool_search", "tool_describe", "heartbeat_respond", "github_list_repos", "skills_read", "skills_search", "subagents",
-    "agentmemory__memory_recall", "agentmemory__memory_smart_search", "agentmemory__memory_sessions",
-    "agentmemory__memory_diagnose", "sites_list", "phone_today",
+    "sites_list", "phone_today",
     "today_picture", "loops_list", "proactive_why", "digest_list", "proactive_due",
     "project_list", "project_status", "project_pause", "toolbox_propose", "picture_save",
     "reminder_job", "price_compare", "supply_list", "supply_plan"
@@ -22,10 +21,8 @@
   "search": ["web_search", "x_search"],
   "url": ["web_fetch", "browser"],
   "fileWrite": ["write", "edit", "apply_patch"],
-  "memoryWrite": [
-    "agentmemory__memory_save", "agentmemory__memory_lesson_save", "agentmemory__memory_consolidate",
-    "agentmemory__memory_reflect", "personal_instructions"
-  ],
+  "memoryWrite": ["personal_instructions"],
+  "memoryWriteAbout": "Memory contract (2026-11-30): Jorah's memory is memory-core, memory-wiki and Dreaming. agentmemory is dropped, so its agentmemory__* tools are in no class and the guard blocks them as unknown tools.",
   "skill": ["skill_workshop"],
   "schedule": ["cron", "automations"],
   "spawn": ["sessions_spawn"],
@@ -80,6 +77,9 @@
   "memoryFiles": ["MEMORY.md", "USER.md", "DREAMS.md", "memory/"],
   "rulesFiles": ["AGENTS.md", "SOUL.md", "IDENTITY.md", "HEARTBEAT.md", "BOOTSTRAP.md", "TOOLS.md", "skills/"],
   "selfFiles": ["AGENTS.md", "SOUL.md", "IDENTITY.md", "BOOTSTRAP.md", "HEARTBEAT.md", "DEEP.md"],
+  "redLineFiles": ["SOUL.md", "AGENTS.md", "DEEP.md"],
+  "redLineFilesAbout": "Memory contract (2026-11-30): a tool write by the live agent (main, deep or a room) to one of these in Jorah's own or a room's workspace is blocked, not a card: any path form, a rename, a move or a delete. Adam edits them himself. IDENTITY.md, HEARTBEAT.md and BOOTSTRAP.md stay cards (selfFiles).",
+  "memoryRulesAbout": "Memory contract (2026-11-30, plugins/jorah-guard/lib/memory.js): every new line in a memory file ends with [src: adam-said|observed|inferred · YYYY-MM-DD]. MEMORY.md, USER.md and memory/YYYY-MM-DD.md take only adam-said lines (a memory flush may append untagged lines to the daily note); memory/inbox/ takes all three; memory/dreaming/ and DREAMS.md are Dreaming's. MEMORY.md is capped at 6000 characters and a daily note at 2000.",
   "selfFilesAbout": "docs/plan/13-autonomy.md 6.2 (2026-11-25): Jorah's own rules files at the top of his workspace. A write to one is a card even in Adam's clean chat, from main and from deep. TOOLS.md and skills/ stay in rulesFiles only: free while the chat is clean. A project's AGENTS.md in ~/work doesn't match.",
   "selfRepos": ["jorah"],
   "siteAllowlist": ["wttr.in", "en.wikipedia.org", "sk.wikipedia.org", "github.com/AdamHikl", "docs.openclaw.ai"],
@@ -106,8 +106,10 @@
     "minQuoteWords": 3,
     "maxMessages": 12,
     "maxActionChars": 8000,
-    "kinds": ["coding job", "background job", "memory save", "record"],
-    "memoryTools": ["agentmemory__memory_save"],
+    "kinds": ["coding job", "background job", "memory save", "record", "adam-said line"],
+    "memoryTools": [],
+    "shadow": { "project_note": true, "loop_done": true, "loop_drop": true, "loop_propose": true, "project_set_limits": true, "memory": true },
+    "shadowAbout": "Memory contract (2026-11-30): for these cards the check runs in shadow mode: the card still shows and the log gets {kind: shadow, wouldPass}. false makes that kind's check enforcing (a pass skips the card) with no code change. project_set_limits only when the call narrows the limits; project_run_now and project_resume never.",
     "records": ["supply_save", "project_answer", "project_task_result"],
     "backgroundAgent": "background"
   },

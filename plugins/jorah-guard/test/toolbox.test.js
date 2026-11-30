@@ -87,7 +87,8 @@ test("the default list is a read, decided before the call: the chat stays clean"
   run("project_list", {});
   run("supply_list", {});
   assert.equal(state.taintOf(ADAM.sessionKey), null);
-  assert.equal(run("agentmemory__memory_save", { content: "x" }).verdict, "allow", "a clean chat saves without a card");
+  // agentmemory is gone (memory contract, 2026-11-30): the clean chat still takes Adam's own inbox note.
+  assert.equal(run("write", { path: "memory/inbox/2026-11-30.md", content: "x [src: observed · 2026-11-30]\n" }).verdict, "allow", "a clean chat saves without a card");
 });
 
 test("anything but the default view marks the chat before the call runs", () => {

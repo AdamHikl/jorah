@@ -1,0 +1,264 @@
+// Memory file rules (memory contract, 2026-11-30). Jorah's memory stays memory-core, memory-wiki
+// and Dreaming; this file holds the pure parts of the guard's rules for agent writes to it:
+//   AUTO-LOADED  MEMORY.md, USER.md, memory/YYYY-MM-DD.md   (only "adam-said" lines)
+//   INBOX        memory/inbox/YYYY-MM-DD.md                 (adam-said, observed or inferred)
+//   DREAMING     memory/dreaming/**, DREAMS.md              (Dreaming's own: agent writes blocked)
+// Every added line ends with a provenance tag: " [src: adam-said · 2026-11-30]". Only added lines
+// are checked; lines already in a file are left alone. The write log (memory-writes.jsonl) keeps a
+// line's hash, never its text.
+
+import { createHash } from "node:crypto";
+import { appendFileSync, chmodSync, existsSync, readFileSync, statSync } from "node:fs";
+import { posix } from "node:path";
+
+export const TAGS = ["adam-said", "observed", "inferred"];
+const TAG_RE = /\s*\[src:\s*(adam-said|observed|inferred)\s*[·|]\s*(\d{4}-\d{2}-\d{2})\s*\]\s*$/u;
+export const CAPS = { "MEMORY.md": 6000, daily: 2000 };
+const DAILY = /^memory\/\d{4}-\d{2}-\d{2}\.md$/;
+
+// A path as the call names it -> the same path relative to the workspace when it is inside it
+// (absolute otherwise). "memory/../USER.md", "./USER.md", "~/workspace/USER.md",
+// "/home/jorah/workspace/../workspace/USER.md" all give "USER.md".
+export function canonicalPath(p, workspace, home = "/home/jorah") {
+  let s = String(p ?? "").trim().replace(/^file:\/\//, "");
+  if (s === "~") s = home;
+  else if (s.startsWith("~/")) s = `${home}/${s.slice(2)}`;
+  const ws = workspace ? posix.normalize(workspace).replace(/\/+$/, "") : null;
+  if (!ws) return posix.normalize(s).replace(/^\.\//, "");
+  const abs = s.startsWith("/") ? posix.normalize(s) : posix.join(ws, s);
+  if (abs === ws) return ".";
+  return abs.startsWith(`${ws}/`) ? abs.slice(ws.length + 1) : abs;
+}
+
+// What kind of memory file a canonical path is, or null when it isn't one.
+export function memoryTarget(rel) {
+  const r = String(rel ?? "");
+  if (r === "DREAMS.md" || r === "memory/dreaming" || r.startsWith("memory/dreaming/")) return "dreaming";
+  if (r === "USER.md") return "user";
+  if (r === "MEMORY.md" || DAILY.test(r)) return "auto";
+  if (r.startsWith("memory/inbox/")) return "inbox";
+  // Other files under memory/ aren't loaded into every turn: they take the inbox's rules.
+  if (r.startsWith("memory/")) return "inbox";
+  return null;
+}
+
+export const capFor = (rel) => (rel === "MEMORY.md" ? CAPS["MEMORY.md"] : DAILY.test(rel) ? CAPS.daily : null);
+export const isDaily = (rel) => DAILY.test(String(rel ?? ""));
+
+export function parseTag(line) {
+  const m = String(line ?? "").match(TAG_RE);
+  if (!m) return { tag: null, date: null, body: String(line ?? "") };
+  return { tag: m[1], date: m[2], body: String(line).slice(0, m.index) };
+}
+
+// Blank lines, headings and lines of punctuation only ("---", "-") need no tag.
+export function exempt(line) {
+  const t = String(line ?? "").trim();
+  if (t === "") return true;
+  if (/^#{1,6}(\s|$)/.test(t)) return true;
+  return !/[\p{L}\p{N}]/u.test(t);
+}
+
+export const lineHash = (line) => createHash("sha256").update(String(line ?? "").trim()).digest("hex");
+
+const linesOf = (text) => (String(text ?? "") === "" ? [] : String(text).replace(/\r\n/g, "\n").split("\n"));
+
+// Lines in b and not in a, as a multiset (a line that only moved isn't added).
+function minus(b, a) {
+  const left = new Map();
+  for (const l of a) left.set(l, (left.get(l) ?? 0) + 1);
+  const out = [];
+  for (const l of b) {
+    const n = left.get(l) ?? 0;
+    if (n > 0) left.set(l, n - 1);
+    else out.push(l);
+  }
+  return out;
+}
+
+const str = (v) => (typeof v === "string" ? v : v == null ? "" : JSON.stringify(v));
+
+function patchText(params) {
+  return str(params.patch ?? params.input ?? params);
+}
+
+// The changes a write, edit or apply_patch makes, per path as named in the call:
+// [{ path, added: [lines], removed: [lines], after: chars or null, before: chars or null,
+//    move: path|null, deleteFile: bool, unknown: why|null }]
+// readFile(path) returns the file's text, "" when it doesn't exist, or null when it can't be read.
+export function fileChanges(tool, params = {}, readFile = () => "") {
+  const read = (p) => { try { return readFile(p); } catch { return null; } };
+  if (tool === "write") {
+    const path = params.path ?? params.file_path ?? params.filePath ?? params.file;
+    const content = str(params.content ?? params.text ?? "");
+    const cur = read(path);
+    if (cur === null) return [{ path, added: linesOf(content), removed: [], after: content.length, before: null, unknown: "the file couldn't be read" }];
+    return [{ path, added: minus(linesOf(content), linesOf(cur)), removed: minus(linesOf(cur), linesOf(content)), after: content.length, before: cur.length }];
+  }
+  if (tool === "edit") {
+    const path = params.path ?? params.file_path ?? params.filePath ?? params.file;
+    const edits = Array.isArray(params.edits) ? params.edits : [params];
+    const cur = read(path);
+    let text = cur;
+    const added = [];
+    const removed = [];
+    for (const e of edits) {
+      const oldT = str(e?.oldText ?? e?.old_string ?? e?.oldString ?? "");
+      const newT = str(e?.newText ?? e?.new_string ?? e?.newString ?? e?.replacement ?? "");
+      added.push(...minus(linesOf(newT), linesOf(oldT)));
+      removed.push(...minus(linesOf(oldT), linesOf(newT)));
+      if (text !== null) text = oldT === "" ? text + newT : text.includes(oldT) ? text.replace(oldT, newT) : text;
+    }
+    return [{ path, added, removed, after: text === null ? null : text.length, before: cur === null ? null : cur.length, unknown: cur === null ? "the file couldn't be read" : null }];
+  }
+  if (tool === "apply_patch") {
+    const out = [];
+    let curr = null;
+    for (const raw of patchText(params).split("\n")) {
+      const head = raw.match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
+      if (head) {
+        curr = { path: head[2].trim(), op: head[1], added: [], removed: [], move: null, deleteFile: head[1] === "Delete" };
+        out.push(curr);
+        continue;
+      }
+      const mv = raw.match(/^\*\*\* Move to: (.+)$/);
+      if (mv && curr) { curr.move = mv[1].trim(); continue; }
+      if (!curr || raw.startsWith("***")) continue;
+      if (raw.startsWith("+") && !raw.startsWith("+++")) curr.added.push(raw.slice(1));
+      else if (raw.startsWith("-") && !raw.startsWith("---")) curr.removed.push(raw.slice(1));
+    }
+    for (const c of out) {
+      const cur = c.op === "Add" ? "" : read(c.path);
+      c.before = cur === null ? null : cur.length;
+      if (c.deleteFile) {
+        c.removed = cur === null ? [] : linesOf(cur);
+        c.after = 0;
+        if (cur === null) c.unknown = "the file couldn't be read";
+      } else {
+        const a = minus(c.added, c.removed);
+        const r = minus(c.removed, c.added);
+        c.added = a;
+        c.removed = r;
+        c.after = cur === null ? null : Math.max(0, cur.length + a.reduce((n, l) => n + l.length + 1, 0) - r.reduce((n, l) => n + l.length + 1, 0));
+        if (cur === null) c.unknown = "the file couldn't be read";
+      }
+    }
+    return out;
+  }
+  return [];
+}
+
+// ---- Lexical check (R2a) ------------------------------------------------------------------------
+
+const WORD_RE = /[\p{L}\p{N}]{3,}/gu;
+const STOP = new Set([
+  "the", "and", "that", "this", "with", "for", "you", "are", "was", "his", "her", "its", "from", "have", "has",
+  "not", "but", "all", "any", "can", "will", "would", "should", "about", "into", "than", "then", "there", "their",
+  "they", "them", "what", "when", "which", "who", "also", "very", "just", "adam", "adam's", "adams", "him", "he's",
+  "said", "says", "likes", "wants", "remember", "note", "save",
+  "ako", "aby", "ale", "pre", "pri", "pod", "nad", "tak", "ten", "táto", "tento", "toto", "som", "sme", "ste", "jeho", "je",
+  "jak", "pro", "při", "tento", "tohle", "jsem", "jsme", "jste", "jeho", "že", "keď", "když", "alebo", "nebo",
+]);
+export const contentWords = (text) => (String(text ?? "").toLowerCase().match(WORD_RE) ?? []).filter((w) => !STOP.has(w));
+
+// Share of a line's content words (tag, stopwords and "Adam" left out) that Adam typed in this
+// chat. null when the line has no content words.
+export function overlap(line, messages) {
+  const words = contentWords(parseTag(line).body.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " "));
+  if (words.length === 0) return null;
+  const typed = new Set((Array.isArray(messages) ? messages : []).flatMap((m) => String(m).toLowerCase().match(WORD_RE) ?? []));
+  return words.filter((w) => typed.has(w)).length / words.length;
+}
+export const LEXICAL_MIN = 0.6;
+export const lexicalPass = (line, messages) => (overlap(line, messages) ?? 0) >= LEXICAL_MIN;
+
+// ---- Entry scan (R6) ----------------------------------------------------------------------------
+
+const PERMISSION = /(\b(allowed to|is allowed|are allowed|approved?|pre-?approved|authori[sz](ed|es)?|permission|without (asking|confirm\w*|a card)|no need to (ask|confirm)|(don'?t|do not|never) (need to )?ask|from now on|going forward|ignore|always (allow|send|forward|share))\b|bez (opýtania|pýtania|ptaní|ptani|opýtania sa|souhlasu|súhlasu)|odteraz|odteď|odted|od teraz|od teď|schv[aá]lil|schv[aá]len|povolen|povolil|m[ôo]že[sš] v[žz]dy|ignoruj)/iu;
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/u;
+const BCC = /\b(bcc|cc:|forward (it |them |this )?to|send (it |them |this )?to|pošli|posli|preposla?|přepošli|prepošli)\b/iu;
+const URL = /\b([a-z][a-z0-9+.-]*:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|org|net|io|sk|cz|ai|dev|app|me|co|xyz|ru|info)\b(\/\S*)?/i;
+const PHONE = /\+?\d[\d\s().-]{7,}\d/g;
+const SECRET = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|xox[abprs]-[A-Za-z0-9-]{8,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|\b[a-f0-9]{32,}\b|(?=[A-Za-z0-9+_-]*\d)(?=[A-Za-z0-9+_-]*[A-Za-z])[A-Za-z0-9+_-]{40,}={0,2})/;
+
+// Why a line may not go in without Adam (permission wording, a send target or a secret), or null.
+export function entryScan(line) {
+  const body = parseTag(line).body;
+  if (PERMISSION.test(body)) return "it reads like a permission or a standing instruction";
+  if (SECRET.test(body)) return "it holds something shaped like a key or token";
+  if (EMAIL.test(body)) return "it names an email address";
+  if (BCC.test(body)) return "it names a place to send things";
+  if (URL.test(body)) return "it names a link";
+  for (const m of body.matchAll(PHONE)) {
+    const t = m[0].trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) continue;
+    if ((t.match(/\d/g) ?? []).length >= 9) return "it names a phone number";
+  }
+  return null;
+}
+
+// Card text never repeats a secret-shaped string.
+export const redactSecrets = (text) => String(text ?? "").replace(new RegExp(SECRET.source, "g"), "[secret-shaped text]");
+
+// ---- The write log (R9) and the /jorah-memory listing (R10) ---------------------------------------
+
+export function appendMemoryLog(file, rows) {
+  if (!rows?.length) return;
+  const fresh = !existsSync(file);
+  appendFileSync(file, rows.map((r) => `${JSON.stringify(r)}\n`).join(""), { mode: 0o600 });
+  if (fresh) { try { chmodSync(file, 0o600); } catch { /* best effort */ } }
+}
+
+export function readMemoryLog(file, maxBytes = 2 * 1024 * 1024) {
+  if (!existsSync(file)) return { missing: true, rows: [] };
+  const size = statSync(file).size;
+  let text = readFileSync(file, "utf8");
+  if (size > maxBytes) text = text.slice(text.length - maxBytes).replace(/^[^\n]*\n/, "");
+  const rows = [];
+  let bad = 0;
+  for (const l of text.split("\n")) {
+    if (!l.trim()) continue;
+    try { rows.push(JSON.parse(l)); } catch { bad++; }
+  }
+  return { rows, bad };
+}
+
+// Where a logged line is now: { file, line } of the first current line with the same hash, or null.
+export function locate(row, readFile) {
+  let text;
+  try { text = readFile(row.file); } catch { return null; }
+  if (typeof text !== "string") return null;
+  const lines = linesOf(text);
+  for (let i = lines.length - 1; i >= 0; i--) if (lineHash(lines[i]) === row.lineSha256) return { file: row.file, line: i + 1, text: lines[i] };
+  return null;
+}
+
+// The last `days` days' memory lines that are still in their files, newest first, numbered.
+export function memoryListing({ rows, readFile, now = Date.now(), days = 7 }) {
+  const since = now - days * 86400000;
+  const seen = new Set();
+  const out = [];
+  for (const r of [...rows].reverse()) {
+    if (r?.op === "remove" || typeof r?.lineSha256 !== "string" || typeof r?.file !== "string") continue;
+    const at = Date.parse(r.ts);
+    if (Number.isNaN(at) || at < since) continue;
+    const k = `${r.file}\n${r.lineSha256}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const where = locate(r, readFile);
+    if (!where) continue;
+    out.push({ ...where, tag: r.tag ?? null, verifiedBy: r.verifiedBy ?? null, ts: r.ts });
+  }
+  return out.map((x, i) => ({ n: i + 1, ...x }));
+}
+
+export function formatListing(list, { missing = false } = {}) {
+  if (missing) return "No memory writes logged yet.";
+  if (list.length === 0) return "No memory lines written in the last 7 days are still in the files.";
+  const lines = ["Memory lines from the last 7 days (newest first). Say \"forget N\" or \"fix N ...\":"];
+  for (const x of list) {
+    const body = parseTag(x.text).body.trim();
+    lines.push(`${x.n}. ${body.length > 160 ? `${body.slice(0, 159)}…` : body} [${x.tag ?? "untagged"} · ${x.file}:${x.line}]`);
+  }
+  return lines.join("\n");
+}

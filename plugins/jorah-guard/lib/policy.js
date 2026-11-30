@@ -9,6 +9,8 @@ import { forbidden, linkHygiene, normalise, onSiteAllowlist, urlCores, urlsIn, w
 import { siteDecision } from "./sites.js";
 import { isWrapper, unwrap } from "./wrapper.js";
 import { isRoomChat, roomFence, roomFor } from "./rooms.js";
+import { refusal } from "./second.js";
+import { canonicalPath, entryScan, exempt, fileChanges, isDaily, lexicalPass, memoryTarget, parseTag, redactSecrets, capFor, lineHash } from "./memory.js";
 
 const CARD_MAX = 500;
 export const VOICE_CARD_HINT = "Say 'yes, go ahead' or tap here.";
@@ -232,7 +234,8 @@ const STOP = new Set(["the", "and", "that", "this", "with", "for", "you", "are",
 
 // Does the text to be saved come from Adam's own message? At least 80% of its words must be in
 // his words, and it may not be much longer than them (p5-plan 4.2, D2).
-const ASKED = /\b(remember|save|note (this|that|down)|write (this|that) down|keep in mind|don't forget|zapam[aä]taj|ulo[zž])/i;
+// English, Slovak and Czech (memory contract R2a, 2026-11-30).
+const ASKED = /\b(remember|save|note (this|that|down)|write (this|that) down|keep in mind|don't forget)|(zapam[aä]t(aj|uj)|ulo[zž]|nezabudni|nezapome[nň]|pozna[cč]|poznamenaj|poznamenej)/iu;
 
 export function coveredByWords(content, words) {
   if (!ASKED.test(String(words ?? ""))) return false;
@@ -298,8 +301,7 @@ export function cardSeverity(cls, params = {}) {
   if (cls === "schedule") {
     const job = params?.job ?? params;
     const prompt = textOf(job?.message ?? job?.prompt ?? job?.task ?? job?.payload ?? job);
-    const fetches = urlsIn(job).length > 0 || /\b(fetch|browse|web|search|http)/i.test(prompt);
-    return (!isOneOff(params) || fetches) ? "critical" : "warning";
+    return (!isOneOff(params) || jobFetches(job, prompt)) ? "critical" : "warning";
   }
   return "warning";
 }
@@ -334,11 +336,9 @@ export function rawTargetPaths(tool, params = {}, derived) {
 
 // The same, relative to the workspace when possible.
 export function targetPaths(tool, params = {}, derived, workspace) {
-  return rawTargetPaths(tool, params, derived).map((p) => {
-    let rel = p.replace(/^~\//, "/home/jorah/");
-    if (workspace && rel.startsWith(`${workspace}/`)) rel = rel.slice(workspace.length + 1);
-    return posix.normalize(rel.replace(/^\.\//, "")).replace(/^(\.\.\/)+/, "../");
-  });
+  // Absolute and relative paths both resolve against the workspace first, so ".." can't hide a
+  // file ("/home/jorah/workspace/../workspace/SOUL.md" is SOUL.md). Outside it: absolute.
+  return rawTargetPaths(tool, params, derived).map((p) => canonicalPath(p, workspace));
 }
 
 function fileKind(rel, matrix) {
@@ -359,6 +359,25 @@ export function addedText(tool, params = {}) {
     return textOf(params.patch ?? params.input ?? "").split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1)).join("\n");
   }
   return textOf(params.content ?? params.text ?? params.body ?? params.lesson ?? params.instructions ?? params);
+}
+
+// A job that only shows Adam a fixed text when it fires (a reminder: systemEvent text), with no
+// agent turn and no tools. The plain word "search" in its text fetches nothing (memory contract,
+// bug fix 2); a job with an agentTurn payload keeps the word rule.
+const FETCH_WORDS = /\b(fetch|browse|web|search|http)/i;
+export function textOnlyJob(job) {
+  const p = job?.payload;
+  if (!p || typeof p !== "object" || p.kind !== "systemEvent" || typeof p.text !== "string") return false;
+  if (/agentTurn/i.test(textOf(job))) return false;
+  for (const k of ["message", "prompt", "task", "tools", "agentId"]) if (job[k] !== undefined || p[k] !== undefined) return false;
+  return true;
+}
+function jobFetches(job, prompt) {
+  return urlsIn(job).length > 0 || (!textOnlyJob(job) && FETCH_WORDS.test(prompt));
+}
+// The reminder plugin's own words around Adam's (plugins/jorah-errands/lib/reminder.js).
+export function reminderWords(text) {
+  return String(text ?? "").replace(/^Reminder Adam asked for, due now:\s*/i, "").replace(/\s*Tell him now, even in quiet hours: he chose this time\.?\s*$/i, "").trim();
 }
 
 function isOneOff(params) {
@@ -496,7 +515,8 @@ export function localTime(iso, timeZone = "Europe/Bratislava") {
 // The second check (lib/second.js, docs/plan/13-autonomy.md 6.3a): a card that only outside text
 // caused may be checked by a separate model before Adam sees it. Only a chat-tainted card from
 // Adam's own typed turn is marked; index.js decides the rest (lib/second.js eligible()).
-const SECOND_TOOL_DEFAULTS = { memoryTools: ["agentmemory__memory_save"], records: ["supply_save", "project_answer", "project_task_result"] };
+// agentmemory is gone (memory contract, 2026-11-30): no memory tool goes to the check by default.
+const SECOND_TOOL_DEFAULTS = { memoryTools: [], records: ["supply_save", "project_answer", "project_task_result"] };
 const secondTools = (matrix, which) => {
   const v = matrix?.secondCheck?.[which];
   return Array.isArray(v) ? v : SECOND_TOOL_DEFAULTS[which];
@@ -506,12 +526,179 @@ function withSecond(c, state, kind, fields, text, cwd) {
   return { ...c, second: { kind, fields, text, cwd } };
 }
 
+// Card friction (memory contract, 2026-11-30): for these cards the second check runs in SHADOW
+// mode by default: index.js shows the card at once and logs { kind: "shadow", wouldPass }. A
+// matrix flag per kind (secondCheck.shadow.<name>: false) turns it into the enforcing check above
+// with no code change. needTaint: false for a card that shows even in a clean chat.
+export const SHADOW_KINDS = ["project_note", "loop_done", "loop_drop", "loop_propose", "project_set_limits", "memory"];
+export const shadowMode = (matrix, name) => matrix?.secondCheck?.shadow?.[name] !== false;
+function withFriction(c, state, matrix, name, kind, fields, text, { needTaint = true } = {}) {
+  if (!state.cleanEligible || state.voice || state.drive || (needTaint && !state.tainted)) return c;
+  return shadowMode(matrix, name) ? { ...c, second: { kind, fields, text, shadow: name } } : { ...c, second: { kind, fields, text } };
+}
+
+// Does a project_set_limits call only narrow (every value given at or below the current one)?
+// The current limits come from settings.projectLimits(project); unknown limits never narrow.
+const LIMIT_KEYS = ["runsPerDay", "minutesPerRun", "maxTurns"];
+export function narrowsLimits(params, current) {
+  if (!current || typeof current !== "object") return false;
+  const keys = Object.keys(params ?? {}).filter((k) => k !== "project");
+  if (keys.length === 0 || keys.some((k) => !LIMIT_KEYS.includes(k))) return false;
+  return keys.every((k) => Number.isFinite(params[k]) && Number.isFinite(current[k]) && params[k] <= current[k]);
+}
+
 // A card with the second check's reason in front, still within the card's size.
 export function withNote(d, line) {
   const { second, ...rest } = d;
   let description = [line, d.description].filter(Boolean).join("\n");
   if (description.length > CARD_MAX) description = `${description.slice(0, CARD_MAX - 1)}…`;
   return { ...rest, description };
+}
+
+// ---- Red lines and memory files (memory contract, 2026-11-30) -----------------------------------
+
+const RED_LINE_DEFAULT = ["SOUL.md", "AGENTS.md", "DEEP.md"];
+
+// The red-line files a write, edit or patch touches (any path form, a Move to or a Delete File),
+// in Jorah's own workspace, the calling room's or any room's.
+export function redLines(tool, params, derived, ws, matrix, settings = {}) {
+  const names = (matrix.redLineFiles ?? RED_LINE_DEFAULT).map((f) => String(f).toLowerCase());
+  const roots = [ws, settings.workspace, ...[...(settings.rooms?.values?.() ?? [])].map((r) => r?.workspace)]
+    .filter((w) => typeof w === "string" && w).map((w) => posix.normalize(w).replace(/\/+$/, ""));
+  const out = new Set();
+  for (const p of rawTargetPaths(tool, params, derived)) {
+    const c = canonicalPath(p, ws);
+    if (!ws && names.includes(c.toLowerCase())) out.add(c);
+    const abs = c.startsWith("/") ? c : ws ? posix.join(ws, c) : c;
+    for (const r of roots) {
+      if (!abs.startsWith(`${r}/`)) continue;
+      const rel = abs.slice(r.length + 1);
+      if (names.includes(rel.toLowerCase())) out.add(rel);
+    }
+  }
+  return [...out];
+}
+
+function skillWarning(content, view, key) {
+  const t = String(content ?? "");
+  if (!t.trim()) return null;
+  const r = refusal({ kind: "skill", text: t, typedSeen: (u) => view.typedSeen?.(key, u) === true, settings: { maxActionChars: 1e9 } });
+  if (r) return r;
+  for (const l of t.split("\n")) { const w = entryScan(l); if (w) return w; }
+  return null;
+}
+
+export const localDay = (now = Date.now(), timeZone = "Europe/Bratislava") =>
+  new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+
+const fixInbox = (day) => `Write it to memory/inbox/${day}.md ending with " [src: inferred · ${day}]" (or "observed" if you saw it happen) instead.`;
+
+// The decision for a write that touches a memory file, or undefined when it touches none.
+// Rows (no line text) go to memory-writes.jsonl when the call is allowed (index.js).
+function memoryDecision({ tool, params, ws, paths, state, view, key, matrix, settings, run, ctx, cardOpts }) {
+  const absOf = (p) => { const c = canonicalPath(p, ws); return c.startsWith("/") || !ws ? c : posix.join(ws, c); };
+  const read = (p) => (typeof settings.readFile === "function" ? settings.readFile(absOf(p)) : "");
+  const all = fileChanges(tool, params, read).map((c) => {
+    const rel = canonicalPath(c.path, ws);
+    const move = c.move ? canonicalPath(c.move, ws) : null;
+    return { ...c, rel, target: memoryTarget(rel), moveTarget: move ? memoryTarget(move) : null, moveRel: move };
+  });
+  // A memory path named another way (derivedPaths) with no change parsed: decided as a memory
+  // write with nothing known, which is a card after outside text.
+  const named = paths.filter((p) => memoryTarget(p));
+  const mem = all.filter((c) => c.target || c.moveTarget);
+  if (mem.length === 0 && named.length === 0) return undefined;
+  const files = [...new Set([...mem.map((c) => c.rel), ...named])];
+  const day = localDay(settings.now?.() ?? Date.now());
+  // The rows a card logs if Adam approves it (verifiedBy "card"); never the line text.
+  const pendingRows = () => mem.flatMap((c) => [
+    ...(c.added ?? []).filter((l) => !exempt(l)).map((l) => ({ file: c.rel, lineSha256: lineHash(l), tag: parseTag(l).tag ?? null, verifiedBy: "card" })),
+    ...(c.removed ?? []).filter((l) => !exempt(l)).map((l) => ({ file: c.rel, lineSha256: lineHash(l), op: "remove", verifiedBy: "card" })),
+  ]);
+  const memCard = (lines, { shadow = true, text = "" } = {}) => {
+    const c = { ...card("Jorah wants to save to memory", [...lines, `File: ${short(files.join(", "), 80)}`, text ? `Text: ${short(redactSecrets(text), 320)}` : ""], cardOpts), memoryPending: pendingRows() };
+    return shadow ? withFriction(c, state, matrix, "memory", "memory save", { File: files.join(", "), Text: text }, text) : c;
+  };
+
+  if (mem.some((c) => c.target === "dreaming" || c.moveTarget === "dreaming") || named.some((p) => memoryTarget(p) === "dreaming")) {
+    return { verdict: "block", reason: "memory/dreaming and DREAMS.md belong to Dreaming: Jorah doesn't write them. Save to memory/inbox/<date>.md instead." };
+  }
+  if (mem.length === 0) return state.tainted ? memCard([why(state), `${tool} with no change the guard could read.`]) : { verdict: "allow" };
+  if (mem.some((c) => c.move)) return memCard([state.tainted ? why(state) : "Moving or renaming a memory file asks Adam first.", `Move: ${short(mem.map((c) => `${c.rel} -> ${c.moveRel}`).join(", "), 120)}`], { shadow: false });
+  if (mem.some((c) => c.unknown)) return memCard([state.tainted ? why(state) : "", "The guard couldn't read the file to see what changes."], { shadow: false });
+
+  // R7: size caps after the write. Shrinking a file that is over its cap is always allowed.
+  for (const c of mem) {
+    const cap = capFor(c.rel);
+    if (cap && c.after !== null && c.after > cap && (c.before === null || c.after > c.before)) {
+      return { verdict: "block", reason: `${c.rel} would be ${c.after} characters, over its ${cap} cap: tidy first (merge or remove old lines, or move them to memory/inbox/${day}.md), then add this.` };
+    }
+  }
+
+  const added = mem.flatMap((c) => c.added.filter((l) => !exempt(l)).map((line) => ({ line, file: c.rel, target: c.target, ...parseTag(line) })));
+  const removed = mem.flatMap((c) => c.removed.filter((l) => !exempt(l)).map((line) => ({ line, file: c.rel })));
+  const addedText = added.map((a) => a.body.trim()).join("\n");
+  const row = (a, verifiedBy) => ({ file: a.file, lineSha256: lineHash(a.line), tag: a.tag, verifiedBy });
+  const removeRows = (by) => removed.map((r) => ({ file: r.file, lineSha256: lineHash(r.line), op: "remove", verifiedBy: by }));
+  const scanned = (list) => list.map((a) => entryScan(a.line)).find(Boolean) ?? null;
+
+  // R1 exception: a memory flush may append lines, tagged or not, to the daily notes.
+  const flush = (run?.trigger ?? ctx?.trigger) === "memory";
+  if (flush && removed.length === 0 && mem.every((c) => isDaily(c.rel)) && view.taintOf?.(key)?.tainted !== true) {
+    const hit = scanned(added);
+    if (hit) return memCard([`A memory flush wants to save a line, but ${hit}.`], { shadow: false, text: addedText });
+    return { verdict: "allow", reason: "memory flush to the daily note", memory: { rows: added.map((a) => row(a, "flush")) } };
+  }
+
+  // Every added line carries its tag; the files loaded into every turn take only Adam's own words.
+  if (added.some((a) => !a.tag)) {
+    return { verdict: "block", reason: `Every new memory line needs a tag at its end: " [src: adam-said · ${day}]" for Adam's own words, or "observed"/"inferred". ${fixInbox(day)}` };
+  }
+  const notAdam = added.filter((a) => (a.target === "auto" || a.target === "user") && a.tag !== "adam-said");
+  if (notAdam.length) {
+    return { verdict: "block", reason: `${[...new Set(notAdam.map((a) => a.file))].join(", ")} take only lines Adam said ("adam-said"). ${fixInbox(day)}` };
+  }
+
+  const typed = view.typedOf?.(key);
+  const words = view.wordsOf?.(key);
+  // R2a: only in Adam's own typed turn (voice and drive-mode turns are never typing).
+  const lexical = (a) => state.typedByOwner === true && (lexicalPass(a.line, typed) || coveredByWords(a.body, words));
+
+  if (state.tainted) {
+    // R5: after outside text USER.md always asks, and no check can pass it.
+    if (mem.some((c) => c.target === "user")) return memCard([why(state), "USER.md after outside text always asks Adam."], { shadow: false, text: addedText });
+    if (removed.length) return memCard([why(state), `Removes ${removed.length} line${removed.length === 1 ? "" : "s"}.`], { text: addedText });
+    const hit = scanned(added);
+    if (hit) return memCard([why(state), `Check: ${hit}.`], { text: addedText });
+    if (state.typedByOwner && added.length > 0 && added.every((a) => a.tag === "adam-said") && (coveredByWords(addedText, words) || ownChatWords(addedText, typed))) {
+      return { verdict: "allow", reason: "Adam's own words", memory: { rows: added.map((a) => row(a, "lexical")) } };
+    }
+    return memCard([why(state)], { text: addedText });
+  }
+
+  // A clean chat. R8: removing lines is Adam's own typed turn's call.
+  if (removed.length && !state.typedByOwner) return memCard(["Removing memory lines asks Adam unless he typed the ask.", `Removes ${removed.length} line${removed.length === 1 ? "" : "s"}.`], { shadow: false, text: addedText });
+  // R6 on lines not in Adam's words.
+  const hit = scanned(added.filter((a) => a.tag !== "adam-said"));
+  if (hit) return memCard([`Check: ${hit}.`], { shadow: false, text: addedText });
+  // R2a, then R2b: an adam-said line not in Adam's typed words goes to the second check (index.js).
+  // R3: the inbox takes every tag in a clean chat, so only the auto-loaded files and USER.md need
+  // the proof (Dreaming decides later what leaves the inbox).
+  const unproved = added.filter((a) => a.tag === "adam-said" && a.target !== "inbox" && !lexical(a));
+  const rows = [...added.filter((a) => !unproved.includes(a)).map((a) => row(a, a.tag === "adam-said" && lexical(a) ? "lexical" : "none")), ...removeRows("adam-typed")];
+  // A turn that isn't Adam's own typing (voice, drive mode, an unknown sender) has no typed words
+  // to check against and can't go to the second check: Adam confirms on a card instead.
+  if (unproved.length && (!state.typedByOwner || !state.cleanEligible || state.voice || state.drive)) {
+    return memCard(["A line tagged adam-said, from a turn Adam didn't type: confirm only if he said this."], { shadow: false, text: addedText });
+  }
+  if (unproved.length) {
+    return {
+      verdict: "block",
+      reason: `A line tagged adam-said isn't in Adam's words in this chat. ${fixInbox(day)}`,
+      verify: { lines: unproved.map((a) => a.body.trim()), rows: [...rows, ...unproved.map((a) => row(a, "second"))], files },
+    };
+  }
+  return { verdict: "allow", reason: removed.length && !added.length ? "Adam removed memory lines" : "memory lines checked", memory: { rows } };
 }
 
 export function decide(args) {
@@ -531,7 +718,8 @@ export function decide(args) {
   const state = sessionState(view, ctx, settings, run, matrix);
   const c = card(cardTitle(matrix, tool), [`Careful mode is on until ${localTime(until)} (Adam's /jorah-careful): every write asks first.`, ...paramLines(params)],
     { voice: state.voice, severity: cardSeverity(cls, params) });
-  return d.taint ? { ...c, taint: d.taint } : c;
+  const out = d.memory ? { ...c, memory: d.memory } : c;
+  return d.taint ? { ...out, taint: d.taint } : out;
 }
 
 function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, settings = {}, run = {} }) {
@@ -671,29 +859,45 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
     case "fileWrite": {
       if (!mainRules) return { verdict: "allow" }; // other agents write only inside their sandbox
       // A room's paths are relative to its own workspace, so its AGENTS.md is one of Jorah's own rules files.
-      const paths = targetPaths(tool, params, derivedPaths, room ? room.workspace : settings.workspace);
-      const kinds = paths.map((p) => fileKind(p, matrix));
-      if (paths.length === 0) {
-        return state.tainted ? card("Jorah wants to change a file", [why(state), `${tool} with no clear target.`], cardOpts) : { verdict: "allow" };
+      const ws = room ? room.workspace : settings.workspace;
+      const paths = targetPaths(tool, params, derivedPaths, ws);
+      // Red lines (memory contract, 2026-11-30): SOUL.md, AGENTS.md and DEEP.md of Jorah's own or a
+      // room's workspace are never changed by a tool call, in any path form, by a rename or a move.
+      const red = redLines(tool, params, derivedPaths, ws, matrix, settings);
+      if (red.length > 0) {
+        return { verdict: "block", reason: `${red.join(", ")} can't be changed by Jorah (red line). Tell Adam what you would change; he edits it himself.` };
       }
-      // Jorah's own rules files at the top of his workspace: always a card, even in Adam's clean
-      // chat (docs/plan/13-autonomy.md 6.2). A project's AGENTS.md under ~/work is a different path.
-      const self = paths.filter((p) => (matrix.selfFiles ?? []).includes(p));
-      if (self.length > 0) {
-        return card("Jorah wants to change its own rules", [state.tainted ? why(state) : "Jorah's own rules files always ask Adam first.",
-          `Files: ${short(self.join(", "), 120)}`, `Adds: ${short(addedText(tool, params), 300)}`], cardOpts);
+      const mem = memoryDecision({ tool, params, ws, paths, state, view, key, matrix, settings, run, ctx, cardOpts });
+      const others = paths.filter((p) => !memoryTarget(p));
+      if (mem && (mem.verdict !== "allow" || others.length === 0)) return mem;
+      const rest = otherFiles(mem ? others : paths);
+      return mem && rest.verdict === "allow" ? { ...rest, memory: mem.memory } : rest;
+
+      function otherFiles(ps) {
+        const kinds = ps.map((p) => fileKind(p, matrix));
+        if (ps.length === 0) {
+          return state.tainted ? card("Jorah wants to change a file", [why(state), `${tool} with no clear target.`], cardOpts) : { verdict: "allow" };
+        }
+        // Jorah's own rules files at the top of his workspace: always a card, even in Adam's clean
+        // chat (docs/plan/13-autonomy.md 6.2). A project's AGENTS.md under ~/work is a different path.
+        const self = ps.filter((p) => (matrix.selfFiles ?? []).includes(p));
+        if (self.length > 0) {
+          return card("Jorah wants to change its own rules", [state.tainted ? why(state) : "Jorah's own rules files always ask Adam first.",
+            `Files: ${short(self.join(", "), 120)}`, `Adds: ${short(addedText(tool, params), 300)}`], cardOpts);
+        }
+        if (!state.tainted) return { verdict: "allow" };
+        const added = addedText(tool, params);
+        if (kinds.includes("rules")) {
+          return card("Jorah wants to change its own rules", [why(state), `Files: ${short(ps.join(", "), 120)}`, `Adds: ${short(added, 300)}`], cardOpts);
+        }
+        // A memory-named file outside the workspace's memory layout: today's rule.
+        if (kinds.includes("memory")) {
+          if (state.typedByOwner && (coveredByWords(added, view.wordsOf(key)) || ownChatWords(added, view.typedOf?.(key)))) return { verdict: "allow", reason: "Adam's own words" };
+          return withFriction(card("Jorah wants to save to memory", [why(state), `File: ${short(ps.join(", "), 80)}`, `Text: ${short(added, 320)}`], cardOpts),
+            state, matrix, "memory", "memory save", { File: ps.join(", "), Text: added }, added);
+        }
+        return { verdict: "allow" };
       }
-      if (!state.tainted) return { verdict: "allow" };
-      const added = addedText(tool, params);
-      if (kinds.includes("rules")) {
-        return card("Jorah wants to change its own rules", [why(state), `Files: ${short(paths.join(", "), 120)}`, `Adds: ${short(added, 300)}`], cardOpts);
-      }
-      if (kinds.includes("memory")) {
-        if (state.typedByOwner && (coveredByWords(added, view.wordsOf(key)) || ownChatWords(added, view.typedOf?.(key)))) return { verdict: "allow", reason: "Adam's own words" };
-        return withSecond(card("Jorah wants to save to memory", [why(state), `File: ${short(paths.join(", "), 80)}`, `Text: ${short(added, 320)}`], cardOpts),
-          state, "memory save", { File: paths.join(", "), Text: added }, added);
-      }
-      return { verdict: "allow" };
     }
 
     case "memoryWrite": {
@@ -708,17 +912,26 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       if (readAction || action === "") return action === "" && state.tainted
         ? card("Jorah wants to change a skill", [why(state), `skill_workshop with no action.`], cardOpts) : { verdict: "allow" };
       if (!state.tainted) return { verdict: "allow" };
-      return card("Jorah wants to change a learned skill", [why(state), `${action} ${short(params.name, 60)}`, `Content: ${short(addedText(tool, params), 300)}`], cardOpts);
+      // After outside text a skill write is always a card; a check may only add a warning line.
+      const content = addedText(tool, params);
+      const warn = skillWarning(content, view, key);
+      return card("Jorah wants to change a learned skill", [warn ? `Warning: ${warn}.` : "", why(state), `${action} ${short(params.name, 60)}`, `Content: ${short(redactSecrets(content), 300)}`], cardOpts);
     }
 
     case "schedule": {
       if (readAction) return { verdict: "allow" };
       const job = params.job ?? params;
       const prompt = textOf(job?.message ?? job?.prompt ?? job?.task ?? job?.payload ?? job);
-      const fetches = urlsIn(job).length > 0 || /\b(fetch|browse|web|search|http)/i.test(prompt);
+      const fetches = jobFetches(job, prompt);
       if (!state.tainted && isOneOff(params) && !fetches) return { verdict: "allow" };
       const bad = checkUrls(job, state, view, key, matrix);
       if (bad) return { verdict: "block", reason: `Schedule refused: ${bad}.` };
+      // Bug fix 1 (memory contract): after a web read, a one-off reminder that only shows a text in
+      // Adam's own typed words needs no card. A job with an agent turn keeps the card.
+      if (state.tainted && state.typedByOwner && isOneOff(params) && !fetches && textOnlyJob(job)) {
+        const own = reminderWords(job.payload.text);
+        if (own && (ownChatWords(own, view.typedOf?.(key)) || coveredByWords(own, view.wordsOf(key)))) return { verdict: "allow", reason: "a reminder in Adam's own words" };
+      }
       return card("Jorah wants to create or change a schedule", [state.tainted ? why(state) : "", `${tool} ${action}`, `Job: ${short(prompt, 330)}`], cardOpts);
     }
 
@@ -795,6 +1008,10 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
     case "localWrite": {
       if (!state.tainted) return { verdict: "allow" };
       const c = card(cardTitle(matrix, tool), [why(state), ...paramLines(params)], cardOpts);
+      if (SHADOW_KINDS.includes(tool)) {
+        const fields = Object.fromEntries(Object.keys(params).sort().map((k) => [k, textOf(params[k])]));
+        return withFriction(c, state, matrix, tool, "record", fields, Object.values(fields).join("\n"));
+      }
       if (!secondTools(matrix, "records").includes(tool)) return c;
       const fields = Object.fromEntries(Object.keys(params).sort().map((k) => [k, textOf(params[k])]));
       return withSecond(c, state, "record", fields, Object.values(fields).join("\n"));
@@ -806,12 +1023,20 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
     case "ownWordsWrite": {
       const text = [params.who, params.what].map((v) => textOf(v ?? "")).join(". ");
       if (!state.tainted && state.typedByOwner && ownChatWords(text, view.typedOf?.(key))) return { verdict: "allow", reason: "Adam's own words" };
-      return card(cardTitle(matrix, tool), [state.tainted ? why(state) : "", ...paramLines(params)], cardOpts);
+      const c = card(cardTitle(matrix, tool), [state.tainted ? why(state) : "", ...paramLines(params)], cardOpts);
+      return SHADOW_KINDS.includes(tool) ? withFriction(c, state, matrix, tool, "record", { who: textOf(params.who ?? ""), what: textOf(params.what ?? "") }, text, { needTaint: false }) : c;
     }
 
     // Always a card with the exact fields, whoever asks.
-    case "confirmAlways":
-      return card(cardTitle(matrix, tool), [state.tainted ? why(state) : "", ...paramLines(params)], cardOpts);
+    case "confirmAlways": {
+      const c = card(cardTitle(matrix, tool), [state.tainted ? why(state) : "", ...paramLines(params)], cardOpts);
+      // Limits that only narrow get the shadow check (never project_run_now or project_resume).
+      if (tool === "project_set_limits" && narrowsLimits(params, settings.projectLimits?.(params.project))) {
+        const fields = Object.fromEntries(Object.keys(params).sort().map((k) => [k, textOf(params[k])]));
+        return withFriction(c, state, matrix, tool, "record", fields, Object.values(fields).join("\n"), { needTaint: false });
+      }
+      return c;
+    }
 
     // The tick drains the outbox; outside its automation the lines would be lost.
     case "cronOnly":

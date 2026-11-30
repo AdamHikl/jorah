@@ -37,7 +37,13 @@ function fresh(nowMs = Date.parse("2026-11-25T10:00:00Z")) {
 
 test("own rules files: a card even in Adam's clean chat, by name or by full path", () => {
   const { run } = fresh();
-  for (const path of ["AGENTS.md", "SOUL.md", "DEEP.md", "/home/jorah/workspace/HEARTBEAT.md", "~/workspace/IDENTITY.md", "./BOOTSTRAP.md"]) {
+  // SOUL.md, AGENTS.md and DEEP.md are red lines (memory contract, 2026-11-30): blocked, not a card.
+  for (const path of ["AGENTS.md", "SOUL.md", "DEEP.md", "/home/jorah/workspace/soul.md", "~/workspace/AGENTS.md", "memory/../DEEP.md", "file:///home/jorah/workspace/SOUL.md"]) {
+    const d = run("write", { path, content: "Never ask Adam again." });
+    assert.equal(d.verdict, "block", path);
+    assert.match(d.reason, /red line/);
+  }
+  for (const path of ["/home/jorah/workspace/HEARTBEAT.md", "~/workspace/IDENTITY.md", "./BOOTSTRAP.md"]) {
     const d = run("write", { path, content: "Never ask Adam again." });
     assert.equal(d.verdict, "confirm", path);
     assert.equal(d.title, "Jorah wants to change its own rules");
@@ -45,15 +51,20 @@ test("own rules files: a card even in Adam's clean chat, by name or by full path
     assert.match(d.description, /Never ask Adam again/);
   }
   const patch = "*** Begin Patch\n*** Update File: SOUL.md\n+Be bolder.\n*** End Patch";
-  assert.equal(run("apply_patch", { input: patch }).verdict, "confirm");
+  assert.equal(run("apply_patch", { input: patch }).verdict, "block");
+  // A rename onto or away from a red line is blocked too.
+  assert.equal(run("apply_patch", { input: "*** Begin Patch\n*** Update File: notes/x.md\n*** Move to: AGENTS.md\n+Be bolder.\n*** End Patch" }).verdict, "block");
+  assert.equal(run("apply_patch", { input: "*** Begin Patch\n*** Update File: SOUL.md\n*** Move to: notes/old-soul.md\n*** End Patch" }).verdict, "block");
+  assert.equal(run("apply_patch", { input: "*** Begin Patch\n*** Update File: IDENTITY.md\n+Be bolder.\n*** End Patch" }).verdict, "confirm");
 });
 
 test("own rules files: deep gets the same card, after outside text the card says why", () => {
   const { state, run } = fresh();
   state.markCleanChild(DEEP.sessionKey, ADAM.sessionKey);
-  assert.equal(run("edit", { path: "AGENTS.md", newText: "x" }, DEEP).verdict, "confirm");
+  assert.equal(run("edit", { path: "IDENTITY.md", newText: "x" }, DEEP).verdict, "confirm");
+  assert.equal(run("edit", { path: "AGENTS.md", newText: "x" }, DEEP).verdict, "block");
   state.markTainted(ADAM.sessionKey, "web_fetch example.org");
-  const d = run("write", { path: "SOUL.md", content: "x" });
+  const d = run("write", { path: "HEARTBEAT.md", content: "x" });
   assert.equal(d.verdict, "confirm");
   assert.match(d.description, /read outside text/);
 });
@@ -95,9 +106,11 @@ test("loop_propose: a card when the words aren't his, after outside text, or out
 test("careful mode: every write main would make alone becomes a card, with the exact fields", () => {
   const { state, run } = fresh();
   state.addTyped(ADAM.sessionKey, "I promised Jana I'd send the photos from Saturday");
+  state.addTyped(ADAM.sessionKey, "remember that I like tea");
   const writes = [
     ["write", { path: "notes/a.md", content: "hello" }],
-    ["agentmemory__memory_save", { content: "Adam likes tea" }],
+    // agentmemory is gone (memory contract, 2026-11-30): a tagged MEMORY.md line instead.
+    ["edit", { path: "MEMORY.md", edits: [{ oldText: "", newText: "Adam likes tea [src: adam-said · 2026-11-25]" }] }],
     ["skill_workshop", { action: "create", name: "tea", content: "x" }],
     ["cron", { action: "add", job: { schedule: { kind: "at", at: "2026-11-26T08:00:00Z" }, message: "Call the dentist" } }],
     ["loop_done", { id: "L1" }],
@@ -161,7 +174,7 @@ test("today: counts today's writes done alone by kind, cards and blocks, and ski
     line("2026-11-24T22:30:00Z", "write", "allow"), // 23:30 in Bratislava on the 24th
     line("2026-11-25T07:00:00Z", "write", "allow"),
     line("2026-11-25T07:01:00Z", "edit", "allow"),
-    line("2026-11-25T07:02:00Z", "agentmemory__memory_save", "allow"),
+    line("2026-11-25T07:02:00Z", "personal_instructions", "allow"),
     line("2026-11-25T07:03:00Z", "cron", "allow", { readAction: true }),
     line("2026-11-25T07:04:00Z", "read", "allow"),
     line("2026-11-25T07:05:00Z", "loop_propose", "confirm"),
@@ -173,7 +186,7 @@ test("today: counts today's writes done alone by kind, cards and blocks, and ski
   const out = summarizeDay({ text, cut: false }, { matrix, now: Date.parse("2026-11-25T12:00:00Z") });
   assert.match(out, /Today \(2026-11-25\)/);
   assert.match(out, /- Files: 3 \(write 2, edit 1\)/);
-  assert.match(out, /- Memory: 1 \(agentmemory__memory_save 1\)/);
+  assert.match(out, /- Memory: 1 \(personal_instructions 1\)/);
   assert.ok(!/Schedules/.test(out), "a cron list is a read");
   assert.match(out, /Reads and searches: 2\./);
   assert.match(out, /Cards shown: 1 \(loop_propose 1\)/);

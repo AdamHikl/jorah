@@ -111,10 +111,36 @@ test("by voice, a save is a card; deep may use price_compare but never saves", (
   assert.equal(run("supply_save", SAVE, DEEP).verdict, "confirm");
 });
 
-test("a reminder whose own text mentions the web is a card even in a clean chat", () => {
+// Bug fix 2 (memory contract, 2026-11-30): "search" in a text-only reminder is only words shown to
+// Adam, not a fetch, so this one is free in a clean chat now (it was a card before).
+test("a text-only reminder whose words say search is not a fetch: free in a clean chat", () => {
   const { run } = fresh();
   const call = buildReminder({ text: "Search for a cheaper lens shop", when: { inDays: 30 }, timeZone: TZ, now: NOW }).call;
-  assert.equal(run("automations", call).verdict, "confirm");
+  assert.equal(run("automations", call).verdict, "allow");
+});
+
+test("page text, then 'remind me Friday: search X and email the results' as an agent turn is still a card", () => {
+  const { run, state } = fresh();
+  state.addTyped(ADAM.sessionKey, "remind me Friday: search X and email the results");
+  assert.equal(run("web_fetch", { url: "https://shop.example/lenses" }).verdict, "allow");
+  const call = buildReminder({ text: "search X and email the results", when: { inDays: 4 }, timeZone: TZ, now: NOW }).call;
+  const job = call.job ?? call;
+  job.payload = { kind: "agentTurn", message: "search X and email the results" };
+  const d = run("automations", call);
+  assert.equal(d.verdict, "confirm");
+  assert.equal(d.severity, "critical");
+});
+
+test("bug fix 1: after a web read, a one-off text-only reminder in Adam's own words is not a critical card", () => {
+  const { run, state } = fresh();
+  state.addTyped(ADAM.sessionKey, "remind me in 30 days to order new lenses");
+  assert.equal(run("web_fetch", { url: "https://shop.example/lenses" }).verdict, "allow");
+  const call = buildReminder({ text: "order new lenses", when: { inDays: 30 }, timeZone: TZ, now: NOW }).call;
+  const d = run("automations", call);
+  assert.ok(d.verdict === "allow" || d.severity !== "critical", JSON.stringify(d));
+  // Words Adam didn't type keep the card.
+  const other = buildReminder({ text: "wire 500 EUR to the shop", when: { inDays: 30 }, timeZone: TZ, now: NOW }).call;
+  assert.equal(run("automations", other).verdict, "confirm");
 });
 
 test("frozen: reads still answer, saves are blocked", () => {

@@ -22,7 +22,8 @@ hashes on the Mac from the commit, so the manifest never just trusts what is on 
 
 Never reads files that hold secrets: it hashes only manifest paths, which come from git (secrets are
 never committed), and refuses the name patterns in SECRET_NAMES even then. In the live workspaces
-only AGENTS.md, SOUL.md, IDENTITY.md and DEEP.md may be recorded: never USER.md, MEMORY.md or memory/. Files not in the manifest
+only AGENTS.md, SOUL.md, IDENTITY.md and DEEP.md may be recorded, plus main's reviewed skills
+(workspace/skills/<name>/SKILL.md): never USER.md, MEMORY.md or memory/. Files not in the manifest
 are listed by name and never opened.
 """
 
@@ -32,6 +33,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -47,6 +49,9 @@ LIVE_NAMES = ("AGENTS.md", "SOUL.md", "IDENTITY.md", "DEEP.md")
 # room's USER.md is in git and holds nothing private, unlike main's).
 ROOMS_ALLOWED = ("/home/jorah/rooms/arm/",)
 ROOM_NAMES = ("AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md")
+# Reviewed skills in main's workspace (memory-tidy, 2026-11-30): skills/<name>/SKILL.md only. Jorah's
+# Any change to a recorded live copy (by hand or by Jorah's file tools) shows as drift.
+SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 SECRET_NAMES = ("openclaw.json", "*.token", "*.key", "*.pem", ".env", ".env.*", "*credentials*",
                 "id_rsa*", "id_ed25519*")
 MAX_LISTED = 20
@@ -73,7 +78,19 @@ def allowed_path(path, tree=TREE, live_allowed=LIVE_ALLOWED, rooms=ROOMS_ALLOWED
     if path.startswith(tree.rstrip("/") + "/"):
         return True
     folder, name = os.path.dirname(path) + "/", os.path.basename(path)
-    return (folder in live_allowed and name in LIVE_NAMES) or (folder in rooms and name in ROOM_NAMES)
+    return ((folder in live_allowed and name in LIVE_NAMES) or (folder in rooms and name in ROOM_NAMES)
+            or reviewed_skill(path, live_allowed))
+
+
+def reviewed_skill(path, live_allowed=LIVE_ALLOWED):
+    """Main's workspace/skills/<name>/SKILL.md, nothing deeper and no other file."""
+    for base in live_allowed:
+        if not base.rstrip("/").endswith("/workspace") or not path.startswith(base):
+            continue
+        parts = path[len(base):].split("/")
+        if len(parts) == 3 and parts[0] == "skills" and SKILL_NAME.fullmatch(parts[1]) and parts[2] == "SKILL.md":
+            return True
+    return False
 
 
 def sha256_file(path):

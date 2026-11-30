@@ -72,6 +72,13 @@ class GitHashes(unittest.TestCase):
                          self.first)
         self.assertIsNone(deploy_reviewed.history_match("workspace/AGENTS.md", sha(b"edited\n"), commits_for, sha_at))
 
+    def test_every_live_target_is_one_drift_may_record(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "services/jorah-watchdog"))
+        import drift
+        for repo, target in deploy_reviewed.LIVE.items():
+            self.assertTrue(drift.allowed_path(target), (repo, target))
+        self.assertIn("workspace/skills/memory-tidy/SKILL.md", deploy_reviewed.LIVE)
+
     def test_quoting(self):
         self.assertEqual(deploy_reviewed._quote("/opt/jorah/a-b_c.py"), "/opt/jorah/a-b_c.py")
         self.assertEqual(deploy_reviewed._quote("a b'c"), "'a b'\\''c'")

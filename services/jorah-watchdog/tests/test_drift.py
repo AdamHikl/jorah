@@ -73,6 +73,20 @@ class Drift(unittest.TestCase):
         for path in (f"{room}MEMORY.md", f"{room}memory/x.md", f"{room}DEEP.md", f"{self.live}USER.md"):
             self.assertFalse(drift.allowed_path(path, self.tree, (self.live,), (room,)), path)
 
+    def test_main_reviewed_skill_can_be_recorded_and_nothing_else_under_skills(self):
+        skill = Path(self.live, "skills/memory-tidy")
+        skill.mkdir(parents=True)
+        Path(skill, "SKILL.md").write_text("tidy\n")
+        ok, lines = self.record(self.payload({f"{skill}/SKILL.md": {"sha256": sha("tidy\n"),
+                                              "source": "workspace/skills/memory-tidy/SKILL.md"}}))
+        self.assertTrue(ok, lines)
+        other = str(self.root / "home/jorah/workspace-deep") + "/"
+        for path in (f"{self.live}skills/memory-tidy/notes.md", f"{self.live}skills/memory-tidy/x/SKILL.md",
+                     f"{self.live}skills/SKILL.md", f"{self.live}skills/Bad_Name/SKILL.md",
+                     f"{self.live}skills/../MEMORY.md", f"{self.live}memory/skills/a/SKILL.md",
+                     f"{other}skills/memory-tidy/SKILL.md", f"{self.live}templates/MEMORY.md"):
+            self.assertFalse(drift.allowed_path(path, self.tree, (self.live, other), ()), path)
+
     def test_deeps_rules_file_can_be_recorded(self):
         Path(self.live, "DEEP.md").write_text("deep rules\n")
         ok, lines = self.record(self.payload({f"{self.live}DEEP.md": {"sha256": sha("deep rules\n"),

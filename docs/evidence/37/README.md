@@ -112,6 +112,6 @@ The proposal in the issue stands: **one place per project, the room.** The runne
 | Voice code | Done: source and tests (`services/jorah-voice`, 210 tests); not deployed |
 | HUD code | Done: source and tests (`just mac-hud-test`: 97 XCTest, 10 of them rooms, plus 13 Swift Testing); `just mac-hud` builds with no warnings; not installed |
 | Live deploy | Done 2026-11-30, Adam's yes: guard, jorah-voice and `config/rooms.json` from `bfc6ce8`; Gateway recycled (`matrix loaded; state ok`), voice restarted (`rooms: arm`). Details in `docs/runbooks/jorah-on-pc.md`, "Project rooms, stage 1" |
-| Room workspace, live config | Not done; each needs Adam's yes. Until the config, a spoken "Arm, …" goes to an agent live doesn't have |
-| HUD install | Not done; after the live config |
+| Room workspace, live config | Done 2026-11-30 22:27–22:30, Adam's yes ("Yes, apply"): `91a9d0c`; `~/rooms/arm` with its four files, main's pointer, the patch applied (53 denied tools), Gateway recycled (`matrix loaded; state ok`, no rooms warning), `agents list` shows `arm`, no `BOOTSTRAP.md`. Room files not yet recorded for the drift check (`drift.py` fix on main, not deployed) |
+| HUD install | Not done; needs Adam's yes |
 | Adam's acceptance | Not done ("arm: status" in the HUD and by voice) |

@@ -62,6 +62,17 @@ class Drift(unittest.TestCase):
             self.assertFalse(ok, path)
             self.assertTrue(any("not a path the manifest may hold" in line for line in lines), path)
 
+    def test_a_rooms_rules_files_and_only_those_can_be_recorded(self):
+        room = str(self.root / "home/jorah/rooms/arm") + "/"
+        os.makedirs(room)
+        Path(room, "USER.md").write_text("room user\n")
+        ok, lines = drift.record(self.manifest, self.payload({f"{room}USER.md": {"sha256": sha("room user\n"),
+                                 "source": "rooms/arm/USER.md"}}), now=1.0, tree=self.tree,
+                                 live_allowed=(self.live,), rooms=(room,))
+        self.assertTrue(ok, lines)
+        for path in (f"{room}MEMORY.md", f"{room}memory/x.md", f"{room}DEEP.md", f"{self.live}USER.md"):
+            self.assertFalse(drift.allowed_path(path, self.tree, (self.live,), (room,)), path)
+
     def test_deeps_rules_file_can_be_recorded(self):
         Path(self.live, "DEEP.md").write_text("deep rules\n")
         ok, lines = self.record(self.payload({f"{self.live}DEEP.md": {"sha256": sha("deep rules\n"),

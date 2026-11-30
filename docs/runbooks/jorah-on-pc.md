@@ -1256,15 +1256,20 @@ A project room is its own agent whose main session (`agent:arm:main` for the pil
   - Before the deploy, only #37's commits differed from what was on the PC, apart from two voice test files.
   - Gateway restarted through `jorah-gateway-recycle.service` at 21:53: idle on try 1, ready after 20 s, `jorah-guard: matrix loaded; state ok`.
   - `systemctl restart jorah-voice` at 21:54:20. Its log: `rooms: arm`, `voice confirmation off (no centroids.json …)`, `Listening on 127.0.0.1:43210`, `warmed the Gateway in 1.4s`.
+- **Room workspace, main's pointer and live config, 2026-11-30 22:27–22:30, on Adam's yes ("Yes, apply")** [measured]:
+  - `91a9d0c` on main. `deploy_reviewed.py deploy config/pc/rooms-arm.patch.json5`: deployed and recorded.
+  - `/home/jorah/rooms/arm` (mode 700, as `/home/jorah/rooms`) with `AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `USER.md` from `91a9d0c`. Main's `workspace/AGENTS.md` replaced after checking the live file was main's previous version (sha256 `b61aa320…`); backup `AGENTS.md.pre-rooms-37-20261130-222759`. `record-live` recorded `workspace/AGENTS.md`; the room's four files are not recorded yet (below).
+  - Config: dry run, backup `openclaw.json.pre-rooms-37-20261130-222931`, `config patch`: "Applied 8 config update(s)". Read back: workspace `/home/jorah/rooms/arm`, Haiku 5.5, sandbox `non-main`, 53 denied tools, guard `roomsFile` `/opt/jorah/config/rooms.json`, `approvals.plugin.agentFilter` still `["main"]`.
+  - OpenClaw hot-reloaded it (22:29:53), then `jorah-gateway-recycle.service` restarted the Gateway at 22:30: idle on try 1, ready after 20 s, `jorah-guard: matrix loaded; state ok`, no `jorah-guard: rooms:` warning. `agents list` shows `arm`: 🦾 Jorah (arm room), `~/rooms/arm`, Haiku 5.5. No `BOOTSTRAP.md` in `~/rooms/arm` after the restart.
 - **What is live and what isn't:**
-  - jorah-voice reads `/opt/jorah/config/rooms.json` by default, so it now sends a spoken "Arm, …" turn to `agent:arm:main`. The `arm` agent doesn't exist on live until the config is applied. Until then, don't start a spoken turn with "Arm, …": what the Gateway does with it was not checked.
-  - The guard has no rooms until the config sets its `roomsFile`.
+  - The arm room exists on live. A spoken "Arm, …" turn now goes to `agent:arm:main` (not yet tried).
   - The HUD with "arm: …" is built, not installed.
+  - The drift check can't record the room's four rules files yet: `drift.py` on the PC allows live rules files only in the three agent workspaces. The fix (`ROOMS_ALLOWED`) is on main, not deployed.
 - **Still to do, each on Adam's yes:**
-  1. `~/rooms/arm` with its `AGENTS.md`, and the `workspace/AGENTS.md` change.
-  2. The live config (preview in the evidence README).
-  3. HUD install.
-  4. Acceptance: "arm: status" typed in the HUD and spoken.
+  1. Deploy `services/jorah-watchdog/drift.py`, then `record-live` the room's four files.
+  2. HUD install.
+  3. Acceptance: "arm: status" typed in the HUD and spoken. After the room's first turn, check again that `~/rooms/arm` has no `BOOTSTRAP.md`.
+- **Undo of the config and room:** `openclaw --profile jorah config unset agents.entries.arm`, `openclaw --profile jorah config unset plugins.entries.jorah-guard.config.roomsFile` (or restore the `openclaw.json.pre-rooms-37-…` backup), the Gateway recycle, then restore `AGENTS.md.pre-rooms-37-…` in main's workspace and `record-live` it. `~/rooms/arm` can stay; nothing reads it without the agent.
 - **Undo:** deploy `plugins/jorah-guard services/jorah-voice` from `b6f7bd9` (before #37), then remove `/opt/jorah/config/rooms.json` and `deploy_reviewed.py forget config/rooms.json`. Then the same two restarts.
 
 ## Still open

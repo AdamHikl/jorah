@@ -43,6 +43,10 @@ TREE = "/opt/jorah"
 LIVE_ALLOWED = ("/home/jorah/workspace/", "/home/jorah/workspace-deep/", "/home/jorah/workspace-background/")
 # DEEP.md since 2026-11-25: deep's rules, in main's workspace.
 LIVE_NAMES = ("AGENTS.md", "SOUL.md", "IDENTITY.md", "DEEP.md")
+# Project rooms (#37): each room's workspace holds only reviewed rules files, USER.md among them (a
+# room's USER.md is in git and holds nothing private, unlike main's).
+ROOMS_ALLOWED = ("/home/jorah/rooms/arm/",)
+ROOM_NAMES = ("AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md")
 SECRET_NAMES = ("openclaw.json", "*.token", "*.key", "*.pem", ".env", ".env.*", "*credentials*",
                 "id_rsa*", "id_ed25519*")
 MAX_LISTED = 20
@@ -61,15 +65,15 @@ def secret_name(path):
     return any(fnmatch.fnmatch(name, pattern) for pattern in SECRET_NAMES)
 
 
-def allowed_path(path, tree=TREE, live_allowed=LIVE_ALLOWED):
-    """A path the manifest may hold: under the tree, or one of the agents' rules files."""
+def allowed_path(path, tree=TREE, live_allowed=LIVE_ALLOWED, rooms=ROOMS_ALLOWED):
+    """A path the manifest may hold: under the tree, or one of the agents' or rooms' rules files."""
     path = os.path.normpath(path)
     if not os.path.isabs(path) or secret_name(path):
         return False
     if path.startswith(tree.rstrip("/") + "/"):
         return True
-    return any(path.startswith(prefix) for prefix in live_allowed) and os.path.basename(path) in LIVE_NAMES \
-        and os.path.dirname(path) + "/" in live_allowed
+    folder, name = os.path.dirname(path) + "/", os.path.basename(path)
+    return (folder in live_allowed and name in LIVE_NAMES) or (folder in rooms and name in ROOM_NAMES)
 
 
 def sha256_file(path):
@@ -154,7 +158,7 @@ def check(manifest_path, tree=TREE, now=None):
             "unrecorded": unrecorded, "refused": refused}
 
 
-def record(manifest_path, payload, now=None, tree=TREE, live_allowed=LIVE_ALLOWED):
+def record(manifest_path, payload, now=None, tree=TREE, live_allowed=LIVE_ALLOWED, rooms=ROOMS_ALLOWED):
     """Merges verified entries. Returns (ok, lines). Writes nothing unless every file matches."""
     now = time.time() if now is None else now
     commit = str(payload.get("commit") or "")
@@ -163,7 +167,7 @@ def record(manifest_path, payload, now=None, tree=TREE, live_allowed=LIVE_ALLOWE
         return False, ["expected a commit and at least one file"]
     problems = []
     for path, entry in files.items():
-        if not allowed_path(path, tree, live_allowed):
+        if not allowed_path(path, tree, live_allowed, rooms):
             problems.append(f"not a path the manifest may hold: {path}")
             continue
         actual = sha256_file(path)
@@ -189,14 +193,14 @@ def forget(manifest_path, paths, now=None):
     return gone
 
 
-def hashes(paths, tree=TREE, live_allowed=LIVE_ALLOWED):
+def hashes(paths, tree=TREE, live_allowed=LIVE_ALLOWED, rooms=ROOMS_ALLOWED):
     """{path: sha256, or "refused", or None when unreadable}. Only paths the manifest may hold are
     read: files under the tree and the agents' rules files, never a secret name, USER.md or memory."""
     out = {}
     for path in paths:
         targets = tree_files(path) if os.path.isdir(path) and not os.path.islink(path) else [path]
         for target in targets:
-            ok = allowed_path(target, tree, live_allowed)
+            ok = allowed_path(target, tree, live_allowed, rooms)
             out[target] = sha256_file(target) if ok else "refused"
     return out
 

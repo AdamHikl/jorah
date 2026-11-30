@@ -105,6 +105,7 @@ What it does:
 - The snapshot units copied to `/etc/systemd/system` and checked, the timer **not** enabled.
 - **Not** done: the `jorah-youtube` Gateway plugin, its seven tools on main's tool list and the
   Gateway restart. That's a separate step with its own yes. The guard already knows the tools.
+  Done on 2026-11-30 (Adam's yes): see "Gateway plugin" below.
 
 Expected in the summary: `youtube: /opt/jorah-tools/youtube and the CLI; outbox
 /srv/jorah-media/outbox. Not done: the Gateway plugin and restart` and `timer: units installed, not
@@ -112,6 +113,15 @@ enabled (…)`. Then the sign-in above (phase A), and the timer below.
 
 To undo: `sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only youtube,timer --undo`. It
 keeps the outbox, the token and the store.
+
+## Gateway plugin (live since 2026-11-30)
+
+The plugin needs an entry in `/etc/jorah/install-allowlist.json` (`plugin`, `jorah-youtube`,
+`local-path`). It is linked from `/opt/jorah/plugins/jorah-youtube`, listed in `plugins.allow`, and
+its seven tools are on main's `tools.sandbox.tools.alsoAllow`. The guard's live matrix puts the six
+reads under `taintRead` and `youtube_pack` under `localWrite`. The steps, checks and undo are in
+`docs/evidence/31/gateway-plugin-2026-11-30.md`. After a plugin change, restart with
+`systemctl start jorah-gateway-recycle.service`, which waits until Jorah is idle.
 
 ## Insights: snapshot, milestone reports, growth notes (#34)
 

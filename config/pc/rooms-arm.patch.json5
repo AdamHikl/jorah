@@ -1,0 +1,53 @@
+// Project rooms, stage 1 (#37): the arm room, agent `arm` with its own main session
+// agent:arm:main. Reached by "arm: …" in the HUD and "Arm, …" by voice; Telegram stays on main.
+// The entry mirrors main's (model, sandbox, tool deny list), with the room's own workspace, which
+// holds only the room's rules files (rooms/arm/ in the repo). Its deny list adds the tools for Adam's
+// private data, main's memory and main's other jobs: the guard fences only the room's repo, project,
+// session and file tools, and the room's :main session is unsandboxed, so without these it would get
+// main's mail, calendar, contacts and memory tools. Every tool the room's rules use stays. `tools.fs.workspaceOnly` (global)
+// keeps its file tools in that folder; `tools.exec.host: "sandbox"` and the guard leave it no
+// shell. The guard reads the room registry from roomsFile; without it the guard has no rooms and
+// treats agent `arm` like any other non-main agent. approvals.plugin.agentFilter stays ["main"]:
+// docs/evidence/37/README.md, "Card route".
+// Undo: openclaw --profile jorah config unset agents.entries.arm, then
+//       openclaw --profile jorah config unset plugins.entries.jorah-guard.config.roomsFile,
+//       then the Gateway recycle (scripts/pc/gateway-recycle.sh).
+{
+  agents: {
+    entries: {
+      arm: {
+        name: "arm",
+        workspace: "/home/jorah/rooms/arm",
+        model: { primary: "anthropic/claude-haiku-5-5", fallbacks: [] },
+        sandbox: { mode: "non-main" },
+        identity: { name: "Jorah (arm room)" },
+        tools: {
+          deny: [
+            // main's own deny list
+            "image_generate", "video_generate", "music_generate",
+            // Adam's private data and main's long-term memory: the room holds none of it
+            "agentmemory__memory_recall", "agentmemory__memory_smart_search", "agentmemory__memory_sessions",
+            "agentmemory__memory_diagnose", "agentmemory__memory_save", "agentmemory__memory_lesson_save",
+            "agentmemory__memory_consolidate", "agentmemory__memory_reflect", "personal_instructions",
+            "calendar_read", "mail_read", "mail_open", "contact_search", "phone_today", "today_picture",
+            "sites_list", "site_read",
+            // main's other jobs: messages, schedules, reminders, shopping, loops, proactive, YouTube, toolbox
+            "message", "cron", "automations", "heartbeat_respond", "skill_workshop",
+            "reminder_job", "price_compare", "supply_list", "supply_plan", "supply_save", "supply_forget",
+            "loops_list", "loop_done", "loop_drop", "loop_propose",
+            "proactive_why", "proactive_due", "proactive_notify", "proactive_feedback", "proactive_resume",
+            "proactive_tick", "digest_list",
+            "youtube_channel", "youtube_videos", "youtube_video_stats", "youtube_retention", "youtube_report",
+            "youtube_growth_notes", "youtube_pack",
+            "toolbox_list", "toolbox_propose", "toolbox_install", "toolbox_remove",
+          ],
+        },
+      },
+    },
+  },
+  plugins: {
+    entries: {
+      "jorah-guard": { config: { roomsFile: "/opt/jorah/config/rooms.json" } },
+    },
+  },
+}

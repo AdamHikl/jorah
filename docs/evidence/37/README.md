@@ -86,23 +86,17 @@ Both profiles set `tools.fs.workspaceOnly: true`. So the room's file tools reach
 
 ## Live config preview (for Adam's yes, after deploy)
 
-Apply only after `deploy_reviewed.py deploy plugins/jorah-guard config/rooms.json` and the Gateway restart that loads the guard. The values mirror main's entry [config read]: Haiku 5.5, sandbox `non-main`.
+The patch is `config/pc/rooms-arm.patch.json5`. It adds agent `arm` and the guard's `roomsFile`; `approvals.plugin.agentFilter` stays `["main"]` (see "Card route"). The entry mirrors main's [config read]: Haiku 5.5, sandbox `non-main`, and main's tool deny list (`image_generate`, `video_generate`, `music_generate`). The global `tools.deny` and `tools.fs.workspaceOnly` apply to it as to main. The first preview left out the deny list, which the issue asks for; it was added before the yes.
 
-```json5
-{
-  agents: { entries: { arm: {
-    name: "arm",
-    workspace: "/home/jorah/rooms/arm",
-    model: { primary: "anthropic/claude-haiku-5-5", fallbacks: [] },
-    sandbox: { mode: "non-main" },
-    identity: { name: "Jorah (arm room)" },
-  } } },
-  plugins: { entries: { "jorah-guard": { config: { roomsFile: "/opt/jorah/config/rooms.json" } } } },
-  // approvals.plugin.agentFilter stays ["main"]: see "Card route".
-}
-```
+**The deny list goes further than main's** (a change from the issue, in the preview for Adam's yes). The guard fences only the room's repo, project, session and file tools [source: `lib/rooms.js` `roomFence`], and `agent:arm:main` is unsandboxed under `non-main`, so with main's list alone the room would get every other tool main has: mail, calendar, contacts, the phone's day, main's long-term memory (`agentmemory__*`, `personal_instructions`), messages, schedules, reminders, shopping, loops, the proactive tools, YouTube and the toolbox. These 50 tools are denied by exact name, 53 with main's three. Every tool the room's `AGENTS.md` uses stays: file tools in its folder, `memory_search`/`memory_get` (its own folder), the `project_*` and `github_*` tools, `sessions_spawn` and the session tools, web search and fetch. The live dry run validated the patch: "8 update(s) validated" [measured, 2026-11-30]. A tool added to main later is not denied here until it is added to this list.
 
-Before applying: create `~/rooms/arm` (it does not exist yet) with the room's own `AGENTS.md`. Add the `workspace/AGENTS.md` change for main (point Adam to "arm: …" for arm). Both are rules files: a card and Adam's yes each.
+**The room's workspace** is `rooms/arm/` in the repo, copied to `/home/jorah/rooms/arm`:
+- `AGENTS.md`: arm only, no private data, no shell, the project tools for `jorah-arm` only, and coding jobs in `~/work/jorah-arm` on Adam's ask.
+- `SOUL.md`, `IDENTITY.md`, `USER.md`: short, with nothing private. They are there so OpenClaw sees a set-up workspace. On jorah-dev, a room folder with only `AGENTS.md` got OpenClaw's starter `SOUL.md`, `IDENTITY.md`, `USER.md` and a first-run `BOOTSTRAP.md` (the naming ritual) [measured: `~/scratch-dev/rooms/arm`]. OpenClaw's docs say a workspace counts as set up once one of those three differs from its starter, and `BOOTSTRAP.md` is then removed [source: `docs/start/bootstrapping.md`]. After the restart, check that `~/rooms/arm` has no `BOOTSTRAP.md`.
+
+**Main's rules** (`workspace/AGENTS.md`, "Projects"): one line points Adam to "arm: …" for arm's notes, answers, results and steering. The file was 9 chars under its 36,000-char margin (`test_bootstrap_budget.py`), so three repeated phrases in the same section were cut. The "unknown is never 0" rule stays in Red Lines. It is now 35,979 chars.
+
+All four room files and main's `AGENTS.md` are rules files. The guard asks Adam before Jorah changes any of them (`selfFiles`; 37-8 above).
 
 ## Rooms and Project mode
 

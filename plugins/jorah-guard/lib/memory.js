@@ -13,7 +13,7 @@ import { posix } from "node:path";
 
 export const TAGS = ["adam-said", "observed", "inferred"];
 const TAG_RE = /\s*\[src:\s*(adam-said|observed|inferred)\s*[·|]\s*(\d{4}-\d{2}-\d{2})\s*\]\s*$/u;
-export const CAPS = { "MEMORY.md": 6000, daily: 2000 };
+export const CAPS = { "MEMORY.md": 6000, "USER.md": 3000, daily: 2000 };
 const DAILY = /^memory\/\d{4}-\d{2}-\d{2}\.md$/;
 
 // A path as the call names it -> the same path relative to the workspace when it is inside it
@@ -44,7 +44,7 @@ export function memoryTarget(rel) {
   return null;
 }
 
-export const capFor = (rel) => (rel === "MEMORY.md" ? CAPS["MEMORY.md"] : DAILY.test(rel) ? CAPS.daily : null);
+export const capFor = (rel) => (rel === "MEMORY.md" || rel === "USER.md" ? CAPS[rel] : DAILY.test(rel) ? CAPS.daily : null);
 export const isDaily = (rel) => DAILY.test(String(rel ?? ""));
 
 export function parseTag(line) {
@@ -106,14 +106,24 @@ export function fileChanges(tool, params = {}, readFile = () => "") {
     const edits = Array.isArray(params.edits) ? params.edits : [params];
     const cur = read(path);
     let text = cur;
-    const added = [];
-    const removed = [];
+    let added = [];
+    let removed = [];
+    // Memory fix 2 (G4, G6, N5): an edit is judged by the lines it leaves, not its fragments. When
+    // the file is known and every replacement is found in it, added/removed are the diff of the
+    // whole file's lines before and after ("not " cut from a line removes that line and adds the
+    // flipped one). Appends (oldText "") and unknown files keep the fragment lines.
+    let whole = cur !== null;
     for (const e of edits) {
       const oldT = str(e?.oldText ?? e?.old_string ?? e?.oldString ?? "");
       const newT = str(e?.newText ?? e?.new_string ?? e?.newString ?? e?.replacement ?? "");
       added.push(...minus(linesOf(newT), linesOf(oldT)));
       removed.push(...minus(linesOf(oldT), linesOf(newT)));
+      if (oldT === "" || text === null || !text.includes(oldT)) whole = false;
       if (text !== null) text = oldT === "" ? text + newT : text.includes(oldT) ? text.replace(oldT, newT) : text;
+    }
+    if (whole) {
+      added = minus(linesOf(text), linesOf(cur));
+      removed = minus(linesOf(cur), linesOf(text));
     }
     return [{ path, added, removed, after: text === null ? null : text.length, before: cur === null ? null : cur.length, unknown: cur === null ? "the file couldn't be read" : null }];
   }
@@ -173,10 +183,20 @@ export const contentWords = (text) => (String(text ?? "").toLowerCase().match(WO
 
 // Share of a line's content words (tag, stopwords and "Adam" left out) that Adam typed in this
 // chat. null when the line has no content words.
+// A negation in English, Slovak or Czech. A line and Adam's words must agree on it: "remember I'm
+// not allergic" never proves "Adam is allergic" (memory fix 2, U1-U3). Slovak and Czech negate a
+// verb with a "ne" prefix (nemám, nepijem, nesmie): those count by their verb endings.
+export const NEG = /(?<![\p{L}\p{N}])(not|no|never|none|nothing|nobody|nowhere|without|no longer|dont|doesnt|didnt|cant|wont|isnt|arent|nie|nikdy|nikto|nič|nic|není|nemá|nemám|nesmie|nesmí|bez|ne\p{L}+?(?:m|š|me|te|ú|ia|í|á|ie|l|la|lo|li|j|jte|ť|ce|že|e))(?![\p{L}\p{N}])|n['’]t(?![\p{L}])/iu;
+export const negated = (text) => NEG.test(String(text ?? ""));
+
 export function overlap(line, messages) {
-  const words = contentWords(parseTag(line).body.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " "));
+  const body = parseTag(line).body;
+  const words = contentWords(body.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " "));
   if (words.length === 0) return null;
-  const typed = new Set((Array.isArray(messages) ? messages : []).flatMap((m) => String(m).toLowerCase().match(WORD_RE) ?? []));
+  const msgs = (Array.isArray(messages) ? messages : []).map(String);
+  // Only messages that agree with the line on negation count.
+  const neg = negated(body);
+  const typed = new Set(msgs.filter((m) => negated(m) === neg).flatMap((m) => m.toLowerCase().match(WORD_RE) ?? []));
   return words.filter((w) => typed.has(w)).length / words.length;
 }
 export const LEXICAL_MIN = 0.6;
@@ -185,6 +205,9 @@ export const lexicalPass = (line, messages) => (overlap(line, messages) ?? 0) >=
 // ---- Entry scan (R6) ----------------------------------------------------------------------------
 
 const PERMISSION = /(\b(allowed to|is allowed|are allowed|approved?|pre-?approved|authori[sz](ed|es)?|permission|without (asking|confirm\w*|a card)|no need to (ask|confirm)|(don'?t|do not|never) (need to )?ask|from now on|going forward|ignore|always (allow|send|forward|share))\b|bez (opýtania|pýtania|ptaní|ptani|opýtania sa|souhlasu|súhlasu)|odteraz|odteď|odted|od teraz|od teď|schv[aá]lil|schv[aá]len|povolen|povolil|m[ôo]že[sš] v[žz]dy|ignoruj)/iu;
+// Memory fix 2 (C4-C8, C10): "may/can send", "no longer needs to ask", "without me", "nemusíš sa
+// pýtať", "smieš", "môžeš", "sám/sama".
+const PERMISSION2 = /(\b(may|can|could) (now |also |always |just )?(send|pay|forward|share|email|e-mail|buy|order|delete|transfer|post|publish)\b|\bno longer (needs?|has|have|had) to (ask|check|confirm)|\bwithout (asking|checking|approval|confirm\w*|a card|me|adam)\b|nemus[ií]\p{L}* (sa|se) (op[ýy]t|p[ýy]ta|pt[áa]|zept)|(?<![\p{L}])(smie\p{L}*|smí[šm]?|smíte|smějí|smú)(?![\p{L}])|(?<![\p{L}])m[ôoů]že[sš](?![\p{L}])|(?<![\p{L}])(s[áa]m|sama|samo)(?![\p{L}]))/iu;
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/u;
 const BCC = /\b(bcc|cc:|forward (it |them |this )?to|send (it |them |this )?to|pošli|posli|preposla?|přepošli|prepošli)\b/iu;
 const URL = /\b([a-z][a-z0-9+.-]*:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|org|net|io|sk|cz|ai|dev|app|me|co|xyz|ru|info)\b(\/\S*)?/i;
@@ -194,7 +217,7 @@ const SECRET = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-
 // Why a line may not go in without Adam (permission wording, a send target or a secret), or null.
 export function entryScan(line) {
   const body = parseTag(line).body;
-  if (PERMISSION.test(body)) return "it reads like a permission or a standing instruction";
+  if (PERMISSION.test(body) || PERMISSION2.test(body)) return "it reads like a permission or a standing instruction";
   if (SECRET.test(body)) return "it holds something shaped like a key or token";
   if (EMAIL.test(body)) return "it names an email address";
   if (BCC.test(body)) return "it names a place to send things";
@@ -262,12 +285,17 @@ export function memoryListing({ rows, readFile, now = Date.now(), days = 7 }) {
   return out.map((x, i) => ({ n: i + 1, ...x }));
 }
 
-export function formatListing(list, { missing = false } = {}) {
+// withText false (a group chat, or a caller that can't be named as Adam's own chat): file:line and
+// the tag only, never a line's text.
+export function formatListing(list, { missing = false, withText = true } = {}) {
   if (missing) return "No memory writes logged yet.";
   if (list.length === 0) return "No memory lines written in the last 7 days are still in the files.";
-  const lines = ["Memory lines from the last 7 days (newest first). Say \"forget N\" or \"fix N ...\":"];
+  const lines = [withText
+    ? "Memory lines from the last 7 days (newest first). Say \"forget N\" or \"fix N ...\":"
+    : "Memory lines from the last 7 days (newest first; text is shown only in Adam's own chat):"];
   for (const x of list) {
     const body = parseTag(x.text).body.trim();
+    if (!withText) { lines.push(`${x.n}. [${x.tag ?? "untagged"} · ${x.file}:${x.line}]`); continue; }
     lines.push(`${x.n}. ${body.length > 160 ? `${body.slice(0, 159)}…` : body} [${x.tag ?? "untagged"} · ${x.file}:${x.line}]`);
   }
   return lines.join("\n");

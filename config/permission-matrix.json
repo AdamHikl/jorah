@@ -7,7 +7,7 @@
     "sites_list", "phone_today",
     "today_picture", "loops_list", "proactive_why", "digest_list", "proactive_due",
     "project_list", "project_status", "project_pause", "toolbox_propose", "picture_save",
-    "reminder_job", "price_compare", "supply_list", "supply_plan"
+    "reminder_job", "price_compare", "supply_list", "supply_plan", "jorah_recent"
   ],
   "taintRead": ["sessions_history", "sessions_search", "github_branch_report", "site_read",
     "calendar_read", "mail_read", "mail_open", "contact_search", "project_digest", "project_preview",

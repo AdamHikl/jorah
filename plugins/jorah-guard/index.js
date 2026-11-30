@@ -9,13 +9,13 @@ import { join, posix } from "node:path";
 import { homedir } from "node:os";
 import { GuardState } from "./lib/state.js";
 import { AuditLog, argsHash } from "./lib/audit.js";
-import { summarizeDay, readTail } from "./lib/today.js";
+import { dayEntries, doneLedger, summarizeDay, readTail } from "./lib/today.js";
 import { agentRunRequester, childSession, decide, hudKind, localTime, isExtensionAgent, isHelperAgent, proactiveRun, resultSeeds, sessionState, speaker, typedByOwner, typedInOwnApp, shapedBackstop, viewBackstop, withNote } from "./lib/policy.js";
 import { eligible, runSecondCheck, secondSettings, turnEligible } from "./lib/second.js";
 import { appendMemoryLog, formatListing, memoryListing, readMemoryLog } from "./lib/memory.js";
 import { findUrls, linkHygiene, normalise, onSiteAllowlist, ownTypedText, seenForms, strings, withoutTracking, writtenTokens } from "./lib/urls.js";
 import { loadSites } from "./lib/sites.js";
-import { parseRooms } from "./lib/rooms.js";
+import { isRoomChat, parseRooms } from "./lib/rooms.js";
 
 const PRIORITY = 1000;
 // The hook's own budget (OpenClaw's default is 15 s, and a timeout blocks the call): the second
@@ -37,8 +37,36 @@ const toApproval = (d, onResolution) => ({
 });
 
 // A card's outcome as the log names it. Anything not known stays "unknown", with the raw value kept.
+// "cancelled" (the run ended or the card was withdrawn) is kept apart from "expired" (memory fix 2).
 export const outcomeOf = (decision) =>
-  decision === "allow-once" || decision === "allow-always" ? "approved" : decision === "deny" ? "denied" : decision === "timeout" ? "expired" : "unknown";
+  decision === "allow-once" || decision === "allow-always" ? "approved" : decision === "deny" ? "denied"
+    : decision === "timeout" ? "expired" : decision === "cancelled" ? "cancelled" : "unknown";
+
+// A reminder's or loop's id from a tool result, for the "done without asking" ledger (memory fix 2).
+// Only ids and a cron job's name; nothing else of the result is kept.
+export function refOf(tool, params, result) {
+  const d = result?.details && typeof result.details === "object" ? result.details : result && typeof result === "object" ? result : {};
+  const str = (v) => (typeof v === "string" && v.length > 0 ? v : null);
+  if (tool === "cron") {
+    if (params?.action !== "add") return null;
+    const job = d.job && typeof d.job === "object" ? d.job : d;
+    const jobId = str(job.jobId) ?? str(job.id) ?? str(d.jobId) ?? str(d.id);
+    if (jobId) return { jobId: jobId.slice(0, 80) };
+    const name = str(params?.job?.name) ?? str(params?.name);
+    return name ? { name: name.slice(0, 60) } : null;
+  }
+  if (tool === "loop_propose") { const id = str(d.id) ?? str(d.loop?.id); return id ? { loopId: id.slice(0, 20) } : null; }
+  if (tool === "loop_done" || tool === "loop_drop") { const id = str(params?.id); return id ? { loopId: id.slice(0, 20) } : null; }
+  return null;
+}
+
+// Adam's own chat for the memory listing's text (memory fix 2): main's clean keys run by main, or a
+// project room's own chat. Never a group, a channel or an unknown session: those get file:line only.
+export function ownChatForText(settings, agentId, sessionKey) {
+  if (typeof sessionKey !== "string" || /:(group|channel|thread|topic):/.test(sessionKey)) return false;
+  const keys = settings?.cleanSessionKeys ?? ["agent:main:main"];
+  return (keys.includes(sessionKey) && (agentId ?? "main") === "main") || isRoomChat(settings, agentId, sessionKey);
+}
 
 // Where a memory file's text comes from: Jorah's own or a room's workspace only, so the guard never
 // reads anything else. "" for a missing file, null for one that can't be read.
@@ -287,6 +315,47 @@ export default {
 
     // Calls the guard blocked: their result (if the Gateway reports one) holds the refusal, which
     // quotes the URL, so it never adds seen URLs.
+    // jorah_recent's callers by tool call id (set in before_tool_call, taken once by the tool).
+    const recentCallers = new Map();
+    const noteRecentCaller = (id, ctx) => {
+      if (typeof id !== "string") return;
+      recentCallers.set(id, { sessionKey: ctx?.sessionKey ?? null, agentId: ctx?.agentId ?? null });
+      if (recentCallers.size > 100) recentCallers.delete(recentCallers.keys().next().value);
+    };
+    const takeRecentCaller = (id) => {
+      const c = typeof id === "string" ? recentCallers.get(id) : undefined;
+      if (c) recentCallers.delete(id);
+      return c ?? null;
+    };
+    const recentText = (caller) => {
+      const withText = caller ? ownChatForText(settings, caller.agentId ?? "main", caller.sessionKey) : false;
+      const out = [];
+      let memory;
+      try {
+        memory = readMemoryLog(memoryLog);
+        const list = memoryListing({ rows: memory.rows, readFile: memoryFileReader });
+        out.push(formatListing(list, { missing: memory.missing, withText }));
+        if (memory.bad) out.push(`${memory.bad} memory log line${memory.bad === 1 ? "" : "s"} couldn't be read.`);
+      } catch (e) {
+        memory = { unreadable: true, rows: [] };
+        out.push(`The memory log couldn't be read (${String(e?.code ?? e?.message ?? e).slice(0, 60)}), so recent memory lines are unknown.`);
+      }
+      try {
+        const tail = readTail(join(stateDir, "decisions.jsonl"));
+        if (tail.missing) out.push("No decision log yet, so what Jorah did alone today is unknown.");
+        else if (!matrix) out.push("The permission list is unreadable, so today's actions can't be sorted.");
+        else {
+          const { today, entries, refs, unreadable } = dayEntries(tail);
+          const ledger = doneLedger({ entries, matrix, memory, readFile: memoryFileReader, today, refs });
+          out.push(...(ledger.length ? ledger : ["Done without asking today: nothing."]));
+          if (tail.cut) out.push("Only the last 4 MB of the log were read, so earlier calls today may be missing.");
+          if (unreadable) out.push(`${unreadable} log line${unreadable === 1 ? "" : "s"} couldn't be read.`);
+        }
+      } catch (e) {
+        out.push(`The guard's log couldn't be read (${String(e?.message ?? e).slice(0, 80)}), so today's actions are unknown.`);
+      }
+      return out.join("\n");
+    };
     const blockedCalls = new Set();
     const noteBlocked = (id) => {
       if (typeof id !== "string") return;
@@ -325,13 +394,15 @@ export default {
         const brief = tool === "sessions_spawn" && !!matrix && isHelperAgent(matrix, event?.params?.agentId);
         if ((taintedBefore || brief) && d.verdict !== "block") state.addWritten(ctx?.sessionKey, writtenTokens(event?.params ?? {}));
         if (d.verdict === "block") noteBlocked(event?.toolCallId ?? ctx?.toolCallId);
+        if (tool === "jorah_recent") noteRecentCaller(event?.toolCallId ?? ctx?.toolCallId, ctx);
         // For the review: how the sender was classed, and the channel's name only (never ids).
         const who = speaker(ctx ?? {}, settings, run);
         // A call nobody can be named for says why (memory contract); it stays untrusted either way.
         const unknownWhy = () => (!ctx?.runId ? "no run id" : !triggers.has(ctx.runId) && !runs.has(ctx.runId) ? "unseen run id" : `no requester (${run.trigger ?? "unknown"} run)`);
         const from = who.voice ? "voice" : who.drive ? "drive"
           : who.webchat ? (who.typedByOwner ? "hud-typed" : run.hud === "unknown" ? "unknown:no before_prompt_build line" : "webchat")
-          : who.typedByOwner ? "adam-typed" : ctx?.requester ? "other" : `unknown:${unknownWhy()}`;
+          // A channel-less owner turn (the CLI) is "cli-owner": only a named channel is Adam's typing.
+          : who.typedByOwner ? (ctx?.requester?.channel ? "adam-typed" : "cli-owner") : ctx?.requester ? "other" : `unknown:${unknownWhy()}`;
         const entry = { session: ctx?.sessionKey ?? null, agent: ctx?.agentId ?? null, call: ctx?.toolCallId ?? null, from, channel: ctx?.requester?.channel ?? null, trigger: run.trigger, tool, verdict: d.verdict, reason: d.reason ?? d.title ?? null, args: argsHash(event?.params), readAction: (matrix?.readActions ?? []).includes(event?.params?.action) || undefined };
         if (d.verdict === "confirm") entry.cardId = randomBytes(6).toString("hex");
         // The second check (lib/second.js): a card that only outside text caused, in Adam's own
@@ -446,6 +517,10 @@ export default {
         if (late) {
           state.markTainted(key, late);
           log({ session: key ?? null, agent: ctx?.agentId ?? null, call: callId ?? null, tool: event?.toolName, verdict: "late-mark", reason: late });
+        }
+        if (!refused) {
+          const ref = refOf(event?.toolName, event?.params ?? {}, event?.result);
+          if (ref && typeof callId === "string") log({ session: key ?? null, call: callId, tool: event?.toolName, verdict: "ref", ref });
         }
         if (!refused && matrix) {
           const urls = resultSeeds({ tool: event?.toolName, params: event?.params ?? {}, result: event?.result, matrix, wrote: (cores) => state.wrote(key, cores) });
@@ -647,13 +722,35 @@ export default {
         try {
           const { rows, missing, bad } = readMemoryLog(memoryLog);
           const list = memoryListing({ rows, readFile: memoryFileReader });
-          const text = formatListing(list, { missing });
+          // A group chat (or a chat that can't be named as Adam's own) gets file:line only.
+          const withText = ownChatForText(settings, ctx?.agentId ?? "main", ctx?.sessionKey);
+          const text = formatListing(list, { missing, withText });
           return { text: bad ? `${text}\n${bad} log line${bad === 1 ? "" : "s"} couldn't be read.` : text };
         } catch (e) {
           return { text: `The memory log couldn't be read (${String(e?.code ?? e?.message ?? e).slice(0, 60)}), so recent memory lines are unknown.` };
         }
       },
     });
+
+    // jorah_recent (memory fix 2): read-only. The numbered memory list and the numbered "done
+    // without asking" ledger, so Jorah can answer "what did you remember" and "undo 3". Line text
+    // only in Adam's own chat (the caller's session is known from before_tool_call by call id);
+    // anywhere else, or when the caller can't be named, file:line only.
+    if (typeof api.registerTool === "function") {
+      api.registerTool({
+        name: "jorah_recent",
+        label: "Recent memory and actions",
+        catalogMode: "direct-only",
+        description: "List the memory lines Jorah wrote in the last 7 days (numbered, tag, file:line, and the text in Adam's own chat) "
+          + "and today's \"done without asking\" ledger (numbered, with what undoes each: cron job id or name, loop id, file:line). Read-only.",
+        parameters: { type: "object", additionalProperties: false, properties: {} },
+        async execute(id) {
+          const caller = takeRecentCaller(id);
+          const text = recentText(caller);
+          return { content: [{ type: "text", text }], details: { withText: caller ? ownChatForText(settings, caller.agentId, caller.sessionKey) : false } };
+        },
+      });
+    }
 
     api.registerCommand({
       name: "jorah-status",

@@ -1,0 +1,50 @@
+// Retires agentmemory (roadmap P5b.5, recommendation of 2026-11-30: drop it; the decision is Adam's).
+// Reverses agentmemory.patch.json5 (the MCP server) and agentmemory-tools.patch.json5 (the
+// "agentmemory__*" entry in main's allow list). memory-core, memory-wiki and Dreaming stay.
+// Measured 2026-11-30: 2 memories held, last save 2026-11-25, 0/8 test facts found
+// (docs/plan/research/agentmemory.md, "Addendum: P5b.4 measured").
+//
+// Merge patch: `agentmemory: null` deletes that server; mcp.sessionIdleTtlMs (mcp-idle.patch.json5)
+// stays. The alsoAllow array is the WHOLE list, so an entry left out removes that tool from main.
+// Below is the live list read on 2026-11-30 (42 entries) without "agentmemory__*", order kept.
+// THE APPLYING SESSION READS THE LIVE LIST FIRST:
+//   openclaw --profile jorah config get agents.entries.main.tools.sandbox.tools.alsoAllow
+// and, if it differs from the list below plus "agentmemory__*", builds the patch from the live list
+// minus that one entry. deep and background never had it (checked 2026-11-30).
+//
+// Order (docs/runbooks/jorah-on-pc.md, "Memory: what Jorah keeps and what forget covers"):
+//   1. Adam reads or confirms agentmemory's 2 memories (as adam-said lines, if he wants them kept).
+//   2. Dry run: openclaw --profile jorah config patch --file config/pc/agentmemory-off.patch.json5 --dry-run
+//      Expected: "Dry run successful", updates mcp.servers.agentmemory and
+//      agents.entries.main.tools.sandbox.tools.alsoAllow.
+//   3. Apply with a backup (openclaw.json.pre-agentmemory-off), restart the Gateway, `mcp probe`
+//      shows no agentmemory server.
+//   4. scripts/pc/agentmemory-retire.sh (preview, then --apply as root) stops the service and
+//      archives its data.
+// The guard blocks agentmemory__* once the matrix drops them (config/permission-matrix.json).
+// Undo: agentmemory.patch.json5, then this list plus "agentmemory__*", and re-enable the service.
+{
+  mcp: {
+    servers: {
+      agentmemory: null,
+    },
+  },
+  agents: {
+    entries: {
+      main: {
+        tools: { sandbox: { tools: { alsoAllow: [
+          "group:memory", "group:web", "browser", "message",
+          "heartbeat_respond", "cron", "automations", "skill_workshop", "agents_list",
+          "github_push_branch", "github_open_pr", "github_sync", "github_clone", "github_list_repos",
+          "github_branch_report",
+          "project_list", "project_status", "project_digest", "project_answer", "project_task_result",
+          "project_run_now", "project_pause", "project_resume", "project_set_limits",
+          "project_start", "project_connect", "project_set_level",
+          "reminder_job", "price_compare", "supply_list", "supply_plan", "supply_save", "supply_forget",
+          "toolbox_list", "toolbox_propose", "toolbox_install", "toolbox_remove",
+          "project_set_capabilities", "project_preview", "picture_save", "project_note",
+        ] } } },
+      },
+    },
+  },
+}

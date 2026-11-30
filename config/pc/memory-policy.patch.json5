@@ -1,0 +1,29 @@
+// MEM-4 (03-security §7.2.8): keeps email, Gmail and webhook hook sessions out of Dreaming's
+// ingestion and session backfill, ready for when a mail connector arrives. Nothing uses these hook
+// sources today, so it changes no current behaviour. Applied only on Adam's yes.
+//
+// Key and values from the PC's 2026.11.6 docs (reference/memory-config.md, "Memory admission
+// policy", read 2026-11-30): IMAP sessions record "email", Gmail hooks "gmail", generic webhooks
+// "webhook"; exact, case-sensitive matches. It does NOT cover raw transcript indexing, direct agent
+// writes to memory files or session-memory hooks: those stay with the guard and tool permissions.
+// It erases nothing already ingested: `openclaw memory forget --dry-run` previews that.
+//
+// Dry run: openclaw --profile jorah config patch --file config/pc/memory-policy.patch.json5 --dry-run
+// Expected: "Dry run successful", one update,
+// plugins.entries.memory-core.config.memoryPolicy.excludeSessions.hookExternalContentSources.
+// Undo: { plugins: { entries: { "memory-core": { config: { memoryPolicy: null } } } } }
+{
+  plugins: {
+    entries: {
+      "memory-core": {
+        config: {
+          memoryPolicy: {
+            excludeSessions: {
+              hookExternalContentSources: ["email", "gmail", "webhook"],
+            },
+          },
+        },
+      },
+    },
+  },
+}

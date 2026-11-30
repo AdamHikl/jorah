@@ -1274,14 +1274,17 @@ A project room is its own agent whose main session (`agent:arm:main` for the pil
   - `/home/jorah/rooms/arm` (mode 700, as `/home/jorah/rooms`) with `AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `USER.md` from `91a9d0c`. Main's `workspace/AGENTS.md` replaced after checking the live file was main's previous version (sha256 `b61aa320…`); backup `AGENTS.md.pre-rooms-37-20261130-222759`. `record-live` recorded `workspace/AGENTS.md`; the room's four files are not recorded yet (below).
   - Config: dry run, backup `openclaw.json.pre-rooms-37-20261130-222931`, `config patch`: "Applied 8 config update(s)". Read back: workspace `/home/jorah/rooms/arm`, Haiku 5.5, sandbox `non-main`, 53 denied tools, guard `roomsFile` `/opt/jorah/config/rooms.json`, `approvals.plugin.agentFilter` still `["main"]`.
   - OpenClaw hot-reloaded it (22:29:53), then `jorah-gateway-recycle.service` restarted the Gateway at 22:30: idle on try 1, ready after 20 s, `jorah-guard: matrix loaded; state ok`, no `jorah-guard: rooms:` warning. `agents list` shows `arm`: 🦾 Jorah (arm room), `~/rooms/arm`, Haiku 5.5. No `BOOTSTRAP.md` in `~/rooms/arm` after the restart.
+- **Drift check for the room's files, 2026-11-30 ~22:55, on Adam's yes ("Yes, deploy drift.py")** [measured]:
+  - `record-live` had refused the room's four files: `drift.py` allowed live rules files only in the three agent workspaces. `72a4b67` adds `ROOMS_ALLOWED` (`/home/jorah/rooms/arm/`, only `AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `USER.md`) with a test.
+  - `deploy_reviewed.py deploy services/jorah-watchdog/drift.py` from `72a4b67`: deployed and recorded. `record-live rooms/arm/{AGENTS,SOUL,IDENTITY,USER}.md=/home/jorah/rooms/arm/…`: "recorded 4 file(s)".
+  - A one-off `drift.py check` as root into a scratch report: `ok True`, 0 changed, 0 unrecorded. The manifest holds the room's four files. One missing file, not from #37: `config/pc/deep-unsandboxed.patch.json5`, deleted on main in `462e439` but still in the manifest.
 - **What is live and what isn't:**
   - The arm room exists on live. A spoken "Arm, …" turn now goes to `agent:arm:main` (not yet tried).
   - The HUD with "arm: …" is built, not installed.
-  - The drift check can't record the room's four rules files yet: `drift.py` on the PC allows live rules files only in the three agent workspaces. The fix (`ROOMS_ALLOWED`) is on main, not deployed.
+  - The nightly drift check watches the room's four rules files.
 - **Still to do, each on Adam's yes:**
-  1. Deploy `services/jorah-watchdog/drift.py`, then `record-live` the room's four files.
-  2. HUD install.
-  3. Acceptance: "arm: status" typed in the HUD and spoken. After the room's first turn, check again that `~/rooms/arm` has no `BOOTSTRAP.md`.
+  1. HUD install.
+  2. Acceptance: "arm: status" typed in the HUD and spoken. After the room's first turn, check again that `~/rooms/arm` has no `BOOTSTRAP.md`.
 - **Undo of the config and room:** `openclaw --profile jorah config unset agents.entries.arm`, `openclaw --profile jorah config unset plugins.entries.jorah-guard.config.roomsFile` (or restore the `openclaw.json.pre-rooms-37-…` backup), the Gateway recycle, then restore `AGENTS.md.pre-rooms-37-…` in main's workspace and `record-live` it. `~/rooms/arm` can stay; nothing reads it without the agent.
 - **Undo:** deploy `plugins/jorah-guard services/jorah-voice` from `b6f7bd9` (before #37), then remove `/opt/jorah/config/rooms.json` and `deploy_reviewed.py forget config/rooms.json`. Then the same two restarts.
 

@@ -267,5 +267,182 @@ class Watchdog(unittest.TestCase):
         self.assertIn("Test from Jorah's watchdog", self.texts()[0])
 
 
+SEC = 1_000_000  # systemd's monotonic timestamps are in microseconds
+
+
+class RestartCause(unittest.TestCase):
+    """Each check records a new Gateway run with its cause, read from systemd only."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        (self.dir / "conf").write_text(json.dumps({"chat_id": "42", "gateway_port": 43181}))
+        self.systemd = Systemd()
+        self.now = 1_800_000_000.0
+        self.mono = 3 * 86400 * SEC  # systemd has been up for 3 days
+        self.lines = []
+        watchdog.log = self.lines.append
+        watchdog.readyz = lambda port, timeout=5: True
+        self.cron_path = self.dir / "cron.json"
+        self.gateway_run("inv-0", started=self.mono - 3600 * SEC)
+        self.systemd.units[watchdog.RECYCLE_UNIT] = {"LoadState": "loaded",
+                                                     "ExecMainStartTimestampMonotonic": "0",
+                                                     "ExecMainExitTimestampMonotonic": "0"}
+        self.systemd.units[watchdog.RECYCLE_TIMER] = {"LastTriggerUSecMonotonic": "0"}
+
+    def gateway_run(self, invocation, started, restarts=0, active="active", status="0"):
+        self.systemd.units[watchdog.GATEWAY_UNIT] = {
+            "ActiveState": active, "SubState": "running" if active == "active" else "auto-restart",
+            "InvocationID": invocation, "ExecMainStartTimestampMonotonic": str(started),
+            "NRestarts": str(restarts), "ExecMainCode": "exited", "ExecMainStatus": status}
+
+    def check(self, minutes_later=5):
+        self.now += minutes_later * 60
+        self.mono += minutes_later * 60 * SEC
+        self.cron_path.write_text(json.dumps({"checked_at": self.now, "status": "ok", "summary": "ok"}))
+        return watchdog.main(["check", "--conf", str(self.dir / "conf"), "--state", str(self.dir / "state.json"),
+                              "--token-file", str(self.dir / "missing"), "--cron-report", str(self.cron_path)],
+                             now=self.now, show=self.systemd, opener=None, mono=self.mono)
+
+    def starts(self):
+        return json.loads((self.dir / "state.json").read_text())["gateway"]["starts"]
+
+    def test_the_first_check_sets_a_baseline_and_records_nothing(self):
+        self.check()
+        self.check()
+        self.assertEqual(self.starts(), [])
+        self.assertFalse(any(line.startswith("gateway start:") for line in self.lines))
+
+    def test_a_restart_inside_a_timer_started_recycle_is_the_recycle(self):
+        self.check()
+        trigger = self.mono + 60 * SEC
+        self.systemd.units[watchdog.RECYCLE_TIMER]["LastTriggerUSecMonotonic"] = str(trigger)
+        self.systemd.units[watchdog.RECYCLE_UNIT].update(
+            ExecMainStartTimestampMonotonic=str(trigger + 50_000),
+            ExecMainExitTimestampMonotonic=str(trigger + 70 * SEC))
+        self.gateway_run("inv-1", started=trigger + 5 * SEC)
+        self.check()
+        [entry] = self.starts()
+        self.assertEqual(entry["cause"], "recycle-timer")
+        # The wall time is the start's, not the check's: 4 min 55 s before this check.
+        self.assertEqual(entry["at"], round(self.now - 235))
+        self.assertIn("cause=recycle-timer", "\n".join(self.lines))
+
+    def test_a_still_running_recycle_counts_up_to_now(self):
+        self.check()
+        trigger = self.mono + 60 * SEC
+        self.systemd.units[watchdog.RECYCLE_TIMER]["LastTriggerUSecMonotonic"] = str(trigger)
+        # Still running: the exit time is from an earlier run, before its start.
+        self.systemd.units[watchdog.RECYCLE_UNIT].update(
+            ExecMainStartTimestampMonotonic=str(trigger), ExecMainExitTimestampMonotonic=str(SEC))
+        self.gateway_run("inv-1", started=trigger + 200 * SEC)
+        self.check()
+        self.assertEqual(self.starts()[0]["cause"], "recycle-timer")
+
+    def test_the_recycle_service_started_by_hand_is_recycle_manual(self):
+        self.check()
+        self.systemd.units[watchdog.RECYCLE_TIMER]["LastTriggerUSecMonotonic"] = str(self.mono - 2 * 3600 * SEC)
+        self.systemd.units[watchdog.RECYCLE_UNIT].update(
+            ExecMainStartTimestampMonotonic=str(self.mono + 10 * SEC),
+            ExecMainExitTimestampMonotonic=str(self.mono + 60 * SEC))
+        self.gateway_run("inv-1", started=self.mono + 15 * SEC)
+        self.check()
+        self.assertEqual(self.starts()[0]["cause"], "recycle-manual")
+
+    def test_a_restart_outside_the_recycle_is_manual(self):
+        self.check()
+        self.gateway_run("inv-1", started=self.mono + 30 * SEC)
+        self.check()
+        [entry] = self.starts()
+        self.assertEqual(entry["cause"], "manual")
+
+    def test_systemds_restart_after_a_failure_is_a_crash_with_the_exit_seen(self):
+        self.check()
+        self.gateway_run("inv-0", started=self.mono - 3600 * SEC, active="activating", status="1")
+        self.check()
+        self.gateway_run("inv-1", started=self.mono + 10 * SEC, restarts=1)
+        self.check()
+        [entry] = self.starts()
+        self.assertEqual(entry["cause"], "crash")
+        self.assertIn("exited status 1", entry["detail"])
+
+    def test_a_crash_between_checks_says_the_exit_is_unknown(self):
+        self.check()
+        self.gateway_run("inv-1", started=self.mono + 10 * SEC, restarts=2)
+        self.check()
+        [entry] = self.starts()
+        self.assertEqual(entry["cause"], "crash")
+        self.assertIn("exit code unknown", entry["detail"])
+
+    def test_a_start_just_after_systemd_came_up_is_the_boot(self):
+        self.check()
+        self.mono = 60 * SEC  # WSL restarted: systemd's clock starts again
+        self.gateway_run("inv-1", started=20 * SEC)
+        self.check()
+        self.assertEqual(self.starts()[0]["cause"], "boot")
+
+    def test_no_start_time_is_unknown_never_a_guess(self):
+        self.check()
+        self.gateway_run("inv-1", started=0)
+        self.check()
+        self.assertEqual(self.starts()[0]["cause"], "unknown")
+
+    def test_no_recycle_installed_still_tells_manual_from_crash(self):
+        del self.systemd.units[watchdog.RECYCLE_UNIT]
+        self.systemd.units[watchdog.RECYCLE_UNIT] = {"LoadState": "not-found"}
+        self.check()
+        self.gateway_run("inv-1", started=self.mono + 30 * SEC)
+        self.check()
+        self.assertEqual(self.starts()[0]["cause"], "manual")
+
+    def test_systemd_not_answering_records_nothing_and_keeps_the_baseline(self):
+        self.check()
+        del self.systemd.units[watchdog.GATEWAY_UNIT]
+        self.check()
+        self.gateway_run("inv-0", started=self.mono - 3600 * SEC)
+        self.check()
+        self.assertEqual(self.starts(), [])
+
+    def test_systemd_255_values_from_the_pc(self):
+        # As `systemctl show` printed them on the PC on 2026-11-30: the timer's last trigger as a span,
+        # the recycle started by hand at 21:53:15 and the Gateway inside it.
+        self.assertEqual(watchdog._usec({"x": "1w 2d 11h 43min 26.385059s"}, "x"), 819_806_385_059)
+        self.assertEqual(watchdog._usec({"x": "825176756079"}, "x"), 825_176_756_079)
+        self.assertIsNone(watchdog._usec({"x": "0"}, "x"))
+        self.assertIsNone(watchdog._usec({"x": "n/a"}, "x"))
+        cause = watchdog.start_cause(
+            {"ExecMainStartTimestampMonotonic": "825176756079", "NRestarts": "0"},
+            {"ExecMainStartTimestampMonotonic": "825172579347", "ExecMainExitTimestampMonotonic": "825223031714"},
+            {"LastTriggerUSecMonotonic": "1w 2d 11h 43min 26.385059s"}, 826_757_510_000)
+        self.assertEqual(cause[0], "recycle-manual")
+        cause = watchdog.start_cause(
+            {"ExecMainStartTimestampMonotonic": "819820000000", "NRestarts": "0"},
+            {"ExecMainStartTimestampMonotonic": "819806390000", "ExecMainExitTimestampMonotonic": "819870000000"},
+            {"LastTriggerUSecMonotonic": "1w 2d 11h 43min 26.385059s"}, 826_757_510_000)
+        self.assertEqual(cause[0], "recycle-timer")
+
+    def test_a_numeric_exit_code_reads_as_words(self):
+        self.check()
+        self.gateway_run("inv-0", started=self.mono - 3600 * SEC, active="failed", status="9")
+        self.systemd.units[watchdog.GATEWAY_UNIT]["ExecMainCode"] = "2"
+        self.check()
+        self.gateway_run("inv-1", started=self.mono + 10 * SEC, restarts=1)
+        self.check()
+        self.assertIn("killed status 9", self.starts()[0]["detail"])
+
+    def test_starts_command_counts_the_last_days_by_cause(self):
+        self.check()
+        for n, cause_started in enumerate([30, 40]):
+            self.gateway_run(f"inv-{n + 1}", started=self.mono + cause_started * SEC)
+            self.check()
+        out = io.StringIO()
+        sys.stdout, saved = out, sys.stdout
+        try:
+            watchdog.main(["starts", "--state", str(self.dir / "state.json")], now=self.now)
+        finally:
+            sys.stdout = saved
+        self.assertIn("by cause: manual 2", out.getvalue())
+        self.assertEqual(watchdog.starts_summary({"gateway": {"starts": self.starts()}}, self.now + 8 * 86400), {})
+
+
 if __name__ == "__main__":
     unittest.main()

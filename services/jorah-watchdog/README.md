@@ -17,6 +17,14 @@ What it does, every 5 minutes (`deploy/jorah-watchdog.timer`, as the system user
 - **Unreadable checks:** a check it can't read counts as down.
 - **Gaps:** if no check ran for 30 minutes (the PC or WSL was off or asleep), it says so at the next check. While the PC is off nothing can be sent; that needs a watcher off the PC.
 - **Retries:** a message that fails to send is retried at the next check.
+- **Restart causes:** each check notes a new Gateway run (a new systemd invocation) and why it started,
+  from systemd alone: `recycle-timer` (inside a timer-started `jorah-gateway-recycle` run),
+  `recycle-manual` (that service started by hand), `crash` (systemd's `Restart=on-failure`, with the exit
+  status when a check saw it down, otherwise "unknown"), `boot` (within 5 minutes of systemd coming up),
+  `manual` (anything else: `systemctl restart`, an installer, a deploy) or `unknown` (no start time).
+  The watchdog never restarts the Gateway itself, so a failed health check is never a cause. Several
+  starts between two checks show as the newest one. `watchdog.py starts [--days 7]` counts them by cause;
+  the log line is `gateway start: HH:MM cause=…`. No log text, only times and causes, is kept.
 - **Restarts:** the 6-hourly restart (`jorah-gateway-recycle`) takes under a minute, so it never alerts. The cron check says "pending" across it, so a cron alert neither repeats nor clears with a restart.
 
 **Nightly, 03:40** (`deploy/jorah-daily-watch.timer`, `watchdog.py daily`; installed by

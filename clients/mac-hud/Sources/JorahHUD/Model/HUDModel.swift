@@ -317,6 +317,18 @@ final class HUDModel {
     /// Thumbnails of recent sends, by the text sent, so a history reload keeps them on screen.
     private var sentPictures: [(text: String, images: [LineImage])] = []
 
+    // Project rooms (#37, HUDModel+Rooms.swift): the room pane next to the conversation, with the
+    // transcript of the room's own main session. Only one room pane is open at a time.
+    var roomPane: Room?
+    var roomLines: [ChatLine] = []
+    var roomRuns: Set<String> = []
+    var roomHistoryAsOf: Date?
+    var roomError: String?
+    var roomSessionId: String?
+    var roomRefresh: Task<Void, Never>?
+    /// The room jorah-voice routed the last spoken turn to ("Arm, …"), shown beside what it heard.
+    var lastHeardRoom: String?
+
     // Work
     var activity: [ActivityItem] = []
     var activeRuns: Set<String> = []
@@ -443,7 +455,10 @@ final class HUDModel {
             // Rise at once, fall gently, so the orb does not flicker.
             self.voiceLevel = max(Double(level), self.voiceLevel * 0.82)
         }
-        voice.onHeard = { [weak self] text in self?.lastHeard = text }
+        voice.onHeard = { [weak self] text, room in
+            self?.lastHeard = text
+            self?.lastHeardRoom = room
+        }
         voice.onReply = { [weak self] text in self?.lastSpoken = text }
         voice.onFullReply = { [weak self] text in self?.fullReply = text }
         voice.onCard = { [weak self] card in self?.receiveVoiceCard(card) }
@@ -717,6 +732,8 @@ final class HUDModel {
         models = []; modelsAsOf = nil; currentModel = nil; currentModelSource = nil; defaultModel = nil
         subagents = []; subagentsAsOf = nil
         clearApprovals()
+        // The room pane stays open; bootstrap reloads it after the next hello.
+        roomLines = []; roomRuns = []; roomHistoryAsOf = nil; roomSessionId = nil; roomError = nil
     }
 
     func applyHello(_ hello: JSONValue) {
@@ -744,6 +761,10 @@ final class HUDModel {
             _ = try? await client.request("sessions.messages.subscribe", .object(["key": .string(key)]))
             await loadHistory()
         }
+        if let room = roomPane, room.key != currentSessionKey {
+            _ = try? await client.request("sessions.messages.subscribe", .object(["key": .string(room.key)]))
+        }
+        await loadRoomHistory()
         await refreshApprovals()
         startApprovalsPoll()
         await loadModels()
@@ -1085,7 +1106,8 @@ final class HUDModel {
         subagents = []; subagentsAsOf = nil; subagentsError = nil
         updateCurrentModelFromRoster()
         Task {
-            if let previous {
+            // The room pane keeps its own subscription.
+            if let previous, previous != roomPane?.key {
                 _ = try? await client.request("sessions.messages.unsubscribe", .object(["key": .string(previous)]))
             }
             do {
@@ -1280,7 +1302,13 @@ final class HUDModel {
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let images = pendingImages
-        guard !text.isEmpty || !images.isEmpty, preparingImages == 0, canWrite, let key = currentSessionKey else { return }
+        guard !text.isEmpty || !images.isEmpty, preparingImages == 0, canWrite else { return }
+        // "arm: …" goes to the arm room's own session (#37); anything else to the conversation on screen.
+        if let target = RoomRules.target(forDraft: text, hasPictures: !images.isEmpty) {
+            sendToRoom(target, images: images)
+            return
+        }
+        guard let key = currentSessionKey else { return }
         guard !isHomeSession(key: key) else {
             sendError = "Not sent: cannot message the HUD home session."
             return
@@ -1323,7 +1351,7 @@ final class HUDModel {
 
     /// Shows the line and sends it. The composer and drive mode both come here. `wire` is what
     /// goes to the Gateway when it differs from what the screen shows (drive mode's marker).
-    private func deliver(text: String, wire: String? = nil, images: [PendingImage], key: String, viaDrive: Bool) async throws -> String? {
+    func deliver(text: String, wire: String? = nil, images: [PendingImage], key: String, viaDrive: Bool) async throws -> String? {
         let idempotencyKey = UUID().uuidString
         let thumbs = images.map { LineImage(id: $0.id, image: $0.thumbnail) }
         lines.append(ChatLine(id: "u-\(idempotencyKey)", role: .user, text: text, at: Date(), images: thumbs, viaDrive: viaDrive))
@@ -1331,9 +1359,20 @@ final class HUDModel {
             sentPictures.append((text, thumbs))
             if sentPictures.count > 20 { sentPictures.removeFirst(sentPictures.count - 20) }
         }
+        let params = Self.chatSendParams(key: key, message: wire ?? text, idempotencyKey: idempotencyKey,
+                                         images: images, sessionId: mainSessionId)
+        let ack = try await client.request("chat.send", .object(params))
+        let run = ack["runId"].string
+        if let run { activeRuns.insert(run) }
+        return run
+    }
+
+    /// `chat.send`'s parameters, for the conversation on screen and for a room alike.
+    static func chatSendParams(key: String, message: String, idempotencyKey: String,
+                               images: [PendingImage], sessionId: String?) -> [String: JSONValue] {
         var params: [String: JSONValue] = [
             "sessionKey": .string(key),
-            "message": .string(wire ?? text),
+            "message": .string(message),
             "idempotencyKey": .string(idempotencyKey),
         ]
         if !images.isEmpty {
@@ -1351,11 +1390,8 @@ final class HUDModel {
                 ])
             })
         }
-        if let mainSessionId { params["sessionId"] = .string(mainSessionId) }
-        let ack = try await client.request("chat.send", .object(params))
-        let run = ack["runId"].string
-        if let run { activeRuns.insert(run) }
-        return run
+        if let sessionId { params["sessionId"] = .string(sessionId) }
+        return params
     }
 
     // MARK: - Pictures in the composer
@@ -1525,6 +1561,7 @@ final class HUDModel {
             // (voice, Telegram). Reloading is simpler and safer than merging the event's own shape.
             let key = payload["sessionKey"].string ?? payload["key"].string ?? payload["session"]["key"].string
             scheduleHistoryRefresh(onlyForSession: key)
+            if let key, key == roomPane?.key { scheduleRoomRefresh() }
         case "session.tool":
             let sessionKey = payload["sessionKey"].string
             let fromChild = payload["spawnedBy"].string != nil && payload["spawnedBy"].string == currentSessionKey
@@ -1592,6 +1629,7 @@ final class HUDModel {
 
     private func applyChat(_ payload: JSONValue, at now: Date) {
         guard let runId = payload["runId"].string else { return }
+        if let key = payload["sessionKey"].string, key == roomPane?.key { applyRoomChat(payload, runId: runId, at: now) }
         if let key = payload["sessionKey"].string, let current = currentSessionKey, key != current { return }
         switch payload["state"].string {
         case "delta":

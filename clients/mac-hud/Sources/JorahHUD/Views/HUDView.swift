@@ -18,6 +18,10 @@ struct HUDView: View {
             HStack(spacing: 12) {
                 ConversationView()
                     .frame(minWidth: 300, idealWidth: 380, maxWidth: 440)
+                if let room = model.roomPane {
+                    RoomPaneView(room: room)
+                        .frame(minWidth: 260, idealWidth: 330, maxWidth: 420)
+                }
                 CoreView()
                     .frame(minWidth: 320, maxWidth: .infinity)
                 if model.commandMode {
@@ -237,8 +241,8 @@ struct CoreView: View {
         if model.voiceState.isSessionOpen {
             switch model.voiceState {
             case .connecting: return "opening the voice link"
-            case .listening: return model.lastHeard.map { "heard: \(HUDModel.clip($0, 60))" } ?? "go ahead"
-            case .thinking: return model.lastHeard.map { "heard: \(HUDModel.clip($0, 60))" } ?? "thinking"
+            case .listening: return model.lastHeard.map { heardText($0) } ?? "go ahead"
+            case .thinking: return model.lastHeard.map { heardText($0) } ?? "thinking"
             case .speaking: return model.lastSpoken.map { HUDModel.clip($0, 70) } ?? "speaking"
             default: break
             }
@@ -260,6 +264,12 @@ struct CoreView: View {
             }
             return model.currentSessionKey ?? "session unknown"
         }
+    }
+
+    /// What the PC heard; a turn it sent to a project room ("Arm, …") says which room.
+    private func heardText(_ text: String) -> String {
+        guard let room = model.lastHeardRoom else { return "heard: \(HUDModel.clip(text, 60))" }
+        return "heard → \(HUDModel.clip(room, 20)): \(HUDModel.clip(text, 50))"
     }
 }
 
@@ -433,6 +443,9 @@ struct ConversationView: View {
             }
             if let error = model.sendError {
                 Text(error).font(Theme.mono(11)).foregroundStyle(Theme.red)
+            }
+            if let route = RoomRules.typed(model.draft) {
+                RoomRouteChip(room: route.room)
             }
             if !model.pendingImages.isEmpty || model.preparingImages > 0 || model.attachNote != nil {
                 PendingImagesRow()
@@ -650,6 +663,9 @@ struct SessionBar: View {
                 .disabled(model.phase != .connected)
                 .help("Choose which conversation to show")
                 .accessibilityLabel("Conversation: \(model.currentSessionTitle)")
+                ForEach(RoomRules.builtIn, id: \.id) { room in
+                    RoomChip(room: room)
+                }
                 Spacer()
                 Button {
                     copyConversation()

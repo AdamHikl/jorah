@@ -33,7 +33,8 @@ final class VoiceEngine: NSObject, URLSessionWebSocketDelegate {
 
     var onState: ((State) -> Void)?
     var onLevel: ((Float) -> Void)?
-    var onHeard: ((String) -> Void)?
+    /// What the PC heard, and the project room it sent that turn to ("Arm, …", issue #37), if any.
+    var onHeard: ((String, String?) -> Void)?
     /// What the on-device recogniser hears while waiting for the wake word. Screen only.
     var onWakeHeard: ((String) -> Void)?
     var onReply: ((String) -> Void)?
@@ -460,7 +461,7 @@ final class VoiceEngine: NSObject, URLSessionWebSocketDelegate {
             default: break
             }
         case "heard":
-            onHeard?(message["text"] as? String ?? "")
+            onHeard?(message["text"] as? String ?? "", message["room"] as? String)
         case "reply":
             onReply?(message["text"] as? String ?? "")
         case "full_reply":

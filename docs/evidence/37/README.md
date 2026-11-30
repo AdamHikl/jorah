@@ -67,6 +67,19 @@ The answers also settle the live config and how the voice and HUD code will rout
 
 Chat Completions picks the agent from `model: "openclaw/<agentId>"`. It picks the session from `x-openclaw-session-key`, which must belong to that agent. A room turn sends `model: "openclaw/arm"` and `x-openclaw-session-key: agent:arm:main` (`brain.build_request`, from the key's agent) [tested]. Routing, the accepted forms and the log are in `services/jorah-voice/README.md`, "Project rooms". The reply streams back from the room's own run, and main's model never runs. This was not measured on jorah-dev, because it needs jorah-dev's Gateway token and a build session never reads tokens. Live acceptance covers it.
 
+## HUD route [source + tested]
+
+`clients/mac-hud`: `HUDCore/Rooms.swift` (the rules, tested in `RoomsTests`), `HUDModel+Rooms.swift` and `Views/RoomViews.swift`.
+- **One input box.** A line that starts with a room's name and a colon, "arm: …" or "arm room: …", goes to `agent:arm:main` by `chat.send`, without the name. Anything else goes to the conversation on screen, as before. Typing is stricter than speech: "Arm, …", "arm the alarm" and "armchair: …" typed stay where they are [tested]. "arm:" with nothing after it is not sent anywhere; the composer says so.
+- **The chip.** "→ arm" shows above the composer as soon as "arm:" is typed [tested: `typed`].
+- **The room pane.** An ARM chip in the session bar opens it next to the conversation; a room line opens it too. It shows `chat.history` of `agent:arm:main` (40 lines), streams the room's live replies and reloads on `session.message` for that key. It has a Stop button and no input box. File cards are left out of the pane, because they open through the conversation on screen.
+- **Main is not touched.** The room line goes only into the pane, never into main's transcript, and `chat.send` carries the room's own `sessionId` (from its history), never main's.
+- **Voice.** jorah-voice's `heard` message carries `"room"`, and the orb's subtitle says "heard → arm: …".
+- **Cards.** Unchanged: the room's cards arrive in the existing approvals list (see "Card route").
+- **The room list** is built into the HUD (`RoomRules.builtInJSON`). A test reads `config/rooms.json` and fails if the two differ.
+- **Not in stage 1:** drive mode stays on the conversation on screen (a drive line "arm: …" is sent there as typed text); no "+" chats in a room; no Telegram or voice cards.
+- **Install order.** Install the HUD only after the live config adds the `arm` agent. What `chat.send` does with `agent:arm:main` when that agent is missing was not checked; acceptance covers the configured case.
+
 ## File tools stay in the workspace [measured + config read]
 
 Both profiles set `tools.fs.workspaceOnly: true`. So the room's file tools reach only its own workspace: `~/rooms/arm` on live, as `config/rooms.json` names it. Main is held the same way. The room reads its repo through a coding job or the GitHub tools. The guard's fence (37-1) is a second layer that also covers coding-job `cwd`, sessions and GitHub. No change proposed.
@@ -103,6 +116,6 @@ The proposal in the issue stands: **one place per project, the room.** The runne
 | Tests | Pass: guard total 236; `just check` |
 | jorah-dev | Done here: fence, no shell, writes, card, isolation |
 | Voice code | Done: source and tests (`services/jorah-voice`, 210 tests); not deployed |
-| HUD code | Not started |
+| HUD code | Done: source and tests (`just mac-hud-test`: 97 XCTest, 10 of them rooms, plus 13 Swift Testing); `just mac-hud` builds with no warnings; not installed |
 | Live deploy, live config | Not done; each needs Adam's yes |
 | Adam's acceptance | Not done ("arm: status" in the HUD and by voice) |

@@ -33,7 +33,9 @@ export function canonicalPath(p, workspace, home = "/home/jorah") {
 // What kind of memory file a canonical path is, or null when it isn't one.
 export function memoryTarget(rel) {
   const r = String(rel ?? "");
-  if (r === "DREAMS.md" || r === "memory/dreaming" || r.startsWith("memory/dreaming/")) return "dreaming";
+  // memory/.dreams/ holds Dreaming's machine state (events.jsonl, daily-ingestion.json).
+  if (r === "DREAMS.md" || r === "memory/dreaming" || r.startsWith("memory/dreaming/")
+    || r === "memory/.dreams" || r.startsWith("memory/.dreams/")) return "dreaming";
   if (r === "USER.md") return "user";
   if (r === "MEMORY.md" || DAILY.test(r)) return "auto";
   if (r.startsWith("memory/inbox/")) return "inbox";
@@ -51,13 +53,17 @@ export function parseTag(line) {
   return { tag: m[1], date: m[2], body: String(line).slice(0, m.index) };
 }
 
-// Blank lines, headings and lines of punctuation only ("---", "-") need no tag.
+// Blank lines and lines of punctuation only ("---", "-") need no tag and carry nothing.
 export function exempt(line) {
   const t = String(line ?? "").trim();
   if (t === "") return true;
-  if (/^#{1,6}(\s|$)/.test(t)) return true;
   return !/[\p{L}\p{N}]/u.test(t);
 }
+
+// A markdown heading needs no tag, but it is still entry-scanned and kept short: it is loaded into
+// every turn like any other line.
+export const isHeading = (line) => /^#{1,6}(\s|$)/.test(String(line ?? "").trim());
+export const HEADING_MAX = 80;
 
 export const lineHash = (line) => createHash("sha256").update(String(line ?? "").trim()).digest("hex");
 
@@ -114,18 +120,22 @@ export function fileChanges(tool, params = {}, readFile = () => "") {
   if (tool === "apply_patch") {
     const out = [];
     let curr = null;
-    for (const raw of patchText(params).split("\n")) {
-      const head = raw.match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
+    for (const raw of patchText(params).replace(/\r\n/g, "\n").split("\n")) {
+      // OpenClaw's parser trims header lines before matching them, so " *** Update File: X" is a
+      // header too. Hunk lines are not trimmed: every line starting with "+" or "-" is a change
+      // (this format has no "+++"/"---" file headers, so "+++ x" adds "++ x").
+      const t = raw.trim();
+      const head = t.match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
       if (head) {
         curr = { path: head[2].trim(), op: head[1], added: [], removed: [], move: null, deleteFile: head[1] === "Delete" };
         out.push(curr);
         continue;
       }
-      const mv = raw.match(/^\*\*\* Move to: (.+)$/);
+      const mv = t.match(/^\*\*\* Move to: (.+)$/);
       if (mv && curr) { curr.move = mv[1].trim(); continue; }
-      if (!curr || raw.startsWith("***")) continue;
-      if (raw.startsWith("+") && !raw.startsWith("+++")) curr.added.push(raw.slice(1));
-      else if (raw.startsWith("-") && !raw.startsWith("---")) curr.removed.push(raw.slice(1));
+      if (!curr || /^\*\*\* (Begin Patch|End Patch|End of File)\s*$/.test(t)) continue;
+      if (raw.startsWith("+")) curr.added.push(raw.slice(1));
+      else if (raw.startsWith("-")) curr.removed.push(raw.slice(1));
     }
     for (const c of out) {
       const cur = c.op === "Add" ? "" : read(c.path);

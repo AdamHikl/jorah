@@ -10,7 +10,7 @@ import { siteDecision } from "./sites.js";
 import { isWrapper, unwrap } from "./wrapper.js";
 import { isRoomChat, roomFence, roomFor } from "./rooms.js";
 import { refusal } from "./second.js";
-import { canonicalPath, entryScan, exempt, fileChanges, isDaily, lexicalPass, memoryTarget, parseTag, redactSecrets, capFor, lineHash } from "./memory.js";
+import { canonicalPath, entryScan, exempt, fileChanges, HEADING_MAX, isDaily, isHeading, lexicalPass, memoryTarget, parseTag, redactSecrets, capFor, lineHash } from "./memory.js";
 
 const CARD_MAX = 500;
 export const VOICE_CARD_HINT = "Say 'yes, go ahead' or tap here.";
@@ -610,10 +610,15 @@ function memoryDecision({ tool, params, ws, paths, state, view, key, matrix, set
   if (mem.length === 0 && named.length === 0) return undefined;
   const files = [...new Set([...mem.map((c) => c.rel), ...named])];
   const day = localDay(settings.now?.() ?? Date.now());
+  // A room's memory file is logged by its absolute path, so /jorah-memory and the ledger find it
+  // (a path relative to the room's workspace would be read from Jorah's own).
+  const mainWs = settings.workspace ? posix.normalize(settings.workspace).replace(/\/+$/, "") : null;
+  const roomWs = ws ? posix.normalize(ws).replace(/\/+$/, "") : null;
+  const logFile = (rel) => (roomWs && roomWs !== mainWs && !String(rel).startsWith("/") ? posix.join(roomWs, rel) : rel);
   // The rows a card logs if Adam approves it (verifiedBy "card"); never the line text.
   const pendingRows = () => mem.flatMap((c) => [
-    ...(c.added ?? []).filter((l) => !exempt(l)).map((l) => ({ file: c.rel, lineSha256: lineHash(l), tag: parseTag(l).tag ?? null, verifiedBy: "card" })),
-    ...(c.removed ?? []).filter((l) => !exempt(l)).map((l) => ({ file: c.rel, lineSha256: lineHash(l), op: "remove", verifiedBy: "card" })),
+    ...(c.added ?? []).filter((l) => !exempt(l) && !isHeading(l)).map((l) => ({ file: logFile(c.rel), lineSha256: lineHash(l), tag: parseTag(l).tag ?? null, verifiedBy: "card" })),
+    ...(c.removed ?? []).filter((l) => !exempt(l)).map((l) => ({ file: logFile(c.rel), lineSha256: lineHash(l), op: "remove", verifiedBy: "card" })),
   ]);
   const memCard = (lines, { shadow = true, text = "" } = {}) => {
     const c = { ...card("Jorah wants to save to memory", [...lines, `File: ${short(files.join(", "), 80)}`, text ? `Text: ${short(redactSecrets(text), 320)}` : ""], cardOpts), memoryPending: pendingRows() };
@@ -623,7 +628,8 @@ function memoryDecision({ tool, params, ws, paths, state, view, key, matrix, set
   if (mem.some((c) => c.target === "dreaming" || c.moveTarget === "dreaming") || named.some((p) => memoryTarget(p) === "dreaming")) {
     return { verdict: "block", reason: "memory/dreaming and DREAMS.md belong to Dreaming: Jorah doesn't write them. Save to memory/inbox/<date>.md instead." };
   }
-  if (mem.length === 0) return state.tainted ? memCard([why(state), `${tool} with no change the guard could read.`]) : { verdict: "allow" };
+  // A memory path is named but no change could be read (an odd patch form): never allowed unseen.
+  if (mem.length === 0) return memCard([state.tainted ? why(state) : "", `${tool} names a memory file, but the guard couldn't read what it changes.`], { shadow: false });
   if (mem.some((c) => c.move)) return memCard([state.tainted ? why(state) : "Moving or renaming a memory file asks Adam first.", `Move: ${short(mem.map((c) => `${c.rel} -> ${c.moveRel}`).join(", "), 120)}`], { shadow: false });
   if (mem.some((c) => c.unknown)) return memCard([state.tainted ? why(state) : "", "The guard couldn't read the file to see what changes."], { shadow: false });
 
@@ -635,12 +641,21 @@ function memoryDecision({ tool, params, ws, paths, state, view, key, matrix, set
     }
   }
 
-  const added = mem.flatMap((c) => c.added.filter((l) => !exempt(l)).map((line) => ({ line, file: c.rel, target: c.target, ...parseTag(line) })));
+  // Headings need no tag but are still scanned (R6) and kept short.
+  const heads = mem.flatMap((c) => c.added.filter((l) => !exempt(l) && isHeading(l)).map((line) => ({ line, file: c.rel })));
+  const added = mem.flatMap((c) => c.added.filter((l) => !exempt(l) && !isHeading(l)).map((line) => ({ line, file: c.rel, target: c.target, ...parseTag(line) })));
   const removed = mem.flatMap((c) => c.removed.filter((l) => !exempt(l)).map((line) => ({ line, file: c.rel })));
-  const addedText = added.map((a) => a.body.trim()).join("\n");
-  const row = (a, verifiedBy) => ({ file: a.file, lineSha256: lineHash(a.line), tag: a.tag, verifiedBy });
-  const removeRows = (by) => removed.map((r) => ({ file: r.file, lineSha256: lineHash(r.line), op: "remove", verifiedBy: by }));
+  const addedText = [...heads.map((h) => h.line.trim()), ...added.map((a) => a.body.trim())].join("\n");
+  const row = (a, verifiedBy) => ({ file: logFile(a.file), lineSha256: lineHash(a.line), tag: a.tag, verifiedBy });
+  const removeRows = (by) => removed.map((r) => ({ file: logFile(r.file), lineSha256: lineHash(r.line), op: "remove", verifiedBy: by }));
   const scanned = (list) => list.map((a) => entryScan(a.line)).find(Boolean) ?? null;
+
+  const longHead = heads.find((h) => h.line.trim().length > HEADING_MAX);
+  if (longHead) {
+    return { verdict: "block", reason: `A memory heading is a short title (${HEADING_MAX} characters at most). Put what it says in a tagged line under it. ${fixInbox(day)}` };
+  }
+  const headHit = scanned(heads);
+  if (headHit) return memCard([state.tainted ? why(state) : "", `Check (heading): ${headHit}.`], { shadow: false, text: addedText });
 
   // R1 exception: a memory flush may append lines, tagged or not, to the daily notes.
   const flush = (run?.trigger ?? ctx?.trigger) === "memory";
@@ -661,8 +676,14 @@ function memoryDecision({ tool, params, ws, paths, state, view, key, matrix, set
 
   const typed = view.typedOf?.(key);
   const words = view.wordsOf?.(key);
-  // R2a: only in Adam's own typed turn (voice and drive-mode turns are never typing).
-  const lexical = (a) => state.typedByOwner === true && (lexicalPass(a.line, typed) || coveredByWords(a.body, words));
+  // R2a: only in Adam's own typed turn (voice and drive-mode turns are never typing). As in
+  // ownChatWords, a long message counts only when it asks to remember something: it may be a
+  // pasted email or page. A line proved only by a long message is still entry-scanned (R6).
+  const typedAll = (Array.isArray(typed) ? typed : []).map(String);
+  const shortTyped = typedAll.filter((m) => m.length <= 300);
+  const ownTyped = typedAll.filter((m) => m.length <= 300 || ASKED.test(m));
+  const lexical = (a) => state.typedByOwner === true && (lexicalPass(a.line, ownTyped) || coveredByWords(a.body, words));
+  const lexShort = (a) => state.typedByOwner === true && lexicalPass(a.line, shortTyped);
 
   if (state.tainted) {
     // R5: after outside text USER.md always asks, and no check can pass it.
@@ -678,8 +699,10 @@ function memoryDecision({ tool, params, ws, paths, state, view, key, matrix, set
 
   // A clean chat. R8: removing lines is Adam's own typed turn's call.
   if (removed.length && !state.typedByOwner) return memCard(["Removing memory lines asks Adam unless he typed the ask.", `Removes ${removed.length} line${removed.length === 1 ? "" : "s"}.`], { shadow: false, text: addedText });
-  // R6 on lines not in Adam's words.
-  const hit = scanned(added.filter((a) => a.tag !== "adam-said"));
+  // R6 on lines not in Adam's words: every line not tagged adam-said, every inbox line (an inbox
+  // adam-said tag is unverified, and Dreaming may promote it later), and adam-said lines not
+  // proved by Adam's own short messages (a long one may be a paste).
+  const hit = scanned(added.filter((a) => a.tag !== "adam-said" || a.target === "inbox" || !lexShort(a)));
   if (hit) return memCard([`Check: ${hit}.`], { shadow: false, text: addedText });
   // R2a, then R2b: an adam-said line not in Adam's typed words goes to the second check (index.js).
   // R3: the inbox takes every tag in a clean chat, so only the auto-loaded files and USER.md need
@@ -868,10 +891,25 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
         return { verdict: "block", reason: `${red.join(", ")} can't be changed by Jorah (red line). Tell Adam what you would change; he edits it himself.` };
       }
       const mem = memoryDecision({ tool, params, ws, paths, state, view, key, matrix, settings, run, ctx, cardOpts });
+      if (!mem) return otherFiles(paths);
       const others = paths.filter((p) => !memoryTarget(p));
-      if (mem && (mem.verdict !== "allow" || others.length === 0)) return mem;
-      const rest = otherFiles(mem ? others : paths);
-      return mem && rest.verdict === "allow" ? { ...rest, memory: mem.memory } : rest;
+      if (others.length === 0) return mem;
+      // A call that touches memory and other files: both decisions count, and the stricter wins.
+      // The second check never passes such a call (it only judged the memory lines), and a card
+      // names every file, so approving it never approves a change Adam didn't see.
+      const rest = otherFiles(others);
+      if (mem.verdict === "block") {
+        const { verify, ...b } = mem;
+        return verify ? { ...b, reason: `${b.reason} Save memory lines in their own call, apart from other files.` } : b;
+      }
+      if (rest.verdict === "block") return rest;
+      if (mem.verdict === "allow" && rest.verdict === "allow") return { ...rest, memory: mem.memory };
+      const base = mem.verdict === "confirm" ? mem : rest;
+      const extra = mem.verdict === "confirm" && rest.verdict === "confirm" ? rest.description : null;
+      const { second, ...plain } = base;
+      let description = [plain.description, extra, `Every file this call changes: ${short(paths.join(", "), 160)}`].filter(Boolean).join("\n");
+      if (description.length > CARD_MAX) description = `${description.slice(0, CARD_MAX - 1)}…`;
+      return { ...plain, description, memoryPending: mem.memoryPending ?? mem.memory?.rows?.map((r) => ({ ...r, verifiedBy: "card" })) };
 
       function otherFiles(ps) {
         const kinds = ps.map((p) => fileKind(p, matrix));

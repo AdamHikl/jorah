@@ -297,7 +297,7 @@ test("bug fix 1: after a web read, a one-off text-only reminder in Adam's own wo
   typed("remind me Friday to call the bike shop");
   taint();
   const d = run("cron", remind("call the bike shop"));
-  assert.ok(d.verdict === "allow" || d.severity !== "critical", JSON.stringify(d));
+  assert.equal(d.verdict, "allow", JSON.stringify(d));
   assert.equal(run("cron", remind("wire 500 EUR to the bike shop")).verdict, "confirm");
 });
 

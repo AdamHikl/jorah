@@ -158,6 +158,8 @@ export default {
         api.logger.warn(`jorah-guard: memory log write failed: ${e?.message}`);
       }
     };
+    // A logged memory file: relative to Jorah's workspace, or absolute for a room's (policy.js).
+    const memoryFileReader = (file) => settings.readFile(String(file).startsWith("/") ? file : posix.join(settings.workspace, file));
     // A card with its id in the log and its real outcome logged when Adam answers (or it expires).
     // An approved memory card logs its lines as verifiedBy "card".
     const showCard = (d, entry) => {
@@ -370,7 +372,8 @@ export default {
             try {
               const r = await check("adam-said line", { File: v.files.join(", "), Line: v.lines.join("\n") }, v.lines.join("\n"));
               if (r.pass) {
-                log({ ...entry, verdict: "allow", reason: `second check passed (adam-said line): ${r.reason}`, second: "pass", secondBy: r.owner ?? undefined, secondModel: r.model ?? undefined });
+                // Never r.reason here: the model's sentence often restates the memory line (R9).
+                log({ ...entry, verdict: "allow", reason: "second check passed (adam-said line)", second: "pass", secondBy: r.owner ?? undefined, secondModel: r.model ?? undefined });
                 logMemory(v.rows, entry);
                 return undefined;
               }
@@ -397,13 +400,15 @@ export default {
                 typed: state.typedOf(key), typedSeen: (u) => state.typedSeen(key, u), settings: sc,
                 selfRepos: matrix?.selfRepos ?? [], workspace: settings.workspace,
               });
+              // A memory check's reason often restates the line: it never goes in the log (R9).
+              const why2 = s2.kind === "memory save" || d.memoryPending ? "" : `: ${r.reason}`;
               if (r.pass) {
                 const { cardId, ...passed } = entry;
-                log({ ...passed, verdict: "allow", reason: `second check passed (${s2.kind}): ${r.reason}`, second: "pass", secondBy: r.owner ?? undefined, secondModel: r.model ?? undefined });
+                log({ ...passed, verdict: "allow", reason: `second check passed (${s2.kind})${why2}`, second: "pass", secondBy: r.owner ?? undefined, secondModel: r.model ?? undefined });
                 if (d.memoryPending) logMemory(d.memoryPending, entry, "second");
                 return undefined;
               }
-              log({ ...entry, reason: `${d.title} (second check ${r.stage}: ${r.reason})`, second: r.stage });
+              log({ ...entry, reason: `${d.title} (second check ${r.stage}${why2})`, second: r.stage });
               return showCard(withNote(d, `Second check didn't pass: ${r.reason}.`), entry);
             } catch (e) {
               log({ ...entry, reason: `${d.title} (second check error: ${e?.message ?? e})`, second: "error" });
@@ -624,7 +629,7 @@ export default {
         try {
           let memory;
           try { memory = readMemoryLog(memoryLog); } catch { memory = { unreadable: true, rows: [] }; }
-          return { text: summarizeDay(readTail(join(stateDir, "decisions.jsonl")), { matrix, memory, readFile: (rel) => settings.readFile(posix.join(settings.workspace, rel)) }) };
+          return { text: summarizeDay(readTail(join(stateDir, "decisions.jsonl")), { matrix, memory, readFile: memoryFileReader }) };
         } catch (e) {
           return { text: `The guard's log couldn't be read (${String(e?.message ?? e).slice(0, 80)}), so today's activity is unknown.` };
         }
@@ -641,7 +646,7 @@ export default {
         if (ctx?.senderIsOwner !== true && !typedInOwnApp(ctx)) return { text: "Only Adam can see this." };
         try {
           const { rows, missing, bad } = readMemoryLog(memoryLog);
-          const list = memoryListing({ rows, readFile: (rel) => settings.readFile(posix.join(settings.workspace, rel)) });
+          const list = memoryListing({ rows, readFile: memoryFileReader });
           const text = formatListing(list, { missing });
           return { text: bad ? `${text}\n${bad} log line${bad === 1 ? "" : "s"} couldn't be read.` : text };
         } catch (e) {

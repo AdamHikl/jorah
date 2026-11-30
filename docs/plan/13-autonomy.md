@@ -130,7 +130,7 @@ The rule: **preparing is free; interrupting is not.**
   - save what he says about himself, his plans, people, projects and decisions, with provenance ("Adam said, date");
   - fix a fact he corrects;
   - keep daily notes;
-  - merge and tidy memory files.
+  - tidy memory files (the `memory-tidy` skill lists; a line is removed only on his typed word).
 - **B:** once a day, the wrap lists "🧠 Saved today: …". Saying "forget X" removes it. A change to `USER.md` gets a line at the time it happens.
 - **C:** anything from outside text (the guard card stays). Deleting memory is also C: archive instead, and delete only when Adam asks.
 - **D:** memory never grants a permission or widens a tier. No secrets or keys, ever.
@@ -216,6 +216,11 @@ Every program shares these "What NOT to do" rules:
 - Can a sandboxed cron run write memory files in the workspace?
 - Does a program's report reach Telegram through the automation's own delivery, as the heartbeat's does, while `message` stays blocked in proactive runs?
 
+**Spike answers (jorah-dev, 2026-11-30):**
+
+- **Sandboxed isolated cron can't run on the `claude-cli` runtime.** `cron run` failed in 182 ms, before any tool call: the provider "runs on the host and cannot honor the sandbox". So the §8 step 4 programs (upkeep, brief, wrap) can't run as sandboxed isolated cron jobs on the Max lane. Two ways forward, both Adam's decision: an API-backed provider override for those jobs (API cost), or an explicit change to the agent's sandbox policy. Until he picks one, steps 5 and 6 of §8 are blocked.
+- **Delivery while `message` stays blocked:** unknown. The run never reached the model, channels were off and the test used `--no-deliver` on purpose.
+
 ## 6. Safety that pays for the wider autonomy
 
 1. **The guard and the matrix stay root-owned in `/opt/jorah`.** This is already true.
@@ -264,7 +269,7 @@ Every program shares these "What NOT to do" rules:
 | 1 | This file, committed and pushed to `main` | Repo | Done 2026-11-25 (build session rule) |
 | 2 | Rules text: the tiers (§3, §4) in `SOUL.md`, because `AGENTS.md` is at its size budget; in `AGENTS.md` the programs (§5), Execute/Verify/Report, one question up front, declined proposals remembered, dated promises as reminders, the schedule red line reworded for one-off reminders, "Local notes" moved to `TOOLS.md`. Diff the live copy first, then deploy with `deploy_reviewed.py` and `record-live` | Live 2026-11-25 21:18 | Given 2026-11-25 (`docs/evidence/autonomy-2026-11-25/deploy.md`) |
 | 3 | Guard: (1) `selfFiles` always get a card, `DEEP.md` included, (2) an open loop from Adam's own words gets no card, (3) `/jorah-careful`, (4) `/jorah-today`. Source and unit tests | Live 2026-11-25 21:18 | Given 2026-11-25 (same evidence) |
-| 4 | The §5 spike | `jorah-dev` | None (scratch profile) |
+| 4 | The §5 spike | `jorah-dev`; ran 2026-11-30, answers under §5: sandboxed cron can't run on `claude-cli` | None (scratch profile); the way forward (API provider override or sandbox policy change) is Adam's |
 | 5 | The weekly upkeep automation | Live | The schedule and its time |
 | 6 | Brief and wrap, with the proactive install after Adam's Telegram pass | Live | Per `docs/runbooks/proactive.md` |
 | 7 | Project autopilot: one project at level 1 | Live | Which project |
@@ -299,16 +304,16 @@ Keep memory-core, memory-wiki and Dreaming. Drop agentmemory (P5b.5 is Adam's). 
 
 - `MEMORY.md`, `USER.md` and the daily notes load at start, so they take only `adam-said` lines, checked against Adam's typed words (then the second check in a clean session). What Jorah read or concluded goes to `memory/inbox/<date>.md`, tagged `observed` or `inferred`.
 - Tags are plain text at line end (`[src: adam-said · date]`), because 11.6 compaction strips HTML comments. Old untagged lines are grandfathered.
-- After outside text every memory write is a card; `USER.md` then never passes a second check. Size caps: `MEMORY.md` 6,000 chars, a daily note 2,000.
-- A write log keeps hashes, never text; `/jorah-memory` lists the week's saves for "forget N" and "fix N".
-- **Proposal, Adam's decision (not decided):** pause Dreaming (`config/pc/dreaming-safe.patch.json5`) until spoken and outside-text turns can be kept out of promotion. This departs from "keep Dreaming" above, so until Adam says yes Dreaming stays on as it runs today. MEM-4 (`memory-policy.patch.json5`) is ready for mail either way.
+- After outside text, a write is a card or, for an untagged or non-`adam-said` line to `MEMORY.md`, `USER.md` or a daily note, blocked; `USER.md` then never passes a second check. A flush after outside text goes to the inbox. Size caps: `MEMORY.md` 6,000 chars, a daily note 2,000.
+- A write log keeps hashes, never text. `/jorah-memory` lists the week's saves for Adam; its reply doesn't reach the model, so before "forget N", "fix N" or "undo N" Jorah calls the read-only `jorah_recent` for the same numbered list, and asks Adam to quote the line when N is ambiguous or the tool fails.
+- **Proposal, Adam's decision (not decided):** pause Dreaming (`config/pc/dreaming-safe.patch.json5`) until spoken and outside-text turns can be kept out of promotion. This departs from "keep Dreaming" above, so until Adam says yes Dreaming stays on as it runs today. **While Dreaming's deep phase runs, "only Adam's words load at start" holds for Jorah's own writes only:** the guard doesn't see Dreaming, which can promote inbox `observed`/`inferred` lines, spoken turns and untagged transcript snippets into `MEMORY.md` (and push it past 6,000 chars, so Jorah's saves block until a tidy). `dreaming-safe` is the precondition for the full rule; taking it is still Adam's decision. MEM-4 (`memory-policy.patch.json5`) is ready for mail either way.
 - `forget` removes the line from the memory file only. Transcripts, the wiki vault, Dreaming's staging, rewrite pre-images and backups keep their copies (runbook, "Memory").
 
 ### 9.3 Updated build items
 
 1. **Guard release** (one install): card outcomes and requester attribution; memory write rules and log; `/jorah-memory`; red-line edits to `SOUL.md`, `AGENTS.md`, `DEEP.md` blocked (D); the second check in shadow mode on `project_note`, loop kinds, narrowing `project_set_limits` and tainted memory writes, with a per-kind flag to enforce later; the reminder and fetch-regex fixes; agentmemory tools out of the matrix; the `/jorah-today` "done without asking" ledger.
 2. **Rules and config** (this round): `AGENTS.md` memory rules, the `MEMORY.md` template, the `memory-tidy` skill (on request only), `agentmemory-off`, `dreaming-safe` (proposal) and `memory-policy` patches, `scripts/pc/agentmemory-retire.sh`.
-3. **§8 step 4 spike** on jorah-dev, unchanged.
+3. **§8 step 4 spike** on jorah-dev: done 2026-11-30 (§5). Sandboxed isolated cron can't run on `claude-cli`; the programs need an API-backed provider override or a sandbox policy change (Adam's decision). Delivery while `message` is blocked is still unknown.
 4. **Then** steps 5 to 7 of §8 (upkeep, brief and wrap, project autopilot), and the Gateway stability work before any unattended run.
 
 Each live step waits for Adam's yes: the guard install, the rules deploy, each patch, the retire script, creating `MEMORY.md` and which seed facts to keep. The new `AGENTS.md` goes live before or with `agentmemory-off`, never after it, so the live rules never point at removed tools; the order is in the runbook, "Memory".

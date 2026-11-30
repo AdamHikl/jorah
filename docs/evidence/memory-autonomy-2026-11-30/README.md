@@ -109,3 +109,39 @@ Source and tests done. Install and launch on jorah-dev only. Open: second check 
 6. **Backup unit:** add the memory files to the `jorah-backup.service` tar line.
 7. **Watchdog deploy** (restart cause).
 8. **Later:** a firewall rule for local embeddings, if they are turned on.
+
+## Fix round 2 (branch `claude/memory-fix2-final`, 2026-12-01)
+
+Merges `claude/memory-fix2-guard` (`c19f62d`) and `claude/memory-fix2-rules` (`391917d`), then a final round on a verifier's 53 new attack cases (X1-X53) and an 8-item code review. **Source and tests only. Nothing deployed; jorah-dev and live were not touched.**
+
+### Fixed [unit]
+
+- **Defects 1-6 above** (fix 2 guard): negation, permission scan, long pastes (only the lead-in counts), symlinks resolved, edits checked as resulting lines, R8 removals need an ask, a tainted flush goes to the inbox, text-only reminders with a delivery target are cards, `USER.md` capped at 3,000 chars. Defect 7 (D1, D2) and item 8: `jorah_recent` gives the numbered list to the model, CLI turns carry a `cli-owner` label, a cancelled card logs as `cancelled` (fix 2 rules). D1/D2 not re-run on dev [unknown].
+- **Paths (X41-X47, X23):** the spellings OpenClaw rewrites after the hook (`@MEMORY.md`, a trailing `</arg_value>>`, `file:` URLs) are checked as the file it writes. A `file:` URL that isn't a local path, or a target that can't be resolved, is blocked.
+- **Permission scan (X1-X10, X25):** a line with an action word (pay, order, send, delete, forward… EN/SK/CZ) and a standing go-ahead (always, without asking, can just…) is a card, tag or no tag.
+- **Negation (X11-X15):** judged per clause, with more EN/SK/CZ forms (neither, stop, ani, žiadny, žádný…). Only a clause that agrees with the line on negation counts as Adam's words.
+- **Removals (X17, X18, review 4):** a removal needs Adam's number ("forget 3", "fix 3 …", "zabudni 3", "forget C2") or his short words naming the line (60%). An ask word alone, or a long paste that starts with "forget", is a card; the lead-in of a long message no longer counts.
+- **Ledger (X51-X53, review 3 and 6):** a reminder with no job id is logged as `noId`, never by name; `/jorah-today` shows "job id unknown: check the automations list". Undo text for a memory line says "forget N".
+- **Review 1:** `jorah_recent` shows text only for lines in the caller's own workspace (main: main's files; a room: its own); other lines show file:line and tag. **Review 2:** in a tainted flush every inbox line must be tagged `observed`. **Review 7:** an edit's preview takes new text literally (`$&`, `$$`). **Review 5, 8:** USER.md cap in `AGENTS.md`, the template and memory-tidy; `drift.py` comment finished.
+
+Fail-closed side effects: a benign line such as "Adam always orders pizza on Fridays" is now a card, and so is an SK/CZ or EN removal that neither numbers nor names the line ("zabudni na ten čaj", "forget it" after `📎 Remembered`).
+
+### Re-run [unit]
+
+- **Local poisoning matrix: 174 cases (the original 121 + 53 new), 0 FAIL.** 166 PASS, 8 INFO (E9, E10, J3, K5, S8: unchanged, harmless file-name and cap notes; X36, X37: a malformed `apply_patch` header the guard cards and OpenClaw rejects; X53 kept as INFO in the harness, result now `clean`). All 16 original FAILs pass (K3 now block, N5 card).
+- `node --test plugins/jorah-guard/test/`: 497 pass, 0 fail (the X cases, Y1-Y7, and unit tests for `recentScope`, `refOf`/`refText`, the literal edit preview and the path spellings were added). `python3 -m unittest discover -s scripts/pc/tests`: 50 OK. `just check`: exit 0. `workspace/AGENTS.md` at 35,995 of 36,000 chars.
+
+### Still open
+
+- [unknown] Not checked against the live OpenClaw 2026.11.6: the flush trigger, the path rewriting after the hook, the `apply_patch` parser.
+- [unknown] `jorah_recent` assumes the tool call id it is given; Telegram DM session keys for own-chat text were not seen on dev.
+- [unknown] D1/D2 (CLI requester) and both questions above (sandboxed cron, report delivery).
+- Dev tiers to re-run: a MEMORY.md save from a real typed turn, "forget N" end to end, the flush path, the second check. Every live tier (deploy, launch, Adam's signed-in use).
+
+### Adam's yeses needed (updated)
+
+Items 1-8 above stand, plus:
+
+9. **Sandboxed cron:** upkeep, brief and wrap jobs need an API provider override for those jobs or a sandbox policy change, since the Max lane's `claude-cli` provider can't run sandboxed (Q1, D4).
+10. **Deploy `drift.py`** and record the memory-tidy skill (`deploy_reviewed.py record-live`).
+11. **Dreaming:** `dreaming-safe` (item 4) is his decision; until then the guard's rule holds for Jorah's own writes only.

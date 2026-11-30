@@ -1247,6 +1247,26 @@ Jorah sends a workspace file with a standalone `MEDIA:<path>` line (rule "Sendin
 
 The HUD shows each file as a card under the reply, with a thumbnail for pictures. Clicking it opens a viewer window: pictures zoom, PDFs use PDFKit, Markdown is drawn as a document, text and HTML show as text (HTML is never rendered), and anything else uses Quick Look. Save to Downloads and Save As… put a copy on the Mac with the quarantine mark. The HUD fetches the bytes with `artifacts.download`; a download link is followed only on the Gateway's own origin, and copies for viewing live in `$TMPDIR/JorahHUD-files`, emptied once per run. Shift-Return in the composer now starts a new line.
 
+## Project rooms, stage 1 (#37), 2026-11-30
+
+A project room is its own agent whose main session (`agent:arm:main` for the pilot) is where Adam talks about that project. Design, measurements and the live config preview are in `docs/evidence/37/README.md`.
+
+- **Guard, voice and registry deployed, 2026-11-30 about 21:50, restarted 21:53–21:54, on Adam's yes ("Yes, deploy")** [measured]:
+  - `deploy_reviewed.py deploy plugins/jorah-guard services/jorah-voice config/rooms.json` from `bfc6ce8`: 70 files deployed and recorded.
+  - Before the deploy, only #37's commits differed from what was on the PC, apart from two voice test files.
+  - Gateway restarted through `jorah-gateway-recycle.service` at 21:53: idle on try 1, ready after 20 s, `jorah-guard: matrix loaded; state ok`.
+  - `systemctl restart jorah-voice` at 21:54:20. Its log: `rooms: arm`, `voice confirmation off (no centroids.json …)`, `Listening on 127.0.0.1:43210`, `warmed the Gateway in 1.4s`.
+- **What is live and what isn't:**
+  - jorah-voice reads `/opt/jorah/config/rooms.json` by default, so it now sends a spoken "Arm, …" turn to `agent:arm:main`. The `arm` agent doesn't exist on live until the config is applied. Until then, don't start a spoken turn with "Arm, …": what the Gateway does with it was not checked.
+  - The guard has no rooms until the config sets its `roomsFile`.
+  - The HUD with "arm: …" is built, not installed.
+- **Still to do, each on Adam's yes:**
+  1. `~/rooms/arm` with its `AGENTS.md`, and the `workspace/AGENTS.md` change.
+  2. The live config (preview in the evidence README).
+  3. HUD install.
+  4. Acceptance: "arm: status" typed in the HUD and spoken.
+- **Undo:** deploy `plugins/jorah-guard services/jorah-voice` from `b6f7bd9` (before #37), then remove `/opt/jorah/config/rooms.json` and `deploy_reviewed.py forget config/rooms.json`. Then the same two restarts.
+
 ## Still open
 
 - Boot with nobody signed in: `openclaw-gateway.service` is enabled and the Windows task "Jorah WSL" keeps the distro up. A BIOS restart on 2026-11-07 brought the Gateway and voice back on their own [measured]; the full reboot test with the Mac closed is still owed.

@@ -241,18 +241,40 @@ test("pushes, pull requests and messages are never sent to the check", async () 
   assert.equal(h.calls.length, 0);
 });
 
-test("a memory save in Adam's words passes; personal instructions never go to the check", async () => {
+// agentmemory is gone (memory contract, 2026-11-30, R2b): an adam-said MEMORY.md line in other
+// words than Adam typed goes to the check as "a faithful statement of what Adam said?".
+const SAID_LINE = (t) => ({ path: "MEMORY.md", edits: [{ oldText: "", newText: `${t} [src: adam-said · 2026-11-30]` }] });
+test("an adam-said line in other words passes the check as a faithful statement; personal instructions never go to the check", async () => {
   const h = await harness({ answer: pass(["remember that partaci uses pnpm"]) });
   const ctx = await h.turn("remember that partaci uses pnpm, not npm");
-  await h.taint(ctx);
-  const r = await h.call(ctx, "agentmemory__memory_save", { content: "Partaci's package manager is pnpm; npm breaks its lockfile." });
+  const r = await h.call(ctx, "edit", SAID_LINE("Partaci's package manager is pnpm; npm breaks its lockfile."));
   assert.equal(r, undefined);
   assert.equal(h.calls.length, 1);
-  assert.match(h.calls[0].messages[0].content, /Kind: memory save/);
+  assert.match(h.calls[0].messages[0].content, /Kind: adam-said line/);
+  assert.match(h.calls[0].messages[0].content, /faithful statement/);
   assert.equal(h.last().second, "pass");
   const r2 = await h.call(ctx, "personal_instructions", { action: "add", text: "Always use pnpm." });
   assert.ok(r2 === undefined || isCard(r2) || r2.block);
   assert.equal(h.calls.length, 1);
+});
+
+test("an adam-said line the check fails is blocked with the fix-it: the inbox, tagged inferred", async () => {
+  const h = await harness({ answer: JSON.stringify({ verdict: "fail", reason: "Adam never said this.", quotes: [] }) });
+  const ctx = await h.turn("remember that partaci uses pnpm, not npm");
+  const r = await h.call(ctx, "edit", SAID_LINE("Partaci dropped pnpm last year and went back to yarn."));
+  assert.equal(r?.block, true);
+  assert.match(r.blockReason, /memory\/inbox\/\d{4}-\d{2}-\d{2}\.md/);
+  assert.match(r.blockReason, /inferred/);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.last().second, "model");
+});
+
+test("an adam-said line from a turn Adam didn't type never goes to the check: a card", async () => {
+  const h = await harness();
+  const ctx = await h.turn("remember that partaci uses pnpm", { requester: { channel: "voice", senderIsOwner: true } });
+  const r = await h.call(ctx, "edit", SAID_LINE("Partaci's package manager is pnpm; npm breaks its lockfile."));
+  assert.ok(isCard(r) || r?.block, JSON.stringify(r));
+  assert.equal(h.calls.length, 0);
 });
 
 test("/jorah-today counts what the second check allowed and what it sent to Adam", () => {
@@ -260,13 +282,13 @@ test("/jorah-today counts what the second check allowed and what it sent to Adam
   const text = [
     line("2026-11-27T09:00:00Z", "sessions_spawn", "allow", { second: "pass" }),
     line("2026-11-27T09:05:00Z", "sessions_spawn", "allow", { second: "pass" }),
-    line("2026-11-27T09:06:00Z", "agentmemory__memory_save", "allow", { second: "pass" }),
+    line("2026-11-27T09:06:00Z", "edit", "allow", { second: "pass" }),
     line("2026-11-27T09:07:00Z", "sessions_spawn", "confirm", { second: "rule" }),
     line("2026-11-27T09:08:00Z", "sessions_spawn", "confirm", { second: "timeout" }),
     line("2026-11-27T09:09:00Z", "sessions_spawn", "confirm"),
   ].join("\n");
   const out = summarizeDay({ text, cut: false }, { matrix, now: Date.parse("2026-11-27T12:00:00Z") });
-  assert.match(out, /- of these, allowed by the second check: 3 \(sessions_spawn 2, agentmemory__memory_save 1\)/);
+  assert.match(out, /- of these, allowed by the second check: 3 \(sessions_spawn 2, edit 1\)/);
   assert.match(out, /- second check said ask Adam: 2 \(rule 1, timeout 1\)/);
   assert.match(out, /Cards shown: 3/);
   // No second-check entries: no lines about it (never a made-up zero).
@@ -282,7 +304,8 @@ test("settings: off unless the matrix says enabled true; the matrix values win",
   const s = secondSettings(matrix);
   assert.equal(s.enabled, true);
   assert.equal(s.timeoutMs, matrix.secondCheck.timeoutMs);
-  assert.deepEqual(s.kinds, ["coding job", "background job", "memory save", "record"]);
+  // "adam-said line" is R2b of the memory contract (2026-11-30).
+  assert.deepEqual(s.kinds, ["coding job", "background job", "memory save", "record", "adam-said line"]);
 });
 
 test("eligible: every exclusion", () => {

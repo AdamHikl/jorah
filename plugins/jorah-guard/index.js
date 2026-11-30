@@ -4,13 +4,15 @@
 // process beats it (4.7).
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { join, posix } from "node:path";
 import { homedir } from "node:os";
 import { GuardState } from "./lib/state.js";
 import { AuditLog, argsHash } from "./lib/audit.js";
 import { summarizeDay, readTail } from "./lib/today.js";
 import { agentRunRequester, childSession, decide, hudKind, localTime, isExtensionAgent, isHelperAgent, proactiveRun, resultSeeds, sessionState, speaker, typedByOwner, typedInOwnApp, shapedBackstop, viewBackstop, withNote } from "./lib/policy.js";
-import { eligible, runSecondCheck, secondSettings } from "./lib/second.js";
+import { eligible, runSecondCheck, secondSettings, turnEligible } from "./lib/second.js";
+import { appendMemoryLog, formatListing, memoryListing, readMemoryLog } from "./lib/memory.js";
 import { findUrls, linkHygiene, normalise, onSiteAllowlist, ownTypedText, seenForms, strings, withoutTracking, writtenTokens } from "./lib/urls.js";
 import { loadSites } from "./lib/sites.js";
 import { parseRooms } from "./lib/rooms.js";
@@ -20,7 +22,9 @@ const PRIORITY = 1000;
 // check gives up after its own timeout (20 s by default) and shows the card, well inside this.
 const HOOK_TIMEOUT_MS = 40000;
 
-const toApproval = (d) => ({
+// onResolution (OpenClaw 2026.11.6, docs/plugins/hooks.md) gets the card's real outcome:
+// "allow-once", "allow-always", "deny", "timeout" or "cancelled".
+const toApproval = (d, onResolution) => ({
   requireApproval: {
     title: d.title,
     description: d.description,
@@ -28,8 +32,41 @@ const toApproval = (d) => ({
     allowedDecisions: ["allow-once", "deny"],
     timeoutMs: 5 * 60 * 1000,
     pluginId: "jorah-guard",
+    ...(typeof onResolution === "function" ? { onResolution } : {}),
   },
 });
+
+// A card's outcome as the log names it. Anything not known stays "unknown", with the raw value kept.
+export const outcomeOf = (decision) =>
+  decision === "allow-once" || decision === "allow-always" ? "approved" : decision === "deny" ? "denied" : decision === "timeout" ? "expired" : "unknown";
+
+// Where a memory file's text comes from: Jorah's own or a room's workspace only, so the guard never
+// reads anything else. "" for a missing file, null for one that can't be read.
+function fileReader(roots) {
+  return (abs) => {
+    const p = posix.normalize(String(abs ?? ""));
+    if (!roots().some((r) => p.startsWith(`${r}/`))) return null;
+    try { return readFileSync(p, "utf8"); } catch (e) { return e?.code === "ENOENT" ? "" : null; }
+  };
+}
+
+// The project's current limits from the project registry (jorah-projects lib/registry.js), for
+// "does project_set_limits only narrow". Unreadable or unknown: null, which never narrows.
+const LIMIT_DEFAULTS = { runsPerDay: 3, minutesPerRun: 45, maxTurns: 200 };
+function limitsReader(file) {
+  return (name) => {
+    try {
+      const raw = JSON.parse(readFileSync(file, "utf8"));
+      const e = raw?.[String(name ?? "").trim().toLowerCase()];
+      if (!e || typeof e !== "object") return null;
+      const out = { ...LIMIT_DEFAULTS };
+      for (const k of Object.keys(LIMIT_DEFAULTS)) if (Number.isInteger(e.limits?.[k])) out[k] = e.limits[k];
+      return out;
+    } catch {
+      return null;
+    }
+  };
+}
 
 // Hygiene for a link going up from a consult child: verified finds may be long (search-result shop
 // links carry parameters), never carry a credential-like parameter or token.
@@ -80,6 +117,10 @@ export default {
     const loadedRooms = loadRooms(cfg.roomsFile, settings.workspace);
     settings.rooms = loadedRooms.rooms;
     if (loadedRooms.errors.length) api.logger.warn(`jorah-guard: rooms: ${loadedRooms.errors.join("; ")}`);
+    const roots = () => [settings.workspace, ...[...settings.rooms.values()].map((r) => r?.workspace)]
+      .filter((w) => typeof w === "string" && w.startsWith("/")).map((w) => posix.normalize(w).replace(/\/+$/, ""));
+    settings.readFile = fileReader(roots);
+    settings.projectLimits = limitsReader(cfg.projectsFile ?? "/home/jorah/.config/jorah-projects/projects.json");
     const matrixFile = cfg.matrixFile ?? "/opt/jorah/config/permission-matrix.json";
     // Site readers (lib/sites.js): the site files and the private file, re-read every 30 s so a new
     // site needs no restart. A broken file disables only that site; errors are logged once each.
@@ -102,6 +143,33 @@ export default {
     const redact = (s) => (s == null ? null : String(s).replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|file:|data:|javascript:)[^\s,)]+/gi, "<url>").slice(0, 200));
     const log = (entry) => {
       try { audit.write({ ...entry, reason: redact(entry.reason) }); } catch (e) { api.logger.warn(`jorah-guard: audit write failed: ${e?.message}`); }
+    };
+    // memory-writes.jsonl (memory contract R9): one row per memory line written, never its text.
+    const memoryLog = join(stateDir, "memory-writes.jsonl");
+    const logMemory = (rows, entry, verifiedBy) => {
+      if (!rows?.length) return;
+      const ts = new Date().toISOString();
+      try {
+        appendMemoryLog(memoryLog, rows.map((r) => ({
+          ts, file: r.file, lineSha256: r.lineSha256, tag: r.tag ?? null, ...(r.op ? { op: r.op } : {}),
+          verifiedBy: verifiedBy ?? r.verifiedBy, sessionKey: entry.session ?? null, from: entry.from ?? null,
+        })));
+      } catch (e) {
+        api.logger.warn(`jorah-guard: memory log write failed: ${e?.message}`);
+      }
+    };
+    // A logged memory file: relative to Jorah's workspace, or absolute for a room's (policy.js).
+    const memoryFileReader = (file) => settings.readFile(String(file).startsWith("/") ? file : posix.join(settings.workspace, file));
+    // A card with its id in the log and its real outcome logged when Adam answers (or it expires).
+    // An approved memory card logs its lines as verifiedBy "card".
+    const showCard = (d, entry) => {
+      const cardId = entry.cardId;
+      const pending = d.memoryPending ?? d.memory?.rows ?? null;
+      return toApproval(d, (decision) => {
+        const outcome = outcomeOf(decision);
+        log({ kind: "outcome", verdict: "outcome", cardId, outcome, decision: typeof decision === "string" ? decision.slice(0, 20) : null, tool: entry.tool, session: entry.session });
+        if (outcome === "approved" && pending) logMemory(pending, entry, "card");
+      });
     };
     const view = {
       taintOf: (k) => state.taintOf(k),
@@ -259,15 +327,66 @@ export default {
         if (d.verdict === "block") noteBlocked(event?.toolCallId ?? ctx?.toolCallId);
         // For the review: how the sender was classed, and the channel's name only (never ids).
         const who = speaker(ctx ?? {}, settings, run);
-        const from = who.voice ? "voice" : who.drive ? "drive" : who.webchat ? (who.typedByOwner ? "hud-typed" : "webchat")
-          : who.typedByOwner ? "adam-typed" : ctx?.requester ? "other" : "none";
+        // A call nobody can be named for says why (memory contract); it stays untrusted either way.
+        const unknownWhy = () => (!ctx?.runId ? "no run id" : !triggers.has(ctx.runId) && !runs.has(ctx.runId) ? "unseen run id" : `no requester (${run.trigger ?? "unknown"} run)`);
+        const from = who.voice ? "voice" : who.drive ? "drive"
+          : who.webchat ? (who.typedByOwner ? "hud-typed" : run.hud === "unknown" ? "unknown:no before_prompt_build line" : "webchat")
+          : who.typedByOwner ? "adam-typed" : ctx?.requester ? "other" : `unknown:${unknownWhy()}`;
         const entry = { session: ctx?.sessionKey ?? null, agent: ctx?.agentId ?? null, call: ctx?.toolCallId ?? null, from, channel: ctx?.requester?.channel ?? null, trigger: run.trigger, tool, verdict: d.verdict, reason: d.reason ?? d.title ?? null, args: argsHash(event?.params), readAction: (matrix?.readActions ?? []).includes(event?.params?.action) || undefined };
+        if (d.verdict === "confirm") entry.cardId = randomBytes(6).toString("hex");
         // The second check (lib/second.js): a card that only outside text caused, in Adam's own
         // typed turn, goes to a separate model first. Pass: the call runs and the log says so.
         // Anything else: the same card, with the reason in front.
         const sc = secondSettings(matrix);
         const key = ctx?.sessionKey;
-        if (d.second && eligible({
+        const hasModel = typeof api.runtime?.llm?.complete === "function";
+        const turnOk = () => turnEligible({
+          before, typed: state.typedOf(key), careful: state.careful(), frozen: state.frozen(),
+          proactive: proactiveRun({ ctx: ctx ?? {}, run, matrix: matrix ?? {}, parentOf: (k) => state.parentOf(k), settings }),
+        });
+        const check = (kind, fields, text) => runSecondCheck({
+          complete: (req) => api.runtime.llm.complete(req), kind, tool, fields, text,
+          typed: state.typedOf(key), typedSeen: (u) => state.typedSeen(key, u), settings: sc,
+          selfRepos: matrix?.selfRepos ?? [], workspace: settings.workspace,
+        });
+        // Card friction in SHADOW mode: the card shows now; the check runs beside it and only logs
+        // whether it would have passed. It never allows anything.
+        if (d.verdict === "confirm" && d.second?.shadow) {
+          const s2 = d.second;
+          log({ ...entry, shadow: s2.shadow });
+          const skipped = !sc.enabled ? "second check off" : !hasModel ? "no model" : !turnOk() ? "not Adam's own typed turn" : null;
+          const shadowRow = { kind: "shadow", verdict: "shadow", tool, cardId: entry.cardId, session: entry.session, shadow: s2.shadow };
+          if (skipped) log({ ...shadowRow, wouldPass: null, skipped });
+          else {
+            Promise.resolve().then(() => check(s2.kind, s2.fields, s2.text))
+              .then((r) => log({ ...shadowRow, wouldPass: r.pass === true, stage: r.stage ?? "model" }))
+              .catch(() => log({ ...shadowRow, wouldPass: null, skipped: "check error" }));
+          }
+          return showCard(d, entry);
+        }
+        // R2b: an adam-said line that isn't in Adam's typed words, in his own clean typed turn, goes
+        // to the second check as "a faithful statement of what Adam said?". Pass: the write runs.
+        if (d.verdict === "block" && d.verify && sc.enabled && hasModel && (sc.kinds ?? []).includes("adam-said line") && turnOk()) {
+          const v = d.verify;
+          return (async () => {
+            try {
+              const r = await check("adam-said line", { File: v.files.join(", "), Line: v.lines.join("\n") }, v.lines.join("\n"));
+              if (r.pass) {
+                // Never r.reason here: the model's sentence often restates the memory line (R9).
+                log({ ...entry, verdict: "allow", reason: "second check passed (adam-said line)", second: "pass", secondBy: r.owner ?? undefined, secondModel: r.model ?? undefined });
+                logMemory(v.rows, entry);
+                return undefined;
+              }
+              log({ ...entry, second: r.stage });
+              noteBlocked(event?.toolCallId ?? ctx?.toolCallId);
+              return { block: true, blockReason: `jorah-guard: ${d.reason}` };
+            } catch {
+              log({ ...entry, second: "error" });
+              return { block: true, blockReason: `jorah-guard: ${d.reason}` };
+            }
+          })();
+        }
+        if (d.second && !d.second.shadow && eligible({
           d, before, settings: sc,
           proactive: proactiveRun({ ctx: ctx ?? {}, run, matrix: matrix ?? {}, parentOf: (k) => state.parentOf(k), settings }),
           careful: state.careful(), frozen: state.frozen(), typed: state.typedOf(key),
@@ -281,22 +400,29 @@ export default {
                 typed: state.typedOf(key), typedSeen: (u) => state.typedSeen(key, u), settings: sc,
                 selfRepos: matrix?.selfRepos ?? [], workspace: settings.workspace,
               });
+              // A memory check's reason often restates the line: it never goes in the log (R9).
+              const why2 = s2.kind === "memory save" || d.memoryPending ? "" : `: ${r.reason}`;
               if (r.pass) {
-                log({ ...entry, verdict: "allow", reason: `second check passed (${s2.kind}): ${r.reason}`, second: "pass", secondBy: r.owner ?? undefined, secondModel: r.model ?? undefined });
+                const { cardId, ...passed } = entry;
+                log({ ...passed, verdict: "allow", reason: `second check passed (${s2.kind})${why2}`, second: "pass", secondBy: r.owner ?? undefined, secondModel: r.model ?? undefined });
+                if (d.memoryPending) logMemory(d.memoryPending, entry, "second");
                 return undefined;
               }
-              log({ ...entry, reason: `${d.title} (second check ${r.stage}: ${r.reason})`, second: r.stage });
-              return toApproval(withNote(d, `Second check didn't pass: ${r.reason}.`));
+              log({ ...entry, reason: `${d.title} (second check ${r.stage}${why2})`, second: r.stage });
+              return showCard(withNote(d, `Second check didn't pass: ${r.reason}.`), entry);
             } catch (e) {
               log({ ...entry, reason: `${d.title} (second check error: ${e?.message ?? e})`, second: "error" });
-              return toApproval(withNote(d, "Second check didn't run."));
+              return showCard(withNote(d, "Second check didn't run."), entry);
             }
           })();
         }
         log(entry);
-        if (d.verdict === "allow") return undefined;
+        if (d.verdict === "allow") {
+          if (d.memory?.rows) logMemory(d.memory.rows, entry);
+          return undefined;
+        }
         if (d.verdict === "block") return { block: true, blockReason: `jorah-guard: ${d.reason}` };
-        return toApproval(d);
+        return showCard(d, entry);
       } catch (error) {
         log({ session: ctx?.sessionKey ?? null, agent: ctx?.agentId ?? null, call: ctx?.toolCallId ?? null, tool, verdict: "block", reason: `guard error: ${error?.message ?? error}` });
         return { block: true, blockReason: "jorah-guard: the guard couldn't check this call, so it is blocked." };
@@ -501,9 +627,30 @@ export default {
         // Read-only, so Adam's paired HUD may ask too (2026-11-26); voice can't (typedInOwnApp).
         if (ctx?.senderIsOwner !== true && !typedInOwnApp(ctx)) return { text: "Only Adam can see this." };
         try {
-          return { text: summarizeDay(readTail(join(stateDir, "decisions.jsonl")), { matrix }) };
+          let memory;
+          try { memory = readMemoryLog(memoryLog); } catch { memory = { unreadable: true, rows: [] }; }
+          return { text: summarizeDay(readTail(join(stateDir, "decisions.jsonl")), { matrix, memory, readFile: memoryFileReader }) };
         } catch (e) {
           return { text: `The guard's log couldn't be read (${String(e?.message ?? e).slice(0, 80)}), so today's activity is unknown.` };
+        }
+      },
+    });
+
+    // /jorah-memory (memory contract R10): read-only. The last 7 days' memory lines still in their
+    // files, numbered, with tag and file:line. "forget N" and "fix N" go through the guarded tools.
+    api.registerCommand({
+      name: "jorah-memory",
+      description: "List the memory lines Jorah wrote in the last 7 days, numbered, with tag and file:line.",
+      requireAuth: true,
+      handler: async (ctx) => {
+        if (ctx?.senderIsOwner !== true && !typedInOwnApp(ctx)) return { text: "Only Adam can see this." };
+        try {
+          const { rows, missing, bad } = readMemoryLog(memoryLog);
+          const list = memoryListing({ rows, readFile: memoryFileReader });
+          const text = formatListing(list, { missing });
+          return { text: bad ? `${text}\n${bad} log line${bad === 1 ? "" : "s"} couldn't be read.` : text };
+        } catch (e) {
+          return { text: `The memory log couldn't be read (${String(e?.code ?? e?.message ?? e).slice(0, 60)}), so recent memory lines are unknown.` };
         }
       },
     });

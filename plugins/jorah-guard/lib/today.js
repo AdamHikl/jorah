@@ -4,6 +4,7 @@
 
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { classify } from "./policy.js";
+import { locate } from "./memory.js";
 
 const TAIL_BYTES = 4 * 1024 * 1024;
 
@@ -41,7 +42,60 @@ function countBy(list, key) {
 
 const listed = (pairs, max = 4) => pairs.slice(0, max).map(([k, n]) => `${k} ${n}`).join(", ") + (pairs.length > max ? ", …" : "");
 
-export function summarizeDay(tail, { matrix, now = Date.now(), timeZone = "Europe/Bratislava" } = {}) {
+// The "done without asking" ledger (memory contract, 2026-11-30): each reminder, loop, record and
+// memory line Jorah wrote today without a card, numbered, with what undoing it takes. The decision
+// log holds no arguments, so a call is named by its tool and time; a memory line by file:line
+// (memory-writes.jsonl rows, matched to the file by hash; never the text).
+const REVERSAL = {
+  schedule: "cancel it: ask Jorah to remove that reminder (cron remove)",
+  loop_propose: "drop it: ask Jorah to drop that loop (loop_drop)",
+  loop_done: "reopen it: ask Jorah to propose the loop again (loop_propose)",
+  loop_drop: "bring it back: ask Jorah to propose the loop again (loop_propose)",
+  project_note: "ask Jorah to remove the note from the project's notes",
+  project_answer: "ask Jorah to answer the project's question again",
+  project_task_result: "ask Jorah to correct the task's result",
+  project_start: "ask Jorah to pause the project",
+  supply_save: "ask Jorah to remove or correct the supply record",
+  youtube_pack: "ask Jorah to delete the pack it saved",
+};
+const LEDGER_CLASSES = ["schedule", "ownWordsWrite", "localWrite"];
+
+function timeOf(ms, timeZone) {
+  return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hour12: false }).format(ms);
+}
+
+export function doneLedger({ entries, matrix, memory, readFile, today, timeZone = "Europe/Bratislava" }) {
+  const items = [];
+  for (const e of entries) {
+    if (e.verdict !== "allow" || e.readAction === true) continue;
+    const cls = classify(matrix, e.tool);
+    if (!LEDGER_CLASSES.includes(cls)) continue;
+    const at = Date.parse(e.t);
+    const what = cls === "schedule" ? "reminder" : cls === "ownWordsWrite" ? "open loop" : "record";
+    const undo = REVERSAL[e.tool] ?? REVERSAL[cls] ?? `ask Jorah to undo that ${e.tool} call`;
+    items.push({ at, text: `${timeOf(at, timeZone)} ${what} (${e.tool}): ${undo}` });
+  }
+  const notes = [];
+  if (memory?.unreadable) notes.push("Memory writes: unknown (the memory log couldn't be read).");
+  for (const r of memory?.rows ?? []) {
+    const at = Date.parse(r?.ts);
+    if (Number.isNaN(at) || localDate(at, timeZone) !== today) continue;
+    if (r.verifiedBy === "card" || typeof r.file !== "string") continue;
+    if (r.op === "remove") {
+      items.push({ at, text: `${timeOf(at, timeZone)} memory line removed from ${r.file} (Adam typed the ask): add it back by hand if it was wrong` });
+      continue;
+    }
+    const where = typeof readFile === "function" ? locate(r, readFile) : null;
+    const place = where ? `${where.file}:${where.line}` : `${r.file} (no longer in the file)`;
+    const undo = where ? "forget it: /jorah-memory, then \"forget N\"" : "nothing to undo";
+    items.push({ at, text: `${timeOf(at, timeZone)} memory line (${r.tag ?? "untagged"}, ${r.verifiedBy}) at ${place}: ${undo}` });
+  }
+  items.sort((a, b) => a.at - b.at);
+  if (items.length === 0 && notes.length === 0) return [];
+  return ["Done without asking (say which number to undo):", ...items.map((x, i) => `${i + 1}. ${x.text}`), ...notes];
+}
+
+export function summarizeDay(tail, { matrix, now = Date.now(), timeZone = "Europe/Bratislava", memory, readFile } = {}) {
   if (!tail || tail.missing) return "No decision log yet, so what Jorah did today is unknown.";
   if (!matrix) return "The permission list is unreadable, so today's log can't be sorted.";
   const today = localDate(now, timeZone);
@@ -83,5 +137,6 @@ export function summarizeDay(tail, { matrix, now = Date.now(), timeZone = "Europ
   const blocks = entries.filter((e) => e.verdict === "block");
   lines.push(blocks.length ? `Blocked: ${blocks.length} (${listed(countBy(blocks, (e) => e.tool))}).` : "Blocked: 0.");
   lines.push(`By agent: ${listed(countBy(entries, (e) => e.agent ?? "unknown"), 5)}.`);
+  lines.push(...doneLedger({ entries, matrix, memory, readFile, today, timeZone }));
   return [...lines, ...notes].join("\n");
 }

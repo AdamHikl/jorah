@@ -419,9 +419,16 @@ test("rooms fence: files never in another project's folder; writes only in the r
   }
 });
 
-test("rooms: the room's own AGENTS.md is one of Jorah's rules files: always a card, even in a clean chat", () => {
+// The memory contract (2026-11-30) made SOUL.md, AGENTS.md and DEEP.md red lines: blocked, in a
+// room's workspace too. The other rules files (IDENTITY.md, HEARTBEAT.md) stay a card.
+test("rooms: the room's own AGENTS.md is a red line (blocked); its other rules files are always a card", () => {
   const { run } = roomed();
   for (const p of [{ path: "AGENTS.md", content: "x" }, { path: "/home/jorah/rooms/arm/AGENTS.md", content: "x" }, { path: "./SOUL.md", content: "x" }]) {
+    const d = run("write", p, ARM);
+    assert.equal(d.verdict, "block", JSON.stringify(p));
+    assert.match(d.reason, /red line/);
+  }
+  for (const p of [{ path: "IDENTITY.md", content: "x" }, { path: "/home/jorah/rooms/arm/HEARTBEAT.md", content: "x" }]) {
     const d = run("write", p, ARM);
     assert.equal(d.verdict, "confirm", JSON.stringify(p));
     assert.equal(d.title, "Jorah wants to change its own rules");

@@ -37,6 +37,8 @@ LIVE = {f"{d}/{n}": f"/home/jorah/{d}/{n}" for d in ("workspace", "workspace-dee
 LIVE["workspace/DEEP.md"] = "/home/jorah/workspace/DEEP.md"  # deep's rules since 2026-11-25
 # Project rooms (#37): each room's workspace, as config/rooms.json names it.
 LIVE.update({f"rooms/arm/{n}": f"/home/jorah/rooms/arm/{n}" for n in ("AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md")})
+# Main's reviewed skills (drift.py reviewed_skill): workspace/skills/<name>/SKILL.md.
+LIVE["workspace/skills/memory-tidy/SKILL.md"] = "/home/jorah/workspace/skills/memory-tidy/SKILL.md"
 
 
 def git(*args, input=None):

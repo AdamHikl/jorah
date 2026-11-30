@@ -53,3 +53,13 @@ Not as Jorah's memory now. It is an optional plugin in the roadmap, P5b (`10-roa
    inside 43255-47350, `AGENTMEMORY_SECRET` set, the Rust workers pre-fetched and recorded. Run it
    alongside `memory-core` through MCP first, compare recall on the same questions for two weeks,
    then decide on the slot.
+
+## Addendum: P5b.4 measured 2026-11-30
+
+Measured by Claude on 2026-11-30, read-only on the PC; nothing was changed there.
+
+- **Use:** agentmemory held 2 memories, the last saved 2026-11-25. The guard log shows 10 `memory_save` calls that got a `confirm` verdict; their outcomes are unknown, because card outcomes aren't logged.
+- **Recall:** asked for 8 facts Adam had given Jorah, agentmemory found 0 of 8.
+- **The memory-core baseline is unknown.** The same 8 questions through its keyword search (`provider: none`) found 0 of 8 with all words required and 5 of 8 with any word, mostly as session-transcript chunks rather than saved facts. That is not a fair two-week comparison, so neither store is shown to recall well; the numbers only show that agentmemory was barely used.
+- **Cost:** a system service, 32 MB of settings and 27 MB of data, a daily backup tar, and leftover MCP shims (1 running on 2026-11-30; see the runbook's memory-leak section).
+- **Recommendation: drop agentmemory.** Keep `memory-core`, `memory-wiki` and Dreaming, with the guarded save rules of `docs/plan/13-autonomy.md` §9. **P5b.5 is Adam's call.** Ready if he agrees: `config/pc/agentmemory-off.patch.json5` and `scripts/pc/agentmemory-retire.sh` (preview by default; it archives, deletes nothing). Adam first reads the 2 memories and says which to keep as `adam-said` lines.

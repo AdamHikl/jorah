@@ -520,6 +520,8 @@ The Lab is already on the PC from M11. G5 reruns all suites there and adds a VM 
 
 ## 6. Memory evolution
 
+**Status 2026-11-30:** superseded in part by `13-autonomy.md` §9 (Research round 2). Decided in source, not live: keep `memory-core`, `memory-wiki` and Dreaming, drop agentmemory (P5b.5 is Adam's), direct proactive saves with plain-text provenance tags checked by the guard, `memory-tidy` on request only, Dreaming paused until spoken and outside-text turns can be kept out of promotion. The gaps below stand; `forget` still selects sessions, not facts.
+
 ### 6.1 Exists today, and the gaps
 
 | Exists [verified: `docs:concepts/`, `research/growth.md` §7] | Gap | Fix |

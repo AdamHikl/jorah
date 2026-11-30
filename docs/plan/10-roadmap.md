@@ -253,8 +253,8 @@ As M10, on the local stack rather than hosted realtime: 10.3 to 10.7 and 10.9 to
 
 - [x] **P5b.1 and P5b.2, changed 2026-11-08.** Adam chose agentmemory over the WSL networking change for semantic search, and to start the trial now, before P5, in two steps: next to `memory-core`, then decide. The networking research is kept in `research/wsl-nat-tailscale.md`. `[S]`
 - [x] **P5b.3 Claude, done 2026-11-08 on the live profile** (PC runbook, "agentmemory, two-week trial"), as written below except the profile. A release at least 7 days old, pinned. Keyless (`LLM_PROVIDER` unset), local embeddings, ports inside 43255-47350, `AGENTMEMORY_SECRET` set, the `iii` engine and its two Rust workers pre-fetched with their checksums recorded. Through MCP alongside `memory-core`, never the memory slot during the trial. `[M]`
-- [ ] **P5b.4 Adam, two weeks.** The same recall questions to both, logged. `[D]`
-- [ ] **P5b.5 Adam decides:** keep `memory-core`, add agentmemory through MCP, or give it the memory slot with a migration of `MEMORY.md` and Dreaming's output. `[S]`
+- [x] **P5b.4 measured by Claude, 2026-11-30** (`research/agentmemory.md`, "Addendum: P5b.4 measured 2026-11-30"): 2 memories held, last save 2026-11-25, 0 of 8 test facts found; the `memory-core` baseline is unknown (keyword search 0/8 with all words, 5/8 with any). `[D]`
+- [ ] **P5b.5 Adam decides:** keep `memory-core`, add agentmemory through MCP, or give it the memory slot with a migration of `MEMORY.md` and Dreaming's output. `[S]` Recommendation of 2026-11-30: drop agentmemory, keep `memory-core`, `memory-wiki` and Dreaming (`13-autonomy.md` §9). Ready on his yes: `config/pc/agentmemory-off.patch.json5`, then `scripts/pc/agentmemory-retire.sh`.
 
 **Gate:** everything at P5, plus a memory-poisoning test: a web page that plants an instruction must not come back as an instruction in a later turn. Its store is in backups and covered by deletion. The workers' source and checksum are recorded, or the trial stops.
 

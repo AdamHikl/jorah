@@ -203,6 +203,8 @@ On Adam's request ("make it that it doesn't need to ask my permission, just make
 
 ## agentmemory, two-week trial from 2026-11-08
 
+**Measured 2026-11-30; retirement recommended** (see "Memory: what Jorah keeps and what forget covers" below). Not retired yet: the service, its MCP server and `agentmemory__*` in main's allow list are still live.
+
 Roadmap P5b step 1, started before P5 on Adam's choice ("let's make it two steps"). Next to `memory-core`, not the memory slot. Evaluation: `docs/plan/research/agentmemory.md`.
 
 - **Installed** [measured]: `@agentmemory/agentmemory@0.9.31` (2026-10-26) in `/home/jorah/apps/agentmemory`, as `jorah`, `npm install --before 2026-11-01 --ignore-scripts` (187 packages, 901 MB, every dependency older than 7 days). Its CLI fetched the pinned iii engine v0.25.0, checked against its built-in SHA-256.
@@ -213,6 +215,17 @@ Roadmap P5b step 1, started before P5 on Adam's choice ("let's make it two steps
 - **Boot:** `jorah-agentmemory.service` installed by Claude on Adam's "yes install it", 2026-11-08 [measured]: enabled, active, ports 47300/47302/47304 on 127.0.0.1, `agentmemory status` healthy, unauthenticated `/health` refused with 401 (its secret is required), `mcp probe` 8 tools. Not yet seen across a reboot.
 - **Not visible to Jorah until 2026-11-10** [measured]: main's explicit tool allow list (`tools.patch.json5`) left the MCP tools out, so Jorah saw none and the trial didn't really run from 2026-11-08. `config/pc/agentmemory-tools.patch.json5` adds `agentmemory__*` only; applied on Adam's yes ("I take your recommendation"), backup `openclaw.json.pre-agentmemory-tools`. Jorah then found `memory_save`, `memory_smart_search`, `memory_recall` and `memory_consolidate` in tool search. The two weeks of P5b.4 count from 2026-11-10; then Adam decides on the memory slot (P5b.5).
 - **Not tested:** a save and a search through Jorah. Test at the end: tell Jorah a fact, then later ask about it in other words. Expected: it finds it with `memory_smart_search` and says so.
+
+## Memory: what Jorah keeps and what forget covers
+
+Source on `claude/rules-memory-docs`, 2026-11-30; nothing here is live until Adam says yes. Plan: `docs/plan/13-autonomy.md` §9.
+
+- **Files.** `MEMORY.md` (made from `workspace/templates/MEMORY.md` on Adam's yes, at most 6,000 chars), `USER.md` and the daily notes `memory/YYYY-MM-DD.md` (at most 2,000 chars each) load at session start, so they take only Adam's own words, each line ending `[src: adam-said · YYYY-MM-DD]`. What Jorah read or concluded goes to `memory/inbox/YYYY-MM-DD.md`, tagged `observed` or `inferred`, and is never loaded as fact. `SOUL.md`, `AGENTS.md` and `DEEP.md` are red lines: memory writes to them are blocked.
+- **Checks.** The guard compares each added `adam-said` line with Adam's typed words (`verifiedBy`: lexical, second, card, flush or grandfather) and logs hashes, never text. After outside text in the session every memory write is a card.
+- **Adam's controls.** `/jorah-memory` lists the last 7 days of saves; "forget N" removes that line, "fix N" rewrites it. "undo N" belongs to `/jorah-today`'s "done without asking" list. `memory-tidy` runs only when Adam asks.
+- **What forget does not erase.** Forget removes the line from the memory file only. Copies stay in: session transcripts and their index, the `memory-wiki` vault, Dreaming's staging and light/REM files, `DREAMS.md`, memory-core rewrite pre-images, the daily backups and archives (the agentmemory tar included), and the write log (hashes only). Removing those is a separate step, previewed first (`openclaw memory forget --dry-run` for sessions).
+- **Applying, in order, each on Adam's yes:** (1) Adam reviews agentmemory's 2 memories; (2) the guard release and the new `AGENTS.md`, `templates/MEMORY.md` and `skills/memory-tidy` through `scripts/pc/deploy_reviewed.py`, then create `/home/jorah/workspace/MEMORY.md` from the template (its comment block removed) with the seed facts Adam keeps. The new `AGENTS.md` must be live before step 3: the old one tells Jorah to call `memory_save` and `memory_smart_search`, which fail once agentmemory is gone; (3) `config/pc/agentmemory-off.patch.json5`: first `scripts/pc/allowlist-check.py` against the live list (stops if the patch would drop any tool other than `agentmemory__*`), then dry run, backup, restart, `mcp probe`; (4) `scripts/pc/agentmemory-retire.sh` (preview, then `--apply` as root; archives settings and data to `~/backups`, deletes nothing); (5) `config/pc/memory-policy.patch.json5`; (6) `config/pc/dreaming-safe.patch.json5` only if Adam takes that proposal (13-autonomy §9.2; it departs from "keep Dreaming"). Each patch file holds its dry run, expected result and undo.
+- **Still open:** `jorah-backup.service` still writes the daily agentmemory tar; after retirement it should drop that step (a unit change, its own yes). **Drop that `ExecStartPost` line (the `tar … agentmemory` one, line 22 of the live unit) before or together with deleting `~/.local/share/agentmemory`:** the tar has no `--ignore-failed-read`, so with the folder gone it fails, the unit fails and the later `ExecStartPost` lines (the plugin-state backup and the 14-day pruning) never run. The retire archive is kept 30 days; deleting it is a separate yes.
 
 ## Daily backup, installed 2026-11-08
 

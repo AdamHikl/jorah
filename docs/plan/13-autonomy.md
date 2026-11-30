@@ -1,6 +1,6 @@
 # 13. Autonomy: what Jorah does without asking
 
-**Status: 2026-11-25. Source for steps 1 to 3 of §8 is built; nothing here is live.** Each live change in section 8 waits for Adam's yes. Until Adam approves this file, `05-growth-and-skills.md` §4.5 stands. After that, this file wins where the two disagree. It never weakens a hard gate in `10-roadmap.md` §2a: nothing private connects before the P5/M3 gate.
+**Status: 2026-11-30. Steps 1 to 3 of §8 are live since 2026-11-25; steps 4 to 8 are not started, and no upkeep, brief or wrap job exists. Research round 2 (§9) is source only; nothing from it is live.** Each live change in section 8 waits for Adam's yes. Until Adam approves this file, `05-growth-and-skills.md` §4.5 stands. After that, this file wins where the two disagree. It never weakens a hard gate in `10-roadmap.md` §2a: nothing private connects before the P5/M3 gate.
 
 Adam, 2026-11-25: "I really want it to be able to be autonomous and pro active as much as possible with him staying safe. So when I tell him to work on some project, or do something he does it, and sometimes he might even do it without me having to ask him, same thing with saving memories, creating reminders, cleaning his own environment, managing himself, upgrading himself."
 
@@ -271,3 +271,44 @@ Every program shares these "What NOT to do" rules:
 | 8 | One test pass at the end, with exact steps for Adam | Live | Adam's acceptance |
 
 Steps 5 to 7 come after the deploys in steps 2 and 3.
+
+## 9. Research round 2 (2026-11-30)
+
+Two research runs on 2026-11-30: one on autonomy (live evidence, OpenClaw features, outside research, red team) and one on memory (live memory state, OpenClaw memory docs, the memory landscape, red team). PC numbers were read read-only; nothing was changed there. Unknowns stay unknown.
+
+### 9.1 Findings
+
+| # | Finding | Source |
+|---|---|---|
+| 1 | Card outcomes (approved, denied, expired) are not logged, and 18 of 67 cards in 14 days have no known requester. No widening can be justified from data yet. | PC guard log; `plugins/jorah-guard/index.js` |
+| 2 | The second check ran 8 times against 67 cards; its eligibility rules exclude most real cards. | guard log; `lib/second.js` |
+| 3 | Installs, memory saves and job spawns are 66% of cards. Two are bugs: a reminder after any web read becomes a critical card, and the fetch regex matches the word "search" in a reminder. | guard log; `lib/policy.js` (fetch regex) |
+| 4 | Jorah can rewrite his red lines after one tap: the guard rates those edits C, this charter D (§4.6). Self-evolving agents weaken their own checks. | `policy.js`; huggingface.co/papers/2509.26354 |
+| 5 | The proactive layer does nothing: 168 heartbeats in 7 days delivered nothing, jorah-proactive isn't installed, no brief, wrap or upkeep job exists. | `cron list`, `cron runs` |
+| 6 | The Gateway started 43 times in 7 days (7 expected); the journal shows an EventEmitter leak and 26 claude-cli lane failures. | `journalctl` |
+| 7 | Memory is barely used: 2 daily notes in November, no `MEMORY.md`, 0 logged memory writes since 11-16. Dreaming staged 311 candidates, all `recalls: 0`, and promoted none. Search is keyword-only (`provider: none`). | live workspace; `DREAMS.md`; memory index (read-only) |
+| 8 | agentmemory held 2 memories, last saved 11-25, and found 0 of 8 test facts; 10 saves got a `confirm` verdict with unknown outcomes. | agentmemory store; guard log; `research/agentmemory.md` addendum |
+| 9 | Dreaming's admission keys (`memoryPolicy.excludeSessions`) match whole sessions by hook source, channel or chat type. Spoken turns share `agent:main:main` with typed ones, no key excludes outside-text sessions, and phases have no switch. | PC docs `reference/memory-config.md` (11.6) |
+| 10 | Poisoning through ordinary queries succeeds about 98% of the time; a web page can poison a stored summary; vendors keep explicit and inferred memory apart and make it user-visible. Explicit memory systems show no consistent edge over good retrieval. | arxiv.org/abs/2503.03704; unit42.paloaltonetworks.com (memory poisoning); help.openai.com memory FAQ; arxiv.org/abs/2610.24671 |
+| 11 | Suggestions at natural boundaries get 52% engagement against 31% mid-task; questions after the first ~10% of a task are worth less than none. Deliver proactive items in the brief and wrap; ask project questions at the start. | arxiv.org/abs/2601.10253; arxiv.org/abs/2605.07937 |
+| 12 | Local embeddings are out of reach: the managed llama.cpp server takes a random port the firewall refuses. | `docs/runbooks/jorah-on-pc.md` ("What the sandbox blocks") |
+
+### 9.2 Memory decision
+
+Keep memory-core, memory-wiki and Dreaming. Drop agentmemory (P5b.5 is Adam's). No new daemon, no local embeddings. Jorah saves directly and proactively, and the guard checks each added line:
+
+- `MEMORY.md`, `USER.md` and the daily notes load at start, so they take only `adam-said` lines, checked against Adam's typed words (then the second check in a clean session). What Jorah read or concluded goes to `memory/inbox/<date>.md`, tagged `observed` or `inferred`.
+- Tags are plain text at line end (`[src: adam-said · date]`), because 11.6 compaction strips HTML comments. Old untagged lines are grandfathered.
+- After outside text every memory write is a card; `USER.md` then never passes a second check. Size caps: `MEMORY.md` 6,000 chars, a daily note 2,000.
+- A write log keeps hashes, never text; `/jorah-memory` lists the week's saves for "forget N" and "fix N".
+- Dreaming is paused (`config/pc/dreaming-safe.patch.json5`) until spoken and outside-text turns can be kept out of promotion; MEM-4 (`memory-policy.patch.json5`) is ready for mail.
+- `forget` removes the line from the memory file only. Transcripts, the wiki vault, Dreaming's staging, rewrite pre-images and backups keep their copies (runbook, "Memory").
+
+### 9.3 Updated build items
+
+1. **Guard release** (one install): card outcomes and requester attribution; memory write rules and log; `/jorah-memory`; red-line edits to `SOUL.md`, `AGENTS.md`, `DEEP.md` blocked (D); the second check in shadow mode on `project_note`, loop kinds, narrowing `project_set_limits` and tainted memory writes, with a per-kind flag to enforce later; the reminder and fetch-regex fixes; agentmemory tools out of the matrix; the `/jorah-today` "done without asking" ledger.
+2. **Rules and config** (this round): `AGENTS.md` memory rules, the `MEMORY.md` template, the `memory-tidy` skill (on request only), `agentmemory-off`, `dreaming-safe` and `memory-policy` patches, `scripts/pc/agentmemory-retire.sh`.
+3. **§8 step 4 spike** on jorah-dev, unchanged.
+4. **Then** steps 5 to 7 of §8 (upkeep, brief and wrap, project autopilot), and the Gateway stability work before any unattended run.
+
+Each live step waits for Adam's yes: the guard install, the rules deploy, each patch, the retire script, creating `MEMORY.md` and which seed facts to keep.

@@ -20,10 +20,13 @@ What it does, every 5 minutes (`deploy/jorah-watchdog.timer`, as the system user
 - **Restart causes:** each check notes a new Gateway run (a new systemd invocation) and why it started,
   from systemd alone: `recycle-timer` (inside a timer-started `jorah-gateway-recycle` run),
   `recycle-manual` (that service started by hand), `crash` (systemd's `Restart=on-failure`, with the exit
-  status when a check saw it down, otherwise "unknown"), `boot` (within 5 minutes of systemd coming up),
+  status when a check saw it down, otherwise "unknown"), `boot` (within 5 minutes of systemd itself starting,
+  read from systemd's `UserspaceTimestampMonotonic`, not the shared WSL2 kernel's start),
   `manual` (anything else: `systemctl restart`, an installer, a deploy) or `unknown` (no start time).
   The watchdog never restarts the Gateway itself, so a failed health check is never a cause. Several
-  starts between two checks show as the newest one. `watchdog.py starts [--days 7]` counts them by cause;
+  starts between two checks show as the newest one. A recycle run stays active through its retries
+  (up to about an hour while Jorah is busy), so a start more than 2 minutes into it is still counted as
+  the recycle, with a detail saying it may be a later try or a deploy during the window. `watchdog.py starts [--days 7]` counts them by cause;
   the log line is `gateway start: HH:MM cause=…`. No log text, only times and causes, is kept.
 - **Restarts:** the 6-hourly restart (`jorah-gateway-recycle`) takes under a minute, so it never alerts. The cron check says "pending" across it, so a cron alert neither repeats nor clears with a restart.
 

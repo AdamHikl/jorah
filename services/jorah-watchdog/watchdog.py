@@ -55,9 +55,10 @@ def log(line):
 
 
 def systemd_show(unit, props):
-    """A unit's properties from systemd, or None if systemd didn't answer."""
+    """A unit's properties from systemd, or None if systemd didn't answer. An empty unit (MANAGER)
+    asks about systemd itself."""
     try:
-        out = subprocess.run(["systemctl", "show", unit, "-p", ",".join(props)],
+        out = subprocess.run(["systemctl", "show"] + ([unit] if unit else []) + ["-p", ",".join(props)],
                              capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -140,9 +141,11 @@ def cron_problem(show, report, only_if_installed, now):
 GATEWAY_UNIT = "openclaw-gateway.service"
 RECYCLE_UNIT = "jorah-gateway-recycle.service"
 RECYCLE_TIMER = "jorah-gateway-recycle.timer"
+MANAGER = ""  # `systemctl show` with no unit: systemd itself
 GATEWAY_PROPS = ["InvocationID", "ExecMainStartTimestampMonotonic", "NRestarts", "ActiveState", "SubState",
                  "ExecMainCode", "ExecMainStatus"]
 BOOT_WINDOW = 5 * 60  # a start this soon after systemd itself started is the boot
+FIRST_TRY = 120  # a recycle restarts within this of its own start when its first try finds Jorah idle
 TIMER_SLACK = 60  # the recycle service starting this close to its timer's trigger was started by the timer
 STARTS_KEPT = 400  # about 4 weeks at today's rate; older starts drop off the state
 EXIT_CODES = {"1": "exited", "2": "killed", "3": "dumped core", "exited": "exited", "killed": "killed",
@@ -174,15 +177,21 @@ def _usec(props, key):
     return round(total * 1_000_000) or None
 
 
-def start_cause(gateway, recycle, timer, mono_now, last_exit=None):
+def start_cause(gateway, recycle, timer, mono_now, last_exit=None, manager=None):
     """Why the Gateway's current run started: (cause, detail). It reads only systemd, as the watchdog
     may not read the journal. The watchdog itself never restarts the Gateway, so a failed health check
     is never a cause.
 
     recycle-timer   inside a run of jorah-gateway-recycle.service that its timer started
     recycle-manual  inside a run of that service started by hand (systemctl start), not by the timer
+                    A recycle run stays active through all its tries (up to about an hour while Jorah
+                    is busy), so a start more than FIRST_TRY after the run began may be a later try or
+                    a deploy that happened during the window; its detail says so.
     crash           systemd restarted it after it failed (Restart=on-failure, NRestarts > 0)
-    boot            within 5 minutes of systemd starting (the PC or WSL came up)
+    boot            within 5 minutes of systemd starting (the PC or WSL came up). Measured from
+                    systemd's own start (UserspaceTimestampMonotonic), not the kernel's: under WSL2
+                    the distros share one kernel, so a restarted distro's systemd starts late on
+                    that clock. Without the manager's answer it falls back to the kernel's start.
     manual          none of those: systemctl start/restart by hand, an installer or a deploy
     unknown         systemd didn't answer, or the start time is missing"""
     started = _usec(gateway, "ExecMainStartTimestampMonotonic")
@@ -201,10 +210,14 @@ def start_cause(gateway, recycle, timer, mono_now, last_exit=None):
         r_end = r_exit if r_exit is not None and r_start is not None and r_exit >= r_start else mono_now
         if r_start is not None and r_start <= started <= r_end:
             trigger = _usec(timer, "LastTriggerUSecMonotonic")
+            late = started - r_start > FIRST_TRY * 1_000_000
+            hedge = (f"; {round((started - r_start) / 60_000_000)} min into the recycle window,"
+                     " so a later try or a deploy during it") if late else ""
             if trigger is not None and abs(r_start - trigger) <= TIMER_SLACK * 1_000_000:
-                return "recycle-timer", "the 6-hourly recycle"
-            return "recycle-manual", "the recycle service, started by hand"
-    if started <= BOOT_WINDOW * 1_000_000:
+                return "recycle-timer", "the 6-hourly recycle" + hedge
+            return "recycle-manual", "the recycle service, started by hand" + hedge
+    userspace = _usec(manager, "UserspaceTimestampMonotonic") or 0
+    if 0 <= started - userspace <= BOOT_WINDOW * 1_000_000:
         return "boot", "the PC or WSL started"
     return "manual", "systemctl start/restart by hand, an installer or a deploy"
 
@@ -233,7 +246,8 @@ def track_start(state, show, now, mono_now):
     if recycle is not None and recycle.get("LoadState") == "not-found":
         recycle = None
     timer = show(RECYCLE_TIMER, ["LastTriggerUSecMonotonic"]) if recycle is not None else None
-    cause, detail = start_cause(gateway, recycle, timer, mono_now, track.get("last_exit"))
+    manager = show(MANAGER, ["UserspaceTimestampMonotonic"])
+    cause, detail = start_cause(gateway, recycle, timer, mono_now, track.get("last_exit"), manager)
     at = now - (mono_now - started) / 1_000_000 if started is not None and started <= mono_now else now
     entry = {"at": round(at), "cause": cause, "detail": detail}
     track["starts"] = (track.get("starts") or [])[-(STARTS_KEPT - 1):] + [entry]

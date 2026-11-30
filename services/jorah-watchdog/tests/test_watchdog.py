@@ -375,10 +375,49 @@ class RestartCause(unittest.TestCase):
 
     def test_a_start_just_after_systemd_came_up_is_the_boot(self):
         self.check()
-        self.mono = 60 * SEC  # WSL restarted: systemd's clock starts again
+        self.mono = 60 * SEC  # the WSL2 VM restarted: the kernel's clock starts again
+        self.systemd.units[watchdog.MANAGER] = {"UserspaceTimestampMonotonic": str(6 * SEC)}
         self.gateway_run("inv-1", started=20 * SEC)
         self.check()
         self.assertEqual(self.starts()[0]["cause"], "boot")
+
+    def test_a_restarted_distro_on_a_running_wsl_kernel_is_the_boot(self):
+        # `wsl --terminate jorah` while the VM stays up: systemd starts late on the shared kernel clock.
+        self.check()
+        self.systemd.units[watchdog.MANAGER] = {"UserspaceTimestampMonotonic": str(self.mono)}
+        self.gateway_run("inv-1", started=self.mono + 40 * SEC)
+        self.check()
+        self.assertEqual(self.starts()[0]["cause"], "boot")
+
+    def test_a_start_long_after_systemd_came_up_is_not_the_boot(self):
+        self.check()
+        self.systemd.units[watchdog.MANAGER] = {"UserspaceTimestampMonotonic": str(6 * SEC)}
+        self.gateway_run("inv-1", started=self.mono + 40 * SEC)
+        self.check()
+        self.assertEqual(self.starts()[0]["cause"], "manual")
+
+    def test_a_start_late_in_a_recycle_window_says_it_may_be_a_deploy(self):
+        self.check()
+        trigger = self.mono + 10 * SEC
+        self.systemd.units[watchdog.RECYCLE_TIMER]["LastTriggerUSecMonotonic"] = str(trigger)
+        self.systemd.units[watchdog.RECYCLE_UNIT].update(
+            ExecMainStartTimestampMonotonic=str(trigger), ExecMainExitTimestampMonotonic=str(SEC))
+        self.gateway_run("inv-1", started=trigger + 600 * SEC)
+        self.check(minutes_later=15)
+        [entry] = self.starts()
+        self.assertEqual(entry["cause"], "recycle-timer")
+        self.assertIn("10 min into the recycle window", entry["detail"])
+        self.assertIn("deploy", entry["detail"])
+
+    def test_a_first_try_recycle_has_no_hedge(self):
+        self.check()
+        trigger = self.mono + 10 * SEC
+        self.systemd.units[watchdog.RECYCLE_TIMER]["LastTriggerUSecMonotonic"] = str(trigger)
+        self.systemd.units[watchdog.RECYCLE_UNIT].update(
+            ExecMainStartTimestampMonotonic=str(trigger), ExecMainExitTimestampMonotonic=str(trigger + 90 * SEC))
+        self.gateway_run("inv-1", started=trigger + 30 * SEC)
+        self.check()
+        self.assertEqual(self.starts()[0]["detail"], "the 6-hourly recycle")
 
     def test_no_start_time_is_unknown_never_a_guess(self):
         self.check()

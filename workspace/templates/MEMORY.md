@@ -15,8 +15,8 @@ Rules the guard enforces on every added line (plugins/jorah-guard, memory writes
   only in the supplies record).
 - The whole file stays at or under 6,000 characters. Over that, the guard refuses the write
   with "tidy first": run the memory-tidy skill with Adam.
-- A fact that changed: keep the old line, add "superseded YYYY-MM-DD" before its tag, and add
-  the new line below it.
+- A fact that changed: add the new adam-said line and delete the old one in Adam's typed turn
+  (his "forget N"). Never edit the old line: an edited line counts as new and is checked again.
 - Headings and blank lines need no tag.
 -->
 

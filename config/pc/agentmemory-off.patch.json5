@@ -6,15 +6,20 @@
 //
 // Merge patch: `agentmemory: null` deletes that server; mcp.sessionIdleTtlMs (mcp-idle.patch.json5)
 // stays. The alsoAllow array is the WHOLE list, so an entry left out removes that tool from main.
-// Below is the live list read on 2026-11-30 (42 entries) without "agentmemory__*", order kept.
-// THE APPLYING SESSION READS THE LIVE LIST FIRST:
-//   openclaw --profile jorah config get agents.entries.main.tools.sandbox.tools.alsoAllow
-// and, if it differs from the list below plus "agentmemory__*", builds the patch from the live list
-// minus that one entry. deep and background never had it (checked 2026-11-30).
+// Below is the live list read on 2026-11-30 (49 entries, the 7 youtube_* tools included) without
+// "agentmemory__*", order kept: 48 entries. deep and background never had it (checked 2026-11-30).
+// The dry run does NOT catch a missing tool: it reports success for any list. So:
 //
 // Order (docs/runbooks/jorah-on-pc.md, "Memory: what Jorah keeps and what forget covers"):
 //   1. Adam reads or confirms agentmemory's 2 memories (as adam-said lines, if he wants them kept).
-//   2. Dry run: openclaw --profile jorah config patch --file config/pc/agentmemory-off.patch.json5 --dry-run
+//      Deploy the new workspace/AGENTS.md (no agentmemory section) before or together with step 3,
+//      so the live rules never point Jorah at memory_save / memory_smart_search once they are gone.
+//   2. Check the live list; it stops on any difference other than "agentmemory__*":
+//        openclaw --profile jorah config get agents.entries.main.tools.sandbox.tools.alsoAllow \
+//          | python3 scripts/pc/allowlist-check.py config/pc/agentmemory-off.patch.json5 --drop 'agentmemory__*'
+//      Expected: "OK: live 49 entries, patch 48 entries, dropped agentmemory__*". On "REFUSE",
+//      rebuild the list below from the live one minus "agentmemory__*" and check again.
+//      Dry run: openclaw --profile jorah config patch --file config/pc/agentmemory-off.patch.json5 --dry-run
 //      Expected: "Dry run successful", updates mcp.servers.agentmemory and
 //      agents.entries.main.tools.sandbox.tools.alsoAllow.
 //   3. Apply with a backup (openclaw.json.pre-agentmemory-off), restart the Gateway, `mcp probe`
@@ -43,6 +48,8 @@
           "reminder_job", "price_compare", "supply_list", "supply_plan", "supply_save", "supply_forget",
           "toolbox_list", "toolbox_propose", "toolbox_install", "toolbox_remove",
           "project_set_capabilities", "project_preview", "picture_save", "project_note",
+          "youtube_channel", "youtube_videos", "youtube_video_stats", "youtube_retention",
+          "youtube_report", "youtube_growth_notes", "youtube_pack",
         ] } } },
       },
     },

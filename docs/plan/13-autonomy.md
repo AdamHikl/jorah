@@ -301,14 +301,14 @@ Keep memory-core, memory-wiki and Dreaming. Drop agentmemory (P5b.5 is Adam's). 
 - Tags are plain text at line end (`[src: adam-said · date]`), because 11.6 compaction strips HTML comments. Old untagged lines are grandfathered.
 - After outside text every memory write is a card; `USER.md` then never passes a second check. Size caps: `MEMORY.md` 6,000 chars, a daily note 2,000.
 - A write log keeps hashes, never text; `/jorah-memory` lists the week's saves for "forget N" and "fix N".
-- Dreaming is paused (`config/pc/dreaming-safe.patch.json5`) until spoken and outside-text turns can be kept out of promotion; MEM-4 (`memory-policy.patch.json5`) is ready for mail.
+- **Proposal, Adam's decision (not decided):** pause Dreaming (`config/pc/dreaming-safe.patch.json5`) until spoken and outside-text turns can be kept out of promotion. This departs from "keep Dreaming" above, so until Adam says yes Dreaming stays on as it runs today. MEM-4 (`memory-policy.patch.json5`) is ready for mail either way.
 - `forget` removes the line from the memory file only. Transcripts, the wiki vault, Dreaming's staging, rewrite pre-images and backups keep their copies (runbook, "Memory").
 
 ### 9.3 Updated build items
 
 1. **Guard release** (one install): card outcomes and requester attribution; memory write rules and log; `/jorah-memory`; red-line edits to `SOUL.md`, `AGENTS.md`, `DEEP.md` blocked (D); the second check in shadow mode on `project_note`, loop kinds, narrowing `project_set_limits` and tainted memory writes, with a per-kind flag to enforce later; the reminder and fetch-regex fixes; agentmemory tools out of the matrix; the `/jorah-today` "done without asking" ledger.
-2. **Rules and config** (this round): `AGENTS.md` memory rules, the `MEMORY.md` template, the `memory-tidy` skill (on request only), `agentmemory-off`, `dreaming-safe` and `memory-policy` patches, `scripts/pc/agentmemory-retire.sh`.
+2. **Rules and config** (this round): `AGENTS.md` memory rules, the `MEMORY.md` template, the `memory-tidy` skill (on request only), `agentmemory-off`, `dreaming-safe` (proposal) and `memory-policy` patches, `scripts/pc/agentmemory-retire.sh`.
 3. **§8 step 4 spike** on jorah-dev, unchanged.
 4. **Then** steps 5 to 7 of §8 (upkeep, brief and wrap, project autopilot), and the Gateway stability work before any unattended run.
 
-Each live step waits for Adam's yes: the guard install, the rules deploy, each patch, the retire script, creating `MEMORY.md` and which seed facts to keep.
+Each live step waits for Adam's yes: the guard install, the rules deploy, each patch, the retire script, creating `MEMORY.md` and which seed facts to keep. The new `AGENTS.md` goes live before or with `agentmemory-off`, never after it, so the live rules never point at removed tools; the order is in the runbook, "Memory".

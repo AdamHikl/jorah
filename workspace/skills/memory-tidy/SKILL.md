@@ -1,6 +1,6 @@
 ---
 name: memory-tidy
-description: Tidy Jorah's memory files on Adam's request ("tidy your memory", "/jorah-memory tidy"). Promotes only verified adam-said lines into MEMORY.md, merges duplicates, marks contradicted facts superseded and lists observed/inferred lines for Adam. Never runs on a schedule.
+description: Tidy Jorah's memory files on Adam's request ("tidy your memory", "/jorah-memory tidy"). Lists promotion candidates and contradictions for Adam to confirm in his own words, merges duplicates and lists observed/inferred lines for Adam. Never runs on a schedule.
 ---
 
 # Memory tidy
@@ -32,17 +32,13 @@ Every line you add ends with a plain-text tag, never an HTML comment:
 
 ## Steps
 
-1. **Read** `MEMORY.md`, `USER.md`, the last 7 daily notes and the last 7 inbox files. Run `/jorah-memory` for the list of recent saves and how each was verified.
-2. **Promote.** A daily-note or inbox line goes to `MEMORY.md` (a fact) or `USER.md` (a directive) only when all of these hold:
-   - its tag is `adam-said`;
-   - `/jorah-memory` shows it was verified `lexical` or `second` (not `card`, `flush` or `grandfather`);
-   - it adds something `MEMORY.md` doesn't already say.
-   Copy the line as it is, tag included. Never upgrade an `observed` or `inferred` line to `adam-said`.
-3. **Merge duplicates.** Two lines that say the same thing: keep the one in Adam's clearer words, delete the other.
-4. **Supersede.** When a newer `adam-said` line contradicts an older one, keep the older line and put `superseded YYYY-MM-DD` before its tag. Never leave two active lines that disagree. Don't delete it: Adam may want the history. An old untagged line can't be marked (an edited line counts as new and needs a tag): list it for Adam, and delete it only on his typed "forget N".
-5. **Make room.** If `MEMORY.md` would pass 6,000 characters or a daily note 2,000, shorten by merging and by removing superseded lines older than 30 days, after listing them for Adam.
+1. **Read** `MEMORY.md`, `USER.md`, the last 7 daily notes and the last 7 inbox files. `/jorah-memory` lists the recent saves with tag and file:line.
+2. **Promotion candidates.** Don't copy lines into `MEMORY.md` or `USER.md` yourself: the guard checks every added `adam-said` line against what Adam typed in this chat, so a copied line is blocked. Instead list, numbered, each daily-note or inbox line tagged `adam-said` that `MEMORY.md` doesn't already say, with file:line and where it would go (`MEMORY.md` for a fact, `USER.md` for a directive). Adam answers "keep N" and types the fact or directive in his own words; you then add it with his words and `[src: adam-said · <today>]`. Never upgrade an `observed` or `inferred` line to `adam-said`.
+3. **Merge duplicates.** Two lines that say the same thing: keep the one in Adam's clearer words, delete the other. Deleting is allowed in Adam's typed turn; don't edit the kept line.
+4. **Contradictions.** Never edit an old line to mark it (an edited line counts as new and is checked against this chat's words, and old untagged lines have no tag to mark). When a newer `adam-said` line contradicts an older one, list the pair, numbered. On Adam's typed "forget N", delete the older line; the newer one stays as it is. Until then, say in your report that both exist.
+5. **Make room.** If `MEMORY.md` would pass 6,000 characters or a daily note 2,000, list the lines you would merge or remove, numbered, and remove them only on Adam's typed "forget N".
 6. **List for Adam,** numbered, without changing them: every `observed` and `inferred` line from the week, with file and line. He says "keep N" (you write it in his words as `adam-said` only if he types it), "forget N" or nothing.
-7. **Report** in a few lines: promoted, merged, superseded, removed (each with file:line), and the numbered list from step 6.
+7. **Report** in a few lines: merged and removed (each with file:line), what Adam kept, and the numbered lists from steps 2, 4, 5 and 6.
 
 ## Never
 

@@ -653,7 +653,7 @@ final class VoiceEngine: NSObject, URLSessionWebSocketDelegate {
         onLevel?(level)
     }
 
-    /// Loudness from 0 to 1, for the orb only.
+    /// Loudness from 0 to 1, for the session mic-level log and `onLevel`.
     private static func level(_ samples: UnsafePointer<Int16>, count: Int) -> Float {
         guard count > 0 else { return 0 }
         var sum: Float = 0

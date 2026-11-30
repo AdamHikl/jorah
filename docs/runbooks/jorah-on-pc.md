@@ -93,7 +93,7 @@ The HUD's COMMAND view has a PC panel: CPU and its temperature, RAM, GPU with te
 
 ## Approval cards in the Mac HUD, 2026-11-21
 
-The Mac HUD (`clients/mac-hud`, ADR 0007) shows Jorah's plugin approval cards above the orb, with Allow once and Deny only. Telegram still gets every card, and the first answer wins. The HUD device holds `operator.read`, `operator.write` and `operator.approvals`, granted at 11:29 through "Ask for card access" and `devices approve` on Adam's request.
+The Mac HUD (`clients/mac-hud`, ADR 0007) shows Jorah's plugin approval cards above the state line, with Allow once and Deny only. Telegram still gets every card, and the first answer wins. The HUD device holds `operator.read`, `operator.write` and `operator.approvals`, granted at 11:29 through "Ask for card access" and `devices approve` on Adam's request.
 
 **Live test passed** [measured on the PC]: Adam allowed two `toolbox_install` cards in the HUD. uv 0.13.8 (`tb-9f96fe897d`) was approved and installed at 13:44, and its smoke test printed `uv 0.13.8`. ripgrep (`tb-da7bd38a1b`) was approved and installed at 13:57:44, and its SHA-256 and GitHub digest matched. Not tested: cards from turns started in Telegram or by voice appearing in the HUD.
 

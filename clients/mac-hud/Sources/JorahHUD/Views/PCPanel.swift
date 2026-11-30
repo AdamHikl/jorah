@@ -8,9 +8,13 @@ struct PCPanel: View {
     @Environment(HUDModel.self) private var model
 
     var body: some View {
+        // A new reading redraws this through the model. The one change that comes with time alone,
+        // a reading turning 10 s old, gets one redraw of its own instead of a timer every second.
+        let goesStale = model.pcStatsAsOf.map { [$0.addingTimeInterval(10.1)] } ?? []
+        let _ = (model.pcStats, model.pcStatsError)
         HUDPanel(title: "PC", asOf: model.pcStatsAsOf, isDemo: model.isDemo) {
-            TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                if let stats = model.freshPCStats(at: timeline.date) {
+            TimelineView(.explicit(goesStale)) { _ in
+                if let stats = model.freshPCStats(at: Date()) {
                     rows(stats)
                 } else {
                     UnknownText(text: model.pcStatsError.map { "unknown: \($0)" } ?? "unknown: no reading yet")

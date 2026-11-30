@@ -209,12 +209,17 @@ struct CoreView: View {
     var body: some View {
         VStack(spacing: 6) {
             ApprovalsPanel()
-            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            // The animated orb that stood here was removed: it redrew 60 times a second and cost
+            // the Mac 34–57% CPU. The state is written instead; "Cut off" is in the voice bar.
+            Spacer(minLength: 0)
+            // Every input of the state is observed, so a change redraws this at once. The one change
+            // that comes with time alone, "REPLYING" ending 1.5 s after the last reply text, gets one
+            // redraw of its own instead of a timer every half second.
+            let replyEnds = model.lastDeltaAt.map { [$0.addingTimeInterval(1.6)] } ?? []
+            let _ = model.orbState
+            TimelineView(.explicit(replyEnds)) { _ in
                 let state = model.orbState
                 VStack(spacing: 6) {
-                    OrbView(state: state, level: model.voiceState.isSessionOpen ? model.voiceLevel : 0)
-                        .onTapGesture { model.voice.interrupt() }
-                        .help("While Jorah is speaking, click to cut him off")
                     Text(state.rawValue)
                         .font(.system(size: 15, weight: .semibold, design: .monospaced))
                         .tracking(5)
@@ -228,6 +233,7 @@ struct CoreView: View {
             if case .failed(let reason) = model.phase {
                 Text(reason).font(Theme.mono(11)).foregroundStyle(Theme.red).multilineTextAlignment(.center)
             }
+            Spacer(minLength: 0)
             VoiceBar()
             if let full = model.fullReply {
                 FullReplyCard(text: full) { model.fullReply = nil }

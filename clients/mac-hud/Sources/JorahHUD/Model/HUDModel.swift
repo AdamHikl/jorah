@@ -145,7 +145,6 @@ final class HUDModel {
 
     // Voice
     var voiceState: VoiceEngine.State = .off
-    var voiceLevel: Double = 0
     var voiceError: String?
     var lastHeard: String?
     /// The last few words the wake listener heard on this Mac. Memory only, cleared when it stops.
@@ -449,11 +448,6 @@ final class HUDModel {
         voice.onWakeHeard = { [weak self] text in
             guard let self, self.voiceState == .waitingForWake else { return }
             self.wakeHeard = text
-        }
-        voice.onLevel = { [weak self] level in
-            guard let self else { return }
-            // Rise at once, fall gently, so the orb does not flicker.
-            self.voiceLevel = max(Double(level), self.voiceLevel * 0.82)
         }
         voice.onHeard = { [weak self] text, room in
             self?.lastHeard = text

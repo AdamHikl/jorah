@@ -72,9 +72,19 @@ The mic is open only while `mac-ear` runs, and its terminal shows `● MIC OPEN`
 By default, spoken turns go to `agent:main:main` (the same session Telegram uses), so clients that send no `session_key` (`mac-ear`, the iPhone path, older HUDs) behave unchanged.
 
 - A client may pass `"session_key"` in `hello` or switch mid-session with `{"type":"session","session_key":S}` (answered with `{"type":"session","session_key":S,"ok":B}`).
-- Allowed keys are `agent:main:main` and `agent:main:dashboard:<uuid>` (lower-case hex UUID with dashes, exact match). Anything else or a missing key in `hello` defaults to `agent:main:main`; a disallowed key in `session` is refused (`ok: false`) and the current key stays unchanged.
+- Allowed keys are `agent:main:main`, `agent:main:dashboard:<uuid>` (lower-case hex UUID with dashes, exact match) and a registered project room's `agent:<room>:main` (below). Anything else or a missing key in `hello` defaults to `agent:main:main`; a disallowed key in `session` is refused (`ok: false`) and the current key stays unchanged.
 - A turn already running keeps the key it started with (both for the Gateway request and approval-card matching), and the Gateway warm-up always uses `agent:main:voice-warmup`.
-- Session key UUIDs are never logged (logs only say `session: main`, `session: hud-conversation`, or `session: refused`).
+- Session key UUIDs are never logged (logs only say `session: main`, `session: hud-conversation`, `session: room:<id>`, or `session: refused`).
+
+### Project rooms (issue #37)
+
+A project room is its own OpenClaw agent, and its main session `agent:<room>:main` is where Adam talks about that project. The registry is `config/rooms.json`, deployed to `/opt/jorah/config/rooms.json` (`--rooms-file`); jorah-guard reads the same file and decides what a room may do. The server reads it once at start and logs `rooms: arm` or `rooms: none`. A missing or invalid file means no rooms.
+
+- A turn that starts with a room's name or alias goes to that room for that turn only, with the name taken off the front: "Arm, what's the status?" sends "what's the status?" to `agent:arm:main`. The next turn goes to the session's own key again.
+- Accepted forms (#36 open question 6): "Arm, …", "Arm: …", "Arm. …", "arm …", "arm room, …". A word that only begins with the name ("armchair", "arm's") is not a room, and a name with nothing after it stays with the session's own chat. A name two rooms share routes to neither.
+- The request names the room's agent (`model: "openclaw/arm"`) and key, so the room's own run replies. It is still a spoken turn: the guard keeps voice rules in a room.
+- The turn key is the room's, so the room's cards are spoken and confirmed by voice like main's. A card from main during a room turn is not this turn's.
+- The `heard` message carries `"room": "arm"`, and the turn's log line `"room": "arm"`; the words are never logged.
 
 ## Confirming cards by voice
 

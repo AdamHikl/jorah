@@ -61,11 +61,11 @@ The answers also settle the live config and how the voice and HUD code will rout
 - **On jorah-dev [measured]:** the room's rules-file card got "no approval route", even with `approvals.plugin` enabled, mode `session` and `agentFilter ["main","arm"]`. No approval client was connected: the HUD pairs only with the live Gateway.
 - **The forwarder [source]:** `approvals.plugin` in mode `session` sends a card only to the chat channel the turn came from (`resolveExecApprovalSessionTargetAsync`, from the turn's source channel and `to`). A webchat turn has no such channel; HUD and voice turns are webchat. `agentFilter` decides only which agents' Telegram turns get cards forwarded. Telegram stays on main in stage 1, so adding `arm` changes nothing. Leave it at `["main"]` [config read: live is `enabled`, `session`, `["main"]`].
 - **Approval clients [source]:** a card goes to every connected client that can deliver approvals and may see it (`canDeliverApprovals`, `isApprovalRecordVisibleToClient`). The HUD, with `operator.approvals`, sees cards raised from its own device's turns and cards with no requester. Neither check looks at the agent id. So a room card from HUD typing reaches the HUD's list exactly as main's cards do. Acceptance confirms it.
-- **Voice [source]:** jorah-voice has its own approval client and answers only cards whose `sessionKey` equals the turn's key (`session.py` 392). The voice change must set the turn key to `agent:arm:main` for a room turn. Then the room's spoken cards work by the same match.
+- **Voice [source]:** jorah-voice has its own approval client and answers only cards whose `sessionKey` equals the turn's key (`session.py` 395). The voice change sets the turn key to `agent:arm:main` for a room turn, so the room's spoken cards work by the same match [tested: `test_session_confirm.py`].
 
 ## Voice route [source]
 
-Chat Completions picks the agent from `model: "openclaw/<agentId>"`. It picks the session from `x-openclaw-session-key`, which must belong to that agent. A room turn sends `model: "openclaw/arm"` and `x-openclaw-session-key: agent:arm:main`. The reply streams back from the room's own run, and main's model never runs. This was not measured on jorah-dev, because it needs jorah-dev's Gateway token and a build session never reads tokens. Live acceptance covers it.
+Chat Completions picks the agent from `model: "openclaw/<agentId>"`. It picks the session from `x-openclaw-session-key`, which must belong to that agent. A room turn sends `model: "openclaw/arm"` and `x-openclaw-session-key: agent:arm:main` (`brain.build_request`, from the key's agent) [tested]. Routing, the accepted forms and the log are in `services/jorah-voice/README.md`, "Project rooms". The reply streams back from the room's own run, and main's model never runs. This was not measured on jorah-dev, because it needs jorah-dev's Gateway token and a build session never reads tokens. Live acceptance covers it.
 
 ## File tools stay in the workspace [measured + config read]
 
@@ -102,6 +102,7 @@ The proposal in the issue stands: **one place per project, the room.** The runne
 | Source (guard) | Done: `8a90b40` |
 | Tests | Pass: guard total 236; `just check` |
 | jorah-dev | Done here: fence, no shell, writes, card, isolation |
-| Voice code, HUD code | Not started |
+| Voice code | Done: source and tests (`services/jorah-voice`, 210 tests); not deployed |
+| HUD code | Not started |
 | Live deploy, live config | Not done; each needs Adam's yes |
 | Adam's acceptance | Not done ("arm: status" in the HUD and by voice) |

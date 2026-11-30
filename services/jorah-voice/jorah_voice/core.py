@@ -465,20 +465,27 @@ _DASHBOARD_SESSION_RE = re.compile(
 )
 
 
-def resolve_session_key(key):
-    """Return `key` if it is `agent:main:main` or `agent:main:dashboard:<uuid>` (lower-case hex),
-    otherwise `agent:main:main`."""
-    if isinstance(key, str) and (key == SESSION_KEY or _DASHBOARD_SESSION_RE.fullmatch(key)):
+def resolve_session_key(key, rooms=None):
+    """Return `key` if it is `agent:main:main`, `agent:main:dashboard:<uuid>` (lower-case hex) or a
+    registered room's `agent:<room>:main` (issue #37), otherwise `agent:main:main`."""
+    if isinstance(key, str) and (key == SESSION_KEY or _DASHBOARD_SESSION_RE.fullmatch(key)
+                                 or (rooms is not None and rooms.for_key(key) is not None)):
         return key
     return SESSION_KEY
 
 
+_ROOM_KEY_RE = re.compile(r"agent:([a-z][a-z0-9-]{0,39}):main")
+
+
 def session_log_label(key):
     """Safe log label for a resolved session key; never includes any UUID."""
-    return "main" if key == SESSION_KEY else "hud-conversation"
+    if key == SESSION_KEY:
+        return "main"
+    room = _ROOM_KEY_RE.fullmatch(key) if isinstance(key, str) else None
+    return f"room:{room.group(1)}" if room else "hud-conversation"
 
 
-def parse_hello(message, expected_token):
+def parse_hello(message, expected_token, rooms=None):
     """Check a client's first message. Returns its options, or None if it isn't allowed in."""
     if not isinstance(message, str):
         return None
@@ -507,5 +514,5 @@ def parse_hello(message, expected_token):
         # session closed from here for a dropped line, retries, then falls back to Apple speech
         # and the system voice (2026-11-11). Windows and goodbyes put it on standby instead.
         "client_ends": hello.get("client_ends") is True,
-        "session_key": resolve_session_key(hello.get("session_key")),
+        "session_key": resolve_session_key(hello.get("session_key"), rooms),
     }

@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from jorah_voice.brain import TURN_NOTE, BrainError, JorahBrain, build_request, read_gateway_token, sse_text
+from jorah_voice.brain import TURN_NOTE, BrainError, JorahBrain, agent_of, build_request, read_gateway_token, sse_text
 
 
 def chunk(text):
@@ -30,6 +30,24 @@ class Request(unittest.TestCase):
         # The long-reply format rides in the turn itself: the system note alone was ignored (2026-11-19).
         self.assertIn("Full message:", TURN_NOTE)
         self.assertEqual([m["role"] for m in sent["messages"]], ["system", "user"])
+
+    def test_a_room_turn_names_the_rooms_agent_and_key(self):
+        # Chat Completions runs the agent the model names, and the key must belong to it (issue #37).
+        headers, body = build_request("status", "t0ken", "agent:arm:main")
+        sent = json.loads(body)
+        self.assertEqual(headers["x-openclaw-session-key"], "agent:arm:main")
+        self.assertEqual(sent["model"], "openclaw/arm")
+        # Still a spoken turn to the guard: voice rules apply in a room too.
+        self.assertEqual(headers["x-openclaw-message-channel"], "webchat")
+        self.assertEqual(sent["messages"][-1]["content"], TURN_NOTE + "status")
+
+    def test_agent_of_a_key(self):
+        self.assertEqual(agent_of("agent:main:main"), "main")
+        self.assertEqual(agent_of("agent:main:dashboard:01234567-89ab-cdef-0123-456789abcdef"), "main")
+        self.assertEqual(agent_of("agent:main:voice-warmup"), "main")
+        self.assertEqual(agent_of("agent:arm:main"), "arm")
+        for odd in (None, "", "main", "agent:", "agent:ARM:main", "agent::main", 42):
+            self.assertEqual(agent_of(odd), "main", repr(odd))
 
 
 class Parsing(unittest.TestCase):

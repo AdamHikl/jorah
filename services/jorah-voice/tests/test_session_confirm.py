@@ -13,6 +13,7 @@ from jorah_voice.approvals import ApprovalsClient, ApprovalsError
 from jorah_voice.core import parse_hello
 from jorah_voice.identity import Verdict
 from jorah_voice.passphrase import PASSPHRASE_FILE, PhraseStore
+from jorah_voice.rooms import parse_rooms
 from jorah_voice.server import handle_phrase_message, resolve_voice_confirm, run_settings_connection
 from jorah_voice.session import (
     APPROVALS_UNAVAILABLE_LINE,
@@ -163,7 +164,7 @@ class ConfirmSessionFlow(unittest.IsolatedAsyncioTestCase):
 
     def build(self, *, text="Save that plant needs water.", deltas=("Saving it.",), gate=None,
               speaker_verdict=Verdict("adam", 2.0, ">=0.7"), approvals=None, voice_confirm=True,
-              session_key="agent:main:main"):
+              session_key="agent:main:main", rooms=None):
         self.sent = []
         self.logs = []
         self.now = [10.0]
@@ -199,6 +200,7 @@ class ConfirmSessionFlow(unittest.IsolatedAsyncioTestCase):
             approvals=self.approvals,
             voice_confirm=voice_confirm,
             session_key=session_key,
+            rooms=rooms,
         )
         return self.session
 
@@ -490,6 +492,38 @@ class ConfirmSessionFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.brain.prompts, ["What is the weather in Bratislava?"])
         self.assertIn({"type": "heard", "text": "What is the weather in Bratislava?"}, self.sent)
         self.assertEqual(self.speaker.lines, ["Saving it."])
+
+    async def test_a_room_turns_card_is_answered_by_voice_and_mains_is_not(self):
+        # Issue #37: "Arm, …" runs in agent:arm:main, so the arm room's card is this turn's card.
+        rooms, _ = parse_rooms({"version": 1, "rooms": {"arm": {}}})
+        self.build(rooms=rooms)
+        await self.say("Arm, save that the build is green.")
+        await self.settle()
+        self.assertEqual(self.brain.session_keys, ["agent:arm:main"])
+        self.assertEqual(self.brain.prompts, ["save that the build is green."])
+
+        await self.approvals.push_request(make_card(card_id="main-card", session_key="agent:main:main", created_at_ms=1000500))
+        await self.settle()
+        self.assertEqual([m for m in self.sent if m["type"] == "card"], [])
+
+        await self.approvals.push_request(make_card(card_id="plugin:arm", session_key="agent:arm:main", created_at_ms=1000500))
+        await self.settle()
+        self.assertEqual([c["id"] for c in self.sent if c["type"] == "card"], ["plugin:arm"])
+
+    async def test_after_a_room_turn_the_next_turns_cards_are_mains_again(self):
+        rooms, _ = parse_rooms({"version": 1, "rooms": {"arm": {}}})
+        self.build(rooms=rooms)
+        await self.say("Arm, status.")
+        await self.settle()
+        await self.say("Save that the plant needs water.")
+        await self.settle()
+        self.assertEqual(self.brain.session_keys, ["agent:arm:main", "agent:main:main"])
+        await self.approvals.push_request(make_card(card_id="late-arm", session_key="agent:arm:main", created_at_ms=1000500))
+        await self.settle()
+        self.assertEqual([m for m in self.sent if m["type"] == "card"], [])
+        await self.approvals.push_request(make_card(card_id="plugin:main", created_at_ms=1000500))
+        await self.settle()
+        self.assertEqual([c["id"] for c in self.sent if c["type"] == "card"], ["plugin:main"])
 
     async def test_card_matching_uses_the_turns_actual_session_key(self):
         dash1 = "agent:main:dashboard:01234567-89ab-cdef-0123-456789abcdef"

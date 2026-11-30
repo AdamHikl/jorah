@@ -14,6 +14,7 @@ from .core import (FollowUp, IdleClock, LastFullMessage, MIC_RATE, OverviewSplit
                    SentenceChunker, TurnEnd, clean_for_speech, classify, join_waiting, percentile,
                    resolve_session_key, session_log_label, speakable_sentences)
 from .identity import Verdict
+from .rooms import Rooms
 
 BLOCK_SECONDS = 0.1
 # After the far end has played the last audio, wait this much longer before listening again: the
@@ -102,7 +103,7 @@ class VoiceSession:
                  follow_up=False, input_rate=16000, filler_seconds=None, client_ends=False,
                  stream_speech=True, log=None, shows_full=False, full_store=None, spoken_words=SPOKEN_WORDS,
                  speaker_check=None, phrase_store=None, approvals=None, voice_confirm=True,
-                 session_key=SESSION_KEY, wall_clock=time.time):
+                 session_key=SESSION_KEY, wall_clock=time.time, rooms=None):
         self._ears = ears
         self._listener = listener
         self._speaker = speaker
@@ -147,7 +148,9 @@ class VoiceSession:
         self._phrase_store = phrase_store
         self._approvals = approvals
         self._voice_confirm = bool(voice_confirm)
-        self._session_key = resolve_session_key(session_key)
+        # Project rooms (issue #37): "Arm, …" sends that one turn to agent:arm:main.
+        self._rooms = rooms if rooms is not None else Rooms()
+        self._session_key = resolve_session_key(session_key, self._rooms)
         self._wall_clock = wall_clock
 
         self._turn_in_flight = False
@@ -503,7 +506,7 @@ class VoiceSession:
         if self.closed:
             return
         raw_key = msg.get("session_key")
-        if isinstance(raw_key, str) and resolve_session_key(raw_key) == raw_key:
+        if isinstance(raw_key, str) and resolve_session_key(raw_key, self._rooms) == raw_key:
             self._session_key = raw_key
             self._log(f"session: {session_log_label(raw_key)}")
             await self._send_json({"type": "session", "session_key": raw_key, "ok": True})
@@ -740,7 +743,12 @@ class VoiceSession:
             await self._state("listening")
             return
         self._idle.touch()
-        await self._send_json({"type": "heard", "text": text})
+        # A room's name in front sends this turn, and only this one, to that room, without the name.
+        room, room_text = self._rooms.route(text) if kind == "talk" else (None, text)
+        heard = {"type": "heard", "text": text}
+        if room is not None:
+            heard["room"] = room.id
+        await self._send_json(heard)
         if kind in ("stop", "cancel"):
             self._replied("")
             await self._state("listening")
@@ -770,6 +778,12 @@ class VoiceSession:
             marks["speaker"] = verdict.kind
             if verdict.bucket is not None:
                 marks["bucket"] = verdict.bucket
+        if room is not None:
+            # Which room, never the words. The turn key also lets the room's cards be answered by voice.
+            turn_key, text = room.key, room_text
+            marks["room"] = room.id
+        elif self._rooms.for_key(turn_key) is not None:
+            marks["room"] = self._rooms.for_key(turn_key).id
         self._turn_in_flight = True
         self._turn_session_key = turn_key
         self._turn_started_ms = self._wall_clock() * 1000.0

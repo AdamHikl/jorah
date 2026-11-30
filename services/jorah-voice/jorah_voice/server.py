@@ -10,6 +10,7 @@ from . import models
 from .core import LastFullMessage, TurnEnd, parse_hello, session_log_label
 from .identity import CENTROIDS_FILE, DEFAULT_VOICEPRINT_DIR, THRESHOLDS_FILE, SherpaExtractor, SpeakerCheck
 from .passphrase import PhraseStore
+from .rooms import DEFAULT_ROOMS_FILE, load_rooms
 
 DEFAULT_PORT = 43210
 HELLO_SECONDS = 5
@@ -100,6 +101,11 @@ async def serve(args):
     from .speech import Ears, Listener, Speaker, warm_up
 
     token = read_token(args.token_file)
+    # Project rooms (issue #37), read once at start. Missing or invalid means every turn goes to main.
+    rooms, room_errors = load_rooms(args.rooms_file)
+    for error in room_errors:
+        print(f"rooms: {error}", flush=True)
+    print(f"rooms: {', '.join(rooms.ids) if rooms else 'none'}", flush=True)
     if not 0 < args.early_pause <= args.finished_pause <= args.unfinished_pause:
         raise SystemExit("need 0 < --early-pause <= --finished-pause <= --unfinished-pause")
     turn_end = TurnEnd(args.finished_pause, args.unfinished_pause)
@@ -165,7 +171,7 @@ async def serve(args):
 
     async def handler(ws):
         try:
-            hello = parse_hello(await asyncio.wait_for(ws.recv(), HELLO_SECONDS), token)
+            hello = parse_hello(await asyncio.wait_for(ws.recv(), HELLO_SECONDS), token, rooms)
         except (asyncio.TimeoutError, ConnectionClosed):
             return
         if hello is None:
@@ -209,6 +215,7 @@ async def serve(args):
                 approvals=approvals,
                 voice_confirm=voice_confirm,
                 session_key=hello["session_key"],
+                rooms=rooms,
             )
             await ws.send(json.dumps({"type": "ready", "sample_rate": speaker.sample_rate}))
             watcher = asyncio.create_task(session.watch())
@@ -256,6 +263,8 @@ def main():
     parser.add_argument("--voice", default=models.DEFAULT_VOICE)
     parser.add_argument("--speed", type=float, default=models.DEFAULT_SPEED)
     parser.add_argument("--gateway-url", default="http://127.0.0.1:43181/v1/chat/completions")
+    parser.add_argument("--rooms-file", default=DEFAULT_ROOMS_FILE,
+                        help="project rooms (config/rooms.json); missing or invalid means every turn goes to main")
     parser.add_argument("--gateway-token-file", default=os.path.expanduser("~/.config/jorah-voice/gateway-token"))
     parser.add_argument("--voiceprint-dir", default=str(DEFAULT_VOICEPRINT_DIR),
                         help="folder holding centroids.json, thresholds.json, and passphrase.json")

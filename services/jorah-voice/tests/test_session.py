@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from jorah_voice.brain import BrainError
 from jorah_voice.core import TurnEnd, parse_hello
+from jorah_voice.rooms import parse_rooms
 from jorah_voice.session import (FAILURE_LINE, NO_FULL_LINE, ON_SCREEN_LINE, READ_ALL_HINT, SPOKEN_WORDS,
                                 VoiceSession)
 
@@ -577,6 +578,12 @@ class Hello(unittest.TestCase):
                 "agent:main:main",
             )
 
+    def test_a_rooms_key_in_hello_only_when_registered(self):
+        rooms, _ = parse_rooms({"version": 1, "rooms": {"arm": {}}})
+        hello = self.hello(token=self.TOKEN, session_key="agent:arm:main")
+        self.assertEqual(parse_hello(hello, self.TOKEN, rooms)["session_key"], "agent:arm:main")
+        self.assertEqual(parse_hello(hello, self.TOKEN)["session_key"], "agent:main:main")
+
     def test_a_client_with_a_screen_says_so(self):
         hello = parse_hello(self.hello(token=self.TOKEN, shows_full=True), self.TOKEN)
         self.assertTrue(hello["shows_full"])
@@ -884,3 +891,62 @@ class SessionSwitching(unittest.IsolatedAsyncioTestCase):
         await h.say()
         await h.settle()
         self.assertEqual(brain.session_keys, [self.DASH1, self.DASH2])
+
+
+class Rooms(unittest.IsolatedAsyncioTestCase):
+    """Issue #37: "Arm, …" sends that one turn to agent:arm:main, without the name."""
+
+    def setUp(self):
+        self.rooms, errors = parse_rooms({"version": 1, "rooms": {"arm": {"aliases": ["arm room"]}}})
+        self.assertEqual(errors, [])
+
+    async def test_a_room_prefix_sends_that_turn_only_to_the_room(self):
+        logs = []
+        h = Harness(text="Arm, what's the status?", log=logs.append, rooms=self.rooms)
+        await h.say()
+        await h.settle()
+        self.assertEqual(h.brain.session_keys, ["agent:arm:main"])
+        self.assertEqual(h.brain.prompts, ["what's the status?"])
+        heard = [m for m in h.sent if m["type"] == "heard"]
+        self.assertEqual(heard, [{"type": "heard", "text": "Arm, what's the status?", "room": "arm"}])
+
+        h.listener.text = "And what's on today?"
+        await h.say()
+        await h.settle()
+        self.assertEqual(h.brain.session_keys, ["agent:arm:main", "agent:main:main"])
+        self.assertEqual(h.brain.prompts[-1], "And what's on today?")
+        self.assertNotIn("room", [m for m in h.sent if m["type"] == "heard"][-1])
+
+        # The log names the room, never the words.
+        turns = [json.loads(line[len("turn: "):]) for line in logs if line.startswith("turn: ")]
+        self.assertEqual([t.get("room") for t in turns], ["arm", None])
+        self.assertFalse(any("status" in line or "today" in line for line in logs))
+
+    async def test_without_rooms_or_without_a_prefix_the_turn_goes_to_main_unchanged(self):
+        for text, rooms in [("Arm, status", None), ("Armchair delivery, when?", self.rooms),
+                            ("Arm.", self.rooms), ("Tell arm to wait", self.rooms)]:
+            h = Harness(text=text, rooms=rooms)
+            await h.say()
+            await h.settle()
+            self.assertEqual(h.brain.session_keys, ["agent:main:main"], text)
+            self.assertEqual(h.brain.prompts, [text], text)
+
+    async def test_a_control_word_is_never_sent_to_a_room(self):
+        h = Harness(text="stop", rooms=self.rooms)
+        await h.say()
+        await h.settle()
+        self.assertEqual(h.brain.prompts, [])
+
+    async def test_a_hud_room_pane_may_open_voice_in_the_room(self):
+        logs = []
+        h = Harness(text="What's left?", session_key="agent:arm:main", rooms=self.rooms, log=logs.append)
+        await h.say()
+        await h.settle()
+        self.assertEqual(h.brain.session_keys, ["agent:arm:main"])
+        await h.session.handle_session_message({"type": "session", "session_key": "agent:main:main"})
+        await h.session.handle_session_message({"type": "session", "session_key": "agent:arm:main"})
+        self.assertEqual(h.sent[-1], {"type": "session", "session_key": "agent:arm:main", "ok": True})
+        self.assertIn("session: room:arm", logs)
+        # An unregistered room's key is refused like any other.
+        await h.session.handle_session_message({"type": "session", "session_key": "agent:leg:main"})
+        self.assertEqual(h.sent[-1]["ok"], False)

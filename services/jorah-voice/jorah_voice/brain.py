@@ -1,4 +1,5 @@
-"""The thinking step: each thing Adam says goes to Jorah's main session through the Gateway.
+"""The thinking step: each thing Adam says goes to Jorah's main session through the Gateway, or to a
+project room's own session (issue #37) when the turn starts with the room's name.
 
 Jorah keeps the conversation, the memory and the tools, so this sends only the latest words and
 streams the reply back. It uses the Gateway's Chat Completions endpoint, which must be switched
@@ -7,6 +8,7 @@ on with `gateway.http.endpoints.chatCompletions.enabled`, and the Gateway's own 
 
 import http.client
 import json
+import re
 import threading
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -14,6 +16,7 @@ from urllib.parse import urlsplit
 GATEWAY_URL = "http://127.0.0.1:43181/v1/chat/completions"
 SESSION_KEY = "agent:main:main"
 TOKEN_FILE = Path.home() / ".config" / "jorah-voice" / "gateway-token"
+_AGENT_OF_KEY = re.compile(r"agent:([a-z][a-z0-9-]{0,39}):")
 
 VOICE_NOTE = """Adam is talking to you out loud, and only the start of your reply is read aloud.
 If the answer fits in about 35 words, just say it: plain sentences, no lists, markdown, links, code or emoji.
@@ -46,8 +49,15 @@ def read_gateway_token(path=TOKEN_FILE):
     return token
 
 
+def agent_of(session_key):
+    """The agent a session key belongs to: `agent:arm:main` is arm's. Anything else is main's."""
+    found = _AGENT_OF_KEY.match(session_key) if isinstance(session_key, str) else None
+    return found.group(1) if found else "main"
+
+
 def build_request(text, token, session_key=SESSION_KEY):
-    """Return the headers and body for one spoken turn."""
+    """Return the headers and body for one spoken turn. The model names the key's agent, because
+    Chat Completions runs the agent named there and the session key must belong to it."""
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
@@ -59,7 +69,7 @@ def build_request(text, token, session_key=SESSION_KEY):
         "x-openclaw-message-channel": "webchat",
     }
     body = {
-        "model": "openclaw/main",
+        "model": f"openclaw/{agent_of(session_key)}",
         "stream": True,
         "messages": [{"role": "system", "content": VOICE_NOTE}, {"role": "user", "content": TURN_NOTE + text}],
     }

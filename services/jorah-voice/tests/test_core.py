@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from jorah_voice.core import (IdleClock, SentenceChunker, TurnEnd, classify, clean_for_speech, percentile,
                              resolve_session_key, session_log_label, sounds_finished)
+from jorah_voice.rooms import parse_rooms
 
 
 class Classify(unittest.TestCase):
@@ -284,3 +285,14 @@ class SessionKey(unittest.TestCase):
         )
         for candidate in bad:
             self.assertEqual(resolve_session_key(candidate), "agent:main:main", repr(candidate))
+
+    def test_a_registered_rooms_main_key_is_allowed(self):
+        rooms, _ = parse_rooms({"version": 1, "rooms": {"arm": {"aliases": ["arm room"]}}})
+        self.assertEqual(resolve_session_key("agent:arm:main", rooms), "agent:arm:main")
+        self.assertEqual(session_log_label("agent:arm:main"), "room:arm")
+        # Without the registry, or for any other session of the room's agent, it is main.
+        self.assertEqual(resolve_session_key("agent:arm:main"), "agent:main:main")
+        for bad in ("agent:arm:dashboard:01234567-89ab-cdef-0123-456789abcdef", "agent:arm:main:x",
+                    "agent:leg:main", "AGENT:arm:main", "agent:arm:main "):
+            self.assertEqual(resolve_session_key(bad, rooms), "agent:main:main", repr(bad))
+        self.assertEqual(resolve_session_key("agent:main:main", rooms), "agent:main:main")

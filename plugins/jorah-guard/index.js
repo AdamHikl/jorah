@@ -13,6 +13,7 @@ import { agentRunRequester, childSession, decide, hudKind, localTime, isExtensio
 import { eligible, runSecondCheck, secondSettings } from "./lib/second.js";
 import { findUrls, linkHygiene, normalise, onSiteAllowlist, ownTypedText, seenForms, strings, withoutTracking, writtenTokens } from "./lib/urls.js";
 import { loadSites } from "./lib/sites.js";
+import { parseRooms } from "./lib/rooms.js";
 
 const PRIORITY = 1000;
 // The hook's own budget (OpenClaw's default is 15 s, and a timeout blocks the call): the second
@@ -41,6 +42,18 @@ function promptText(prompt) {
   return strings(prompt).join("\n");
 }
 
+// Project rooms (lib/rooms.js, issue #37). No roomsFile: no rooms. A file that can't be read or
+// parsed gives no rooms either, which is the safe side: a room's agent then gets main's rules for
+// its own actions and its chat counts as not Adam's own (cards, no cross-repo push).
+function loadRooms(file, mainWorkspace) {
+  if (!file) return { rooms: new Map(), errors: [] };
+  try {
+    return parseRooms(JSON.parse(readFileSync(file, "utf8")), { mainWorkspace });
+  } catch (e) {
+    return { rooms: new Map(), errors: [`rooms file unreadable: ${e?.code ?? e?.name ?? "error"}`] };
+  }
+}
+
 function loadMatrix(file) {
   try {
     const m = JSON.parse(readFileSync(file, "utf8"));
@@ -63,6 +76,10 @@ export default {
       // ADR 0011 (Adam, 2026-11-26): typing in the Mac HUD counts as Adam's own chat. false = off.
       hudTypingIsAdam: cfg.hudTypingIsAdam !== false,
     };
+    // Read once: a new room needs a Gateway restart anyway (its agents.entries change).
+    const loadedRooms = loadRooms(cfg.roomsFile, settings.workspace);
+    settings.rooms = loadedRooms.rooms;
+    if (loadedRooms.errors.length) api.logger.warn(`jorah-guard: rooms: ${loadedRooms.errors.join("; ")}`);
     const matrixFile = cfg.matrixFile ?? "/opt/jorah/config/permission-matrix.json";
     // Site readers (lib/sites.js): the site files and the private file, re-read every 30 s so a new
     // site needs no restart. A broken file disables only that site; errors are logged once each.
@@ -223,7 +240,7 @@ export default {
         const spawnCall = event?.toolCallId ?? ctx?.toolCallId;
         let cleanSpawn = false;
         if (tool === "sessions_spawn" && matrix && isExtensionAgent(matrix, event?.params?.agentId) && d.verdict !== "block" && typeof spawnCall === "string") {
-          const pro = proactiveRun({ ctx: ctx ?? {}, run, matrix, parentOf: (k) => state.parentOf(k) });
+          const pro = proactiveRun({ ctx: ctx ?? {}, run, matrix, parentOf: (k) => state.parentOf(k), settings });
           cleanSpawn = !taintedBefore && !pro.proactive;
           extensionSpawns.set(spawnCall, { clean: cleanSpawn, why: taintedBefore ? before.source : pro.why });
           if (extensionSpawns.size > 200) extensionSpawns.delete(extensionSpawns.keys().next().value);
@@ -252,7 +269,7 @@ export default {
         const key = ctx?.sessionKey;
         if (d.second && eligible({
           d, before, settings: sc,
-          proactive: proactiveRun({ ctx: ctx ?? {}, run, matrix: matrix ?? {}, parentOf: (k) => state.parentOf(k) }),
+          proactive: proactiveRun({ ctx: ctx ?? {}, run, matrix: matrix ?? {}, parentOf: (k) => state.parentOf(k), settings }),
           careful: state.careful(), frozen: state.frozen(), typed: state.typedOf(key),
           hasModel: typeof api.runtime?.llm?.complete === "function",
         })) {

@@ -53,6 +53,10 @@
         },
         "description": "Session keys that can be clean (Adam's own chat)"
       },
+      "roomsFile": {
+        "type": "string",
+        "description": "config/rooms.json: project rooms (issue #37). Unset or unreadable means no rooms"
+      },
       "sitesDir": {
         "type": "string",
         "description": "config/sites: one file per signed-in site the site reader may read"

@@ -8,6 +8,7 @@ import { posix } from "node:path";
 import { forbidden, linkHygiene, normalise, onSiteAllowlist, urlCores, urlsIn, writtenTokens } from "./urls.js";
 import { siteDecision } from "./sites.js";
 import { isWrapper, unwrap } from "./wrapper.js";
+import { isRoomChat, roomFence, roomFor } from "./rooms.js";
 
 const CARD_MAX = 500;
 export const VOICE_CARD_HINT = "Say 'yes, go ahead' or tap here.";
@@ -25,7 +26,12 @@ export const isConsultAgent = (matrix, agentId) => (matrix?.consultAgents ?? [])
 export const isExtensionAgent = (matrix, agentId) => (matrix?.extensionAgents ?? []).includes(String(agentId ?? "").toLowerCase());
 // Main asks these without a card, and their finds go up to the chat that asked (issue #13).
 export const isHelperAgent = (matrix, agentId) => isConsultAgent(matrix, agentId) || isExtensionAgent(matrix, agentId);
-const actsAsMain = (matrix, agent) => agent === "main" || isExtensionAgent(matrix, agent);
+// Who gets main's rules for its own actions (no shell, file-write checks, careful mode): main, an
+// extension of main, a project room (lib/rooms.js), and any agent's own :main session, which sandbox
+// mode "non-main" leaves unsandboxed (issue #37: until then the guard let every agent but main and
+// deep write and use a shell, taking them all to be sandboxed).
+const actsAsMain = (matrix, agent, sessionKey, settings) => agent === "main" || isExtensionAgent(matrix, agent)
+  || !!roomFor(settings, agent) || (typeof sessionKey === "string" && sessionKey === `agent:${agent}:main`);
 
 export function classify(matrix, tool) {
   for (const cls of ["read", "taintRead", "viewRead", "shapedRead", "search", "url", "fileWrite", "memoryWrite", "skill", "schedule", "spawn",
@@ -50,20 +56,25 @@ export function classify(matrix, tool) {
 // card; other webchat turns keep them too (WEBCHAT). Any other channel is not Adam's own chat.
 // settings.hudTypingIsAdam === false turns the HUD rule off (cards for all webchat, as before).
 // HUD typing counts only in the main agent's clean chat (settings.cleanSessionKeys, run.sessionKey
-// and run.agentId), where Adam types; OpenClaw's own webchat runs elsewhere (a HUD "+" chat, a
-// skill review) don't count. A child session (run.child: a subagent, or a session the guard saw
+// and run.agentId) or in a project room's own chat (agent:<room>:main run by agent <room>,
+// settings.rooms, issue #37), where Adam types; OpenClaw's own webchat runs elsewhere (a HUD "+"
+// chat, a skill review, a child of a room) don't count. A child session (run.child: a subagent, or a session the guard saw
 // spawned) is never typing on any channel: its prompt is a brief another run wrote, and OpenClaw
 // copies the parent's owner flag and channel onto it (subagent-spawn, 2026.11.6).
 export const HTTP_RUN_ID = /^(chatcmpl|resp)_/;
+
+// Adam's own chat: main's clean keys, or a project room's own key (never through cleanSessionKeys).
+function ownChat(settings, agentId, sessionKey) {
+  const keys = settings?.cleanSessionKeys ?? ["agent:main:main"];
+  return (keys.includes(sessionKey) && (agentId ?? "main") === "main") || isRoomChat(settings, agentId, sessionKey);
+}
 
 export function typedByOwner(r, run = {}, settings = {}) {
   if (r?.senderIsOwner !== true) return false;
   if (run?.child === true) return false;
   if (r.channel === "telegram") return typeof r.senderId === "string" && r.senderId.length > 0;
   if (r.channel === "webchat") {
-    const keys = settings?.cleanSessionKeys ?? ["agent:main:main"];
-    return settings?.hudTypingIsAdam !== false && run?.hud === "typed"
-      && keys.includes(run?.sessionKey) && (run?.agentId ?? "main") === "main";
+    return settings?.hudTypingIsAdam !== false && run?.hud === "typed" && ownChat(settings, run?.agentId, run?.sessionKey);
   }
   return r.channel === undefined && r.senderId === undefined;
 }
@@ -124,8 +135,7 @@ export function speaker(ctx = {}, settings = {}, run = {}) {
   const drive = webchat && run?.hud === "drive";
   const owner = r?.senderIsOwner === true;
   const typed = !voice && !drive && typedByOwner(r, { ...run, sessionKey: ctx.sessionKey, agentId: ctx.agentId }, settings);
-  const cleanKeys = settings.cleanSessionKeys ?? ["agent:main:main"];
-  const cleanEligible = typed && cleanKeys.includes(ctx.sessionKey) && (ctx.agentId ?? "main") === "main";
+  const cleanEligible = typed && ownChat(settings, ctx.agentId, ctx.sessionKey);
   return { voice, webchat, drive, owner, cleanEligible, typedByOwner: typed };
 }
 
@@ -135,14 +145,15 @@ export function speaker(ctx = {}, settings = {}, run = {}) {
 // and hands it in as run.trigger. Isolated cron runs use agent:<id>:cron:<jobId> and webhook turns
 // agent:<id>:hook:..., but a heartbeat runs in agent:main:main like Adam's own chat, so only the
 // trigger tells them apart. A main-agent run with no requester and no recorded trigger can't be
-// shown to be Adam's, so it counts as proactive too. Children of a proactive session inherit it.
+// shown to be Adam's, so it counts as proactive too, as does one in a project room (settings.rooms).
+// Children of a proactive session inherit it.
 const sessionRest = (key) => {
   const k = String(key ?? "");
   const m = /^agent:[^:]+:(.*)$/.exec(k);
   return m ? m[1] : k;
 };
 
-export function proactiveRun({ ctx = {}, run = {}, matrix = {}, parentOf = () => null }) {
+export function proactiveRun({ ctx = {}, run = {}, matrix = {}, parentOf = () => null, settings = {} }) {
   const p = matrix.proactive ?? {};
   const triggers = p.triggers ?? ["cron", "heartbeat"];
   const kinds = p.sessionKinds ?? ["cron", "hook", "proactive"];
@@ -153,7 +164,8 @@ export function proactiveRun({ ctx = {}, run = {}, matrix = {}, parentOf = () =>
   for (let i = 0; parent && i < 10; i++, parent = parentOf(parent)) {
     if (keyed(parent)) return { proactive: true, why: `started from ${sessionRest(parent).split(":")[0]} session` };
   }
-  if ((ctx.agentId ?? "main") === "main" && !ctx.requester && !run.trigger) return { proactive: true, why: "a run with no requester and no known trigger" };
+  const mainLike = (ctx.agentId ?? "main") === "main" || !!roomFor(settings, ctx.agentId);
+  if (mainLike && !ctx.requester && !run.trigger) return { proactive: true, why: "a run with no requester and no known trigger" };
   return { proactive: false };
 }
 
@@ -307,8 +319,8 @@ const why = (s) => (s.voice ? "Asked by voice: confirm only if this was you."
   : s.source === WEBCHAT ? "From the HUD or the web chat, but not known to be Adam's typing: confirm only if this was you."
     : `This chat has read outside text (${short(s.source, 80)}).`);
 
-// Paths an edit or patch touches, relative to the workspace when possible.
-export function targetPaths(tool, params = {}, derived, workspace) {
+// Paths an edit or patch touches, as the call names them.
+export function rawTargetPaths(tool, params = {}, derived) {
   const out = new Set();
   for (const k of ["path", "file_path", "filePath", "file", "target"]) if (typeof params[k] === "string") out.add(params[k]);
   if (Array.isArray(derived)) for (const p of derived) if (typeof p === "string") out.add(p);
@@ -317,7 +329,12 @@ export function targetPaths(tool, params = {}, derived, workspace) {
     for (const m of text.matchAll(/\*\*\* (?:Add|Update|Delete) File: ([^\n\\"]+)/g)) out.add(m[1].trim());
     for (const m of text.matchAll(/\*\*\* Move to: ([^\n\\"]+)/g)) out.add(m[1].trim());
   }
-  return [...out].map((p) => {
+  return [...out];
+}
+
+// The same, relative to the workspace when possible.
+export function targetPaths(tool, params = {}, derived, workspace) {
+  return rawTargetPaths(tool, params, derived).map((p) => {
     let rel = p.replace(/^~\//, "/home/jorah/");
     if (workspace && rel.startsWith(`${workspace}/`)) rel = rel.slice(workspace.length + 1);
     return posix.normalize(rel.replace(/^\.\//, "")).replace(/^(\.\.\/)+/, "../");
@@ -506,7 +523,7 @@ export function decide(args) {
   }
   const { tool, params = {}, ctx = {}, matrix, view, settings = {}, run = {} } = args;
   const until = view?.careful?.() ?? null;
-  if (!until || !actsAsMain(matrix, ctx.agentId ?? "unknown")) return d;
+  if (!until || !actsAsMain(matrix, ctx.agentId ?? "unknown", ctx.sessionKey, settings)) return d;
   const cls = classify(matrix, tool);
   if (!CAREFUL_CLASSES.has(cls)) return d;
   if ((matrix.readActions ?? []).includes(typeof params.action === "string" ? params.action : "")) return d;
@@ -556,6 +573,15 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
   const agent = ctx.agentId ?? "unknown";
   const action = typeof params.action === "string" ? params.action : "";
   const readAction = (matrix.readActions ?? []).includes(action);
+
+  // A project room (lib/rooms.js) touches only its own repo, folder, project and sessions. First,
+  // so no early allow below (a picture URL, say) can skip it.
+  const room = roomFor(settings, agent);
+  if (room) {
+    const fenced = roomFence({ tool, params, room, derivedPaths, writePaths: cls === "fileWrite" ? rawTargetPaths(tool, params, derivedPaths) : [], view });
+    if (fenced) return { verdict: "block", reason: fenced };
+  }
+  const mainRules = actsAsMain(matrix, agent, key, settings);
 
   // A shaped GitHub read is decided as a read, but it fetches and writes ~/work, so a freeze stops it.
   if (view.frozen() && (cls !== "read" || named === "shapedRead")) return { verdict: "block", reason: "Jorah is frozen (/jorah-freeze). Adam clears it at a terminal." };
@@ -643,8 +669,9 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
     }
 
     case "fileWrite": {
-      if (!actsAsMain(matrix, agent)) return { verdict: "allow" }; // other agents write only inside their sandbox
-      const paths = targetPaths(tool, params, derivedPaths, settings.workspace);
+      if (!mainRules) return { verdict: "allow" }; // other agents write only inside their sandbox
+      // A room's paths are relative to its own workspace, so its AGENTS.md is one of Jorah's own rules files.
+      const paths = targetPaths(tool, params, derivedPaths, room ? room.workspace : settings.workspace);
       const kinds = paths.map((p) => fileKind(p, matrix));
       if (paths.length === 0) {
         return state.tainted ? card("Jorah wants to change a file", [why(state), `${tool} with no clear target.`], cardOpts) : { verdict: "allow" };
@@ -743,7 +770,7 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
     }
 
     case "message": {
-      const pro = proactiveRun({ ctx, run, matrix, parentOf: (k) => view.parentOf?.(k) ?? null });
+      const pro = proactiveRun({ ctx, run, matrix, parentOf: (k) => view.parentOf?.(k) ?? null, settings });
       if (pro.proactive && !readAction) {
         return { verdict: "block", reason: `this is ${pro.why}: scheduled and background runs tell Adam things only through ${matrix.proactive?.sendTool ?? "proactive_notify"}` };
       }
@@ -753,7 +780,8 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
     }
 
     case "sandboxShell":
-      return actsAsMain(matrix, agent) ? { verdict: "block", reason: `${agent} has no shell; background does shell work` } : { verdict: "allow" };
+      if (room) return { verdict: "block", reason: `the ${room.id} room has no shell; a coding job in ${room.workDir} does that work` };
+      return mainRules ? { verdict: "block", reason: `${agent} has no shell; background does shell work` } : { verdict: "allow" };
 
     case "blocked":
       return { verdict: "block", reason: `${tool} is not allowed` };

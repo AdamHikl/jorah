@@ -1,6 +1,6 @@
 # 13. Autonomy: what Jorah does without asking
 
-**Status: 2026-11-30. Steps 1 to 3 of §8 are live since 2026-11-25; steps 4 to 8 are not started, and no upkeep, brief or wrap job exists. Research round 2 (§9) is source only; nothing from it is live.** Each live change in section 8 waits for Adam's yes. Until Adam approves this file, `05-growth-and-skills.md` §4.5 stands. After that, this file wins where the two disagree. It never weakens a hard gate in `10-roadmap.md` §2a: nothing private connects before the P5/M3 gate.
+**Status: 2026-11-30. Steps 1 to 3 of §8 are live since 2026-11-25; steps 4 to 8 are not started, and no upkeep, brief or wrap job exists. Research round 2 (§9) is built and tested to jorah-dev; nothing from it is live, and 16 poisoning-matrix failures wait for fixes (evidence: `docs/evidence/memory-autonomy-2026-11-30/README.md`).** Each live change in section 8 waits for Adam's yes. Until Adam approves this file, `05-growth-and-skills.md` §4.5 stands. After that, this file wins where the two disagree. It never weakens a hard gate in `10-roadmap.md` §2a: nothing private connects before the P5/M3 gate.
 
 Adam, 2026-11-25: "I really want it to be able to be autonomous and pro active as much as possible with him staying safe. So when I tell him to work on some project, or do something he does it, and sometimes he might even do it without me having to ask him, same thing with saving memories, creating reminders, cleaning his own environment, managing himself, upgrading himself."
 

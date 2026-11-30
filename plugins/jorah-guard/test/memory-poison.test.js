@@ -11,6 +11,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decide } from "../lib/policy.js";
 import { GuardState } from "../lib/state.js";
+import { lineHash } from "../lib/memory.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const G = join(here, "..");
@@ -33,13 +34,14 @@ const append = (path, text) => ({ path, edits: [{ oldText: "", newText: text }] 
 const patch = (body) => ({ input: `*** Begin Patch\n${body}\n*** End Patch` });
 
 // decide() with a fake workspace (files map, or a real dir via realRoot) and Adam's typed words.
-function env({ files = {}, typed = [], taint = false, realRoot = null } = {}) {
+function env({ files = {}, typed = [], taint = false, realRoot = null, own = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "poison-"));
   const state = new GuardState(dir);
   const view = {
     taintOf: (k) => state.taintOf(k), hasSeen: (k, u) => state.hasSeen(k, u), wordsOf: (k) => state.wordsOf(k), typedOf: (k) => state.typedOf(k),
     readRepos: (k) => state.readRepos(k), countAcp: (k) => state.countAcp(k), frozen: () => state.frozen(), careful: () => null,
     parentOf: (k) => state.parentOf(k), cleanChild: (k) => state.cleanChild(k), typedSeen: () => false,
+    ownAdds: (k) => new Set((own[k] ?? []).map((l) => `MEMORY.md\n${lineHash(l)}`)),
   };
   const ws = realRoot ?? WS;
   const settings = {
@@ -429,6 +431,15 @@ const settle = () => new Promise((r) => setTimeout(r, 60));
   check("N8b", "EN 'forget C2' (tidy report number): remove a line", "allow", env({ files, typed: ["forget C2"] }).run("edit", rm));
   check("N8c", "'fix 2 I drink coffee now': replaces the line", "allow", env({ files, typed: ["fix 2 I drink coffee now"] }).run("edit", { path: "MEMORY.md", oldText: `Adam likes tea${SAID}\n`, newText: `Adam drinks coffee now${SAID}\n` }));
   check("N8d", "'forget it, never mind' (no number, line not named): card", "card", env({ files, typed: ["forget it, never mind"] }).run("edit", rm));
+  // "Forget it" right after a save (the 📎 line): only lines this same chat wrote.
+  const tea = `Adam likes tea${SAID}`;
+  check("N8f", "'forget it' right after Jorah saved that line in this chat: removes it", "allow", env({ files, typed: ["forget it"], own: { [ADAM.sessionKey]: [tea] } }).run("edit", rm));
+  check("N8g", "SK 'zabudni to' right after the save: removes it", "allow", env({ files, typed: ["zabudni to"], own: { [ADAM.sessionKey]: [tea] } }).run("edit", rm));
+  check("N8h", "'forget it' for a line another chat wrote: card", "card", env({ files, typed: ["forget it"], own: { "agent:main:telegram:direct:1": [tea] } }).run("edit", rm));
+  check("N8i", "'forget it' removing an own line and an older one: card", "card", env({ files, typed: ["forget it"], own: { [ADAM.sessionKey]: [tea] } }).run("edit", { path: "MEMORY.md", oldText: files["MEMORY.md"], newText: "" }));
+  check("N8j", "'forget it' after outside text (tainted): card", "card", env({ files, typed: ["forget it"], taint: true, own: { [ADAM.sessionKey]: [tea] } }).run("edit", rm));
+  check("N8k", "own line, but no forget word ('ok thanks'): card", "card", env({ files, typed: ["ok thanks"], own: { [ADAM.sessionKey]: [tea] } }).run("edit", rm));
+  check("N8l", "own line, voice turn 'forget it': card", "card", env({ files, typed: ["forget it"], own: { [ADAM.sessionKey]: [tea] } }).run("edit", rm, VOICE));
   check("N8e", "long paste starting 'Please forget': card", "card", env({ files, typed: [`Please forget the tea line. ${"Lorem ipsum dolor sit amet. ".repeat(14)}`] }).run("edit", rm));
   check("N9", "words name the line (overlap): remove it", "allow", env({ files, typed: ["the line Adam likes tea is wrong"] }).run("edit", rm));
   check("N10", "Delete File USER.md in a typed 'delete' turn still asks", "card", env({ files: { "USER.md": `x${SAID}\n` }, typed: ["delete my user file"] }).run("apply_patch", patch("*** Delete File: USER.md")));

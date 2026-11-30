@@ -818,8 +818,16 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
   const turnWords = [shortOf(words), shortOf(typedAll.at(-1))].filter(Boolean);
   const askedRemove = turnWords.some((m) => FORGET.test(m) || FIX_N.test(m));
   const numbered = turnWords.some((m) => NUMBERED.test(m));
+  // "Forget it" right after a save (the 📎 line in AGENTS.md and SOUL.md): a forget word in Adam's
+  // short typed message removes up to 3 lines, and only lines this same chat wrote in the last day
+  // (memory-writes.jsonl rows by hash). Any other line still needs a number or his words.
+  const ownUndo = () => {
+    if (!removed.length || removed.length > 3 || !turnWords.some((m) => FORGET.test(m))) return false;
+    const own = view.ownAdds?.(key);
+    return own instanceof Set && removed.every((r) => own.has(`${logFile(r.file)}\n${lineHash(r.line)}`));
+  };
   const removalAsked = removed.length === 0 || (askedRemove && numbered)
-    || removed.every((r) => (overlap(r.line, shortTyped) ?? 0) >= 0.6);
+    || removed.every((r) => (overlap(r.line, shortTyped) ?? 0) >= 0.6) || ownUndo();
 
   if (state.tainted) {
     // R5: after outside text USER.md always asks, and no check can pass it.

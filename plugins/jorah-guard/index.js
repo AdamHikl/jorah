@@ -228,6 +228,19 @@ export default {
       careful: () => state.careful(),
       parentOf: (k) => state.parentOf(k),
       cleanChild: (k) => state.cleanChild(k),
+      // Memory lines this chat added in the last 24 hours and hasn't removed since ("forget it", R8).
+      ownAdds: (k) => {
+        const own = new Set();
+        if (typeof k !== "string" || !k) return own;
+        const since = Date.now() - 86400000;
+        for (const r of readMemoryLog(memoryLog).rows) {
+          if (r?.sessionKey !== k || typeof r.lineSha256 !== "string" || typeof r.file !== "string") continue;
+          const id = `${r.file}\n${r.lineSha256}`;
+          if (r.op === "remove") own.delete(id);
+          else if (Date.parse(r.ts) >= since) own.add(id);
+        }
+        return own;
+      },
     };
     // Spawns of an extension agent waiting for their child's key: toolCallId -> how clean the
     // asking chat was at that moment (before this spawn marked it "worker result").

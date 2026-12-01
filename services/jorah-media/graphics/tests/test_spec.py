@@ -72,5 +72,31 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(json.dumps(s, sort_keys=True), before)
 
 
+    def test_fit_build_must_be_bool(self):
+        self.bad(small_spec(fit_build="yes"), "fit_build")
+        specmod.validate(small_spec(fit_build=True))
+
+    def test_fit_build_squeezes_build_ins_into_short_windows(self):
+        rows = [{"label": f"r{i}", "before": "ALLOW", "after": "BLOCK"} for i in range(4)]
+        ov = [{"type": "before_after", "start": 0, "end": 1.7, "title": "T", "rows": rows, "note": "n"}]
+        plain = specmod.build(small_spec(duration=1.7, overlays=ov))
+        fit = specmod.build(small_spec(duration=1.7, overlays=ov, fit_build=True))
+        self.assertEqual(len(plain.els), len(fit.els))
+        # Without the key a late reveal is still building when the window ends (unchanged behaviour)...
+        self.assertGreater(max(e.t0 + e.dur for e in plain.els), 1.7)
+        # ...with it every element is built by 55% of the window, in the same order.
+        self.assertLessEqual(max(e.t0 + e.dur for e in fit.els), 0.55 * 1.7 + 1e-6)
+        order = lambda tl: sorted(range(len(tl.els)), key=lambda i: (tl.els[i].t0, i))
+        self.assertEqual(order(plain), order(fit))
+        # The held part of the window is still: every element fully in, none fading yet.
+        a, b = fit.frame_key(0.95), fit.frame_key(1.2)
+        self.assertEqual(a, b)
+
+    def test_fit_build_leaves_long_windows_alone(self):
+        ov = [{"type": "title_card", "start": 0, "end": 10, "title": "Hello", "kicker": "K", "subtitle": "Sub"}]
+        plain = specmod.build(small_spec(duration=10, overlays=ov))
+        fit = specmod.build(small_spec(duration=10, overlays=ov, fit_build=True))
+        self.assertEqual([(e.t0, e.dur) for e in plain.els], [(e.t0, e.dur) for e in fit.els])
+
 if __name__ == "__main__":
     unittest.main()

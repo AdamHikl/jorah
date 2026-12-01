@@ -446,7 +446,7 @@ def gate_format(edl: dict, ffprobe_data, faststart) -> dict:
         ("audio_codec", aud.get("codec_name") == "aac", aud.get("codec_name")),
         ("sample_rate", str(aud.get("sample_rate")) == "48000", aud.get("sample_rate")),
         ("color_primaries", vid.get("color_primaries") == "bt709", vid.get("color_primaries")),
-        ("color_trc", vid.get("color_trc") == "bt709", vid.get("color_trc")),
+        ("color_transfer", vid.get("color_transfer") == "bt709", vid.get("color_transfer")),
         ("color_space", vid.get("color_space") == "bt709", vid.get("color_space")),
         ("faststart", faststart is True, faststart),
     ]

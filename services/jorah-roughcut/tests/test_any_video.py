@@ -169,7 +169,7 @@ class ShortEndToEndTests(unittest.TestCase):
         probe = {"streams": [
             {"codec_type": "video", "codec_name": "h264", "profile": "High", "pix_fmt": "yuv420p",
              "width": 3840, "height": 2160, "avg_frame_rate": "30/1", "color_primaries": "bt709",
-             "color_trc": "bt709", "color_space": "bt709"},
+             "color_transfer": "bt709", "color_space": "bt709"},
             {"codec_type": "audio", "codec_name": "aac", "sample_rate": "48000"}]}
         g = gates.gate_format(edl, probe, True)
         self.assertEqual(g["status"], "fail")

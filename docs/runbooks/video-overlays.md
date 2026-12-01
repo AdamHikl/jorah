@@ -16,7 +16,8 @@ the 4K BT.709 master. No file, or `"overlays": []`, gives a plain cut, as before
 - **Length.** Without `to`, the overlay lasts as long as its `from` words. `to` extends it to the end
   of another anchor; `duration_s` (1-60) fixes the length instead. Not both. `lead_s` (0-1) starts it
   early, `tail_s` (0-2) holds it after. It is clipped at the end of the cut, and anything under 1 s
-  is an error.
+  is an error. A card builds in during the first 55% of its window, holds, and fades out over the
+  last 0.45 s, so a short window still shows the whole card (a later reveal is only squeezed).
 - **One at a time.** Two overlays that overlap stop the compile.
 - **Cut words are errors.** An anchor whose words were cut stops the compile instead of drifting.
 - **Media** (`still`, `insert`) live in `edit/assets/` as regular files (no symlinks, nothing outside
@@ -25,7 +26,7 @@ the 4K BT.709 master. No file, or `"overlays": []`, gives a plain cut, as before
   converted before it goes in `assets/`.
 - **Unknown keys are errors**, at every level. Text fields are at most 200 characters.
 - **The leak gate reads the result.** The roughcut's own gates check picture, sound and length, not
-  leaks. Before anything leaves the PC, `jorah-leakgate render render/master.mp4 --transcript
+  leaks. Before anything leaves the PC, `jorah-leakgate render render/final.mp4 --transcript
   render/master.srt --out ...` OCRs the finished master, cards included, and must pass. A card is not
   cleared because it was typed in a JSON file: no private names, paths, hosts, keys, canary strings
   or case IDs in any text or asset.
@@ -88,7 +89,7 @@ was dropped in the edit, compile names it; move the anchor or delete the entry.
 Separate from the cut. From a frame of the master (or a still):
 
 ```bash
-/opt/jorah-tools/graphics/bin/jorah-graphics thumbnails --frame render/master.mp4 --at 12.5 \
+/opt/jorah-tools/graphics/bin/jorah-graphics thumbnails --frame render/final.mp4 --at 12.5 \
   --text "I tried to hack my own AI" --highlight hack --kicker "81 runs" --focus 0.6,0.45 \
   --check-video -o render/thumbnails
 ```

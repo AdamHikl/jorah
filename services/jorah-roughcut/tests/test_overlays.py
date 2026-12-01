@@ -239,6 +239,7 @@ class CompositeTests(unittest.TestCase):
         o = ov("n", "number_card", "full", 2, 5, figure="81", caption="runs")
         spec = composite.card_spec(o, "30000/1001", (3840, 2160))
         self.assertEqual((spec["fps"], spec["background"]), (30, "studio"))
+        self.assertIs(spec["fit_build"], True)  # a short card finishes its build-in early (#28 scratch run)
         self.assertAlmostEqual(spec["duration"], 90 / (30000 / 1001), places=5)
         self.assertEqual(spec["overlays"][0]["figure"], "81")
         self.assertEqual(composite.card_spec(ov("l", "lower_third", "over", 0, 2, name="N"), "30/1",

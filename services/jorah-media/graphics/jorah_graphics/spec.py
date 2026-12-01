@@ -3,6 +3,7 @@
     {"version": 1, "width": 3840, "height": 2160, "fps": 30, "duration": 10,
      "background": "studio" | "transparent",
      "footer": ["left text", "right text"],            # studio only, optional
+     "fit_build": false,       # true: squeeze build-ins into the first 55% of each window (short cards)
      "overlays": [{"type": "lower_third", "start": 0.5, "end": 4.5, "name": "..."}]}
 
 Validation fails closed: an unknown key, overlay type or parameter, or a time
@@ -14,7 +15,7 @@ import json
 from . import overlays
 from .timeline import Timeline, studio_bg
 
-TOP = {"version", "width", "height", "fps", "duration", "background", "footer", "overlays"}
+TOP = {"version", "width", "height", "fps", "duration", "background", "footer", "overlays", "fit_build"}
 
 
 class SpecError(ValueError):
@@ -46,6 +47,8 @@ def validate(spec):
     dur = _num(spec, "duration", 0.1, 3600, None)
     if spec.get("background", "studio") not in ("studio", "transparent"):
         raise SpecError("background must be studio or transparent")
+    if not isinstance(spec.get("fit_build", False), bool):
+        raise SpecError("fit_build must be true or false")
     foot = spec.get("footer", [])
     if not (isinstance(foot, list) and len(foot) <= 2 and all(isinstance(x, str) for x in foot)):
         raise SpecError("footer must be a list of up to 2 strings")
@@ -79,13 +82,16 @@ def build(spec):
     if spec.get("background", "studio") == "studio":
         foot = spec.get("footer", []) + ["", ""]
         bg = studio_bg(w, h, foot[0], foot[1])
-    tl = Timeline(w, h, spec.get("fps", 30), spec["duration"], bg=bg)
+    tl = Timeline(w, h, spec.get("fps", 30), spec["duration"], bg=bg, fit_build=spec.get("fit_build", False))
     for i, ov in enumerate(spec["overlays"]):
         kw = {k: v for k, v in ov.items() if k not in ("type", "start", "end")}
+        first = len(tl.els)
         try:
             overlays.TYPES[ov["type"]](tl, float(ov["start"]), float(ov["end"]), **kw)
         except (ValueError, TypeError) as e:
             raise SpecError(f"overlays[{i}]: {e}") from None
+        if tl.fit_build:
+            tl.fit(first, float(ov["start"]), float(ov["end"]))
     return tl
 
 

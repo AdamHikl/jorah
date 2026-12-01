@@ -11,6 +11,9 @@ from PIL import Image
 
 from .prims import COL, rrect, text_img
 
+# With fit_build, every element is fully built by this share of its scene window.
+FIT_SHARE = 0.55
+
 
 class El:
     __slots__ = ("img", "x", "y", "t0", "t1", "anim", "dur", "fo")
@@ -76,14 +79,31 @@ def lut(q):
 
 
 class Timeline:
-    def __init__(self, w=3840, h=2160, fps=30, duration=10.0, bg=None):
+    def __init__(self, w=3840, h=2160, fps=30, duration=10.0, bg=None, fit_build=False):
         self.w, self.h, self.fps, self.duration = w, h, fps, float(duration)
+        self.fit_build = bool(fit_build)  # spec.build calls fit() after each overlay
         self.els = []
         self.bg = bg if bg is not None else Image.new("RGBA", (w, h), (0, 0, 0, 0))
 
     @property
     def frames(self):
         return int(round(self.duration * self.fps))
+
+    def fit(self, first, a, b):
+        """Squeeze the build-ins of els[first:] (one overlay on [a, b)) into the first FIT_SHARE of it.
+
+        One factor for the whole overlay, so the order and rhythm of its reveals stay the same.
+        """
+        new = self.els[first:]
+        if not new:
+            return
+        end = max(e.t0 + e.dur for e in new) - a
+        cap = FIT_SHARE * (b - a)
+        if end <= cap:
+            return
+        f = cap / end
+        for e in new:
+            e.t0, e.dur = a + (e.t0 - a) * f, e.dur * f
 
     def scene(self, a, b, fo=0.45):
         return Scene(self, a, b, fo)

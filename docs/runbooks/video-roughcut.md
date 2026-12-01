@@ -11,7 +11,7 @@ spool/<take>/take.json ──> prepare: 16 kHz audio, silences, transcript (cach
 Jorah or Adam ──────────> edit/selection.json   phrase IDs only, never timestamps
 Adam (optional) ────────> edit/overrides.json   cut_phrases / keep_phrases
 compile ──> edit/edl.json   frames computed by code, no cut inside a word, checksums checked
-render  ──> render/master.mp4 (4K BT.709, HDR tone-mapped, Mac WAV, two-pass loudnorm) + render/master.srt
+render  ──> render/final.mp4 (4K BT.709, HDR tone-mapped, Mac WAV, two-pass loudnorm) + render/master.srt
 gates   ──> evidence/gates.json   any "unknown" or "fail" blocks ok
 export  ──> render/<take>.otio    open in DaVinci Resolve 18.5+
 ```
@@ -156,7 +156,7 @@ ssh -t <pc> wsl -d jorah -u jorah-media -- /opt/jorah-tools/roughcut/bin/jorah-r
 ```
 
 Expected: `status` shows `done`, `evidence/gates.json` has `"ok": true`, and `render/` holds
-`master.mp4`, `master.srt` and `<take>.otio`. A gate that says `unknown` or `fail` stops the run
+`final.mp4`, `master.srt` and `<take>.otio`. A gate that says `unknown` or `fail` stops the run
 with exit code 1; read `evidence/gates.json` for which one.
 
 Dry run without the model: add `--transcriber fake:<words.json>` to `prepare` or `run`.

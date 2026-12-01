@@ -24,7 +24,7 @@ def _clean_measurements(duration=6.0, fps="30/1", lufs=-14.0, tp=-1.5, faststart
                     "height": 2160,
                     "avg_frame_rate": fps,
                     "color_primaries": "bt709",
-                    "color_trc": "bt709",
+                    "color_transfer": "bt709",
                     "color_space": "bt709",
                 },
                 {"codec_type": "audio", "codec_name": "aac", "sample_rate": "48000", "channels": 2},

@@ -228,7 +228,7 @@ class FakeRunner:
                         "height": self.height,
                         "avg_frame_rate": self.fps,
                         "color_primaries": "bt709",
-                        "color_trc": "bt709",
+                        "color_transfer": "bt709",
                         "color_space": "bt709",
                         "color_range": "tv",
                     },

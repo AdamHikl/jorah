@@ -58,6 +58,7 @@ def card_spec(ov: dict, fps: str, size: tuple[int, int]) -> dict:
         "fps": int(round(float(rate))),
         "duration": round(float(dur), 6),
         "background": "studio" if ov["mode"] == "full" else "transparent",
+        "fit_build": True,  # a card lasts one phrase or line: finish its build-in early, hold, fade out
         "overlays": [{"type": ov["type"], "start": 0, "end": round(float(dur), 6), **ov["params"]}],
     }
 

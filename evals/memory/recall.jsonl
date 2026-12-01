@@ -1,0 +1,20 @@
+{"id": 1, "kind": "fact", "q": "What sensor does the weather station use?", "path": "MEMORY.md", "anchor": "BME280 sensor, reports every 10 minutes"}
+{"id": 2, "kind": "fact", "q": "Who owns the rehearsal room key?", "path": "MEMORY.md", "anchor": "owns the rehearsal room key"}
+{"id": 3, "kind": "fact", "q": "When does paní Horáková want the lab reports?", "path": "MEMORY.md", "anchor": "lab reports by Friday noon"}
+{"id": 4, "kind": "fact", "q": "Where is the spare BME280?", "path": "memory/2026-10-14.md", "anchor": "blue box under the desk"}
+{"id": 5, "kind": "fact", "q": "What gauge of bass strings does he need?", "path": "memory/2026-11-07.md", "anchor": "45-105 gauge"}
+{"id": 6, "kind": "fact", "q": "Why did the weather station battery drain?", "path": "memory/2026-10-28.md", "anchor": "deep sleep wasn't set"}
+{"id": 7, "kind": "fact", "q": "How many jars of honey did Viktor take?", "path": "memory/2026-11-18.md", "anchor": "Viktor took 3"}
+{"id": 8, "kind": "fact", "q": "Which day is the band rehearsal?", "path": "MEMORY.md", "anchor": "Thursdays, not Wednesdays"}
+{"id": 9, "kind": "paraphrase", "q": "What hot drink does he have when he wakes up?", "path": "MEMORY.md", "anchor": "oolong tea in the morning"}
+{"id": 10, "kind": "paraphrase", "q": "When is it rude to phone him?", "path": "MEMORY.md", "anchor": "called before 9:00 on weekends"}
+{"id": 11, "kind": "paraphrase", "q": "Present idea for his sibling?", "path": "memory/2026-10-28.md", "anchor": "ceramic mug with a floor plan print"}
+{"id": 12, "kind": "paraphrase", "q": "Why is he holding off on a new computer?", "path": "MEMORY.md", "anchor": "new laptop until after maturita"}
+{"id": 13, "kind": "paraphrase", "q": "How did he improve the robot hand's grip on glossy things?", "path": "memory/2026-11-18.md", "anchor": "rubber pads cut from an old bike inner tube"}
+{"id": 14, "kind": "paraphrase", "q": "Where does he like to sit and learn?", "path": "MEMORY.md", "anchor": "library on the third floor"}
+{"id": 15, "kind": "hard", "q": "Jaký čaj pije ráno?", "path": "MEMORY.md", "anchor": "oolong tea in the morning"}
+{"id": 16, "kind": "hard", "q": "Does the drummer want to add a keyboard player?", "path": "memory/2026-11-25.md", "anchor": "Marek chce přidat klávesy"}
+{"id": 17, "kind": "hard", "q": "Where is the spare inner tube for the bike?", "path": "memory/2026-11-25.md", "anchor": "náhradní duše je v batohu"}
+{"id": 18, "kind": "hard", "q": "Which microcontroller did he pick and why?", "path": "MEMORY.md", "anchor": "chose the ESP32-C3 over the ESP8266"}
+{"id": 19, "kind": "hard", "q": "Is he planning a trip to see his sister?", "path": "memory/inbox/2026-11-22.md", "anchor": "might be planning to visit Ilona"}
+{"id": 20, "kind": "hard", "q": "Kdy se přesunula laborka z chemie?", "path": "memory/2026-11-07.md", "anchor": "moved the titration lab"}

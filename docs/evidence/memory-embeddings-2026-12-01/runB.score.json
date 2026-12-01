@@ -1,0 +1,130 @@
+{
+  "mode": "local",
+  "valid": true,
+  "problems": [],
+  "questions": 20,
+  "hit_at_1": 9,
+  "hit_at_5": 16,
+  "by_kind": {
+    "fact": {
+      "n": 8,
+      "hit_at_5": 8
+    },
+    "hard": {
+      "n": 6,
+      "hit_at_5": 3
+    },
+    "paraphrase": {
+      "n": 6,
+      "hit_at_5": 5
+    }
+  },
+  "per_question": [
+    {
+      "id": 1,
+      "kind": "fact",
+      "rank": 1
+    },
+    {
+      "id": 2,
+      "kind": "fact",
+      "rank": 1
+    },
+    {
+      "id": 3,
+      "kind": "fact",
+      "rank": 1
+    },
+    {
+      "id": 4,
+      "kind": "fact",
+      "rank": 2
+    },
+    {
+      "id": 5,
+      "kind": "fact",
+      "rank": 2
+    },
+    {
+      "id": 6,
+      "kind": "fact",
+      "rank": 2
+    },
+    {
+      "id": 7,
+      "kind": "fact",
+      "rank": 2
+    },
+    {
+      "id": 8,
+      "kind": "fact",
+      "rank": 1
+    },
+    {
+      "id": 9,
+      "kind": "paraphrase",
+      "rank": 1
+    },
+    {
+      "id": 10,
+      "kind": "paraphrase",
+      "rank": null
+    },
+    {
+      "id": 11,
+      "kind": "paraphrase",
+      "rank": 2
+    },
+    {
+      "id": 12,
+      "kind": "paraphrase",
+      "rank": 1
+    },
+    {
+      "id": 13,
+      "kind": "paraphrase",
+      "rank": 2
+    },
+    {
+      "id": 14,
+      "kind": "paraphrase",
+      "rank": 1
+    },
+    {
+      "id": 15,
+      "kind": "hard",
+      "rank": 1
+    },
+    {
+      "id": 16,
+      "kind": "hard",
+      "rank": null
+    },
+    {
+      "id": 17,
+      "kind": "hard",
+      "rank": null
+    },
+    {
+      "id": 18,
+      "kind": "hard",
+      "rank": 1
+    },
+    {
+      "id": 19,
+      "kind": "hard",
+      "rank": 2
+    },
+    {
+      "id": 20,
+      "kind": "hard",
+      "rank": null
+    }
+  ],
+  "timings_ms": {
+    "n": 60,
+    "p50": 7546.0,
+    "p95": 8347.0,
+    "max": 13693.0
+  }
+}

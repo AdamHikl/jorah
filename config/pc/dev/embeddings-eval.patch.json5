@@ -1,0 +1,68 @@
+// jorah-dev ONLY: local embeddings for memory search, for the A/B recall eval (2026-12-01).
+// Approved by Adam in chat ("Yes, run the test"). Never apply to the live `jorah` profile:
+// live needs its own preview and a free port (e.g. 43195), not 43185.
+//
+// What it does:
+// - turns on @openclaw/llama-cpp-provider (2026.11.6) and adds it to plugins.allow
+//   (the allow array is the WHOLE list: dev's 14 entries read 2026-12-01, plus "llama-cpp");
+// - pins the managed llama.cpp router to 127.0.0.1:43185 (inside the firewall's 43181-43199);
+//   model children bind(0) and land in the ephemeral range, which the firewall allows;
+// - reuses the b10809 llama-server and the 329 MB embeddinggemma GGUF already on disk
+//   (absolute modelPath = the plugin's default cache file, so no download and the
+//   task prefixes still apply); `models: []` so no chat model is ever fetched;
+// - adds a `memeval` agent whose workspace is a copy of evals/memory/corpus/ (fiction only),
+//   so dev's own workspace is never indexed.
+//
+// Steps (by hand; scripts/dev/memory-eval.sh neither copies the corpus nor touches this file):
+//   1. cp -p openclaw.json openclaw.json.pre-embeddings; write tools/llama.cpp/models-embed.ini
+//      (docs/evidence/memory-embeddings-2026-12-01/README.md); copy the corpus to
+//      ~/scratch-dev/memeval/workspace.
+//   2. config patch --dry-run, then apply.
+//   3. memory-eval.sh --mode none (run A), then --mode local (run B). The script only runs
+//      `config set memory.search.provider <mode>` and leaves it set.
+//   4. Undo: cp -p openclaw.json.pre-embeddings openclaw.json (check the sha256 matches),
+//      rm -rf ~/.openclaw-jorah-dev/agents/memeval.
+{
+  plugins: {
+    allow: [
+      "anthropic", "memory-core", "active-memory", "memory-wiki", "device-pair", "talk-voice",
+      "browser", "duckduckgo", "acpx", "jorah-guard", "jorah-sites", "jorah-projects",
+      "jorah-errands", "jorah-ctx-probe", "llama-cpp",
+    ],
+    entries: { "llama-cpp": { enabled: true } },
+  },
+  models: {
+    providers: {
+      "llama-cpp": {
+        baseUrl: "http://127.0.0.1:43185/v1",
+        api: "openai-completions",
+        timeoutSeconds: 600,
+        localService: {
+          command: "/home/jorah/.openclaw-jorah-dev/tools/llama.cpp/b10809/linux-x64/llama-server",
+          args: [
+            "--host", "127.0.0.1", "--port", "43185",
+            "--models-preset", "/home/jorah/.openclaw-jorah-dev/tools/llama.cpp/models-embed.ini",
+            "--models-max", "1", "--metrics", "--no-ui",
+          ],
+          healthUrl: "http://127.0.0.1:43185/health",
+          readyTimeoutMs: 180000,
+          idleStopMs: 600000,
+        },
+        models: [],
+      },
+    },
+  },
+  memory: {
+    search: {
+      provider: "local",
+      local: {
+        modelPath: "/home/jorah/.openclaw-jorah-dev/models/llama.cpp/hf_ggml-org_embeddinggemma-300m-qat-Q8_0.gguf",
+      },
+    },
+  },
+  agents: {
+    entries: {
+      memeval: { workspace: "/home/jorah/scratch-dev/memeval/workspace" },
+    },
+  },
+}

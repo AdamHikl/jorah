@@ -15,7 +15,7 @@ guards:
     scripts/test-guards.sh
 
 shellcheck:
-    shellcheck scripts/*.sh scripts/pc/*.sh scripts/github/*.sh scripts/mac/*.sh
+    shellcheck scripts/*.sh scripts/pc/*.sh scripts/github/*.sh scripts/mac/*.sh scripts/dev/*.sh
 
 licenses:
     scripts/check-licenses.sh
@@ -31,6 +31,7 @@ unit:
     python3 -m unittest discover -s services/ios-runner/tests
     python3 -m unittest discover -s scripts/mac/tests
     python3 -m unittest discover -s packages/contracts/project/tests
+    python3 -m unittest discover -s evals/memory/tests
     python3 -m unittest discover -s packages/contracts/toolbox/tests
     python3 -m unittest discover -s services/jorah-toolbox/tests
     python3 -m unittest discover -s services/jorah-ingestd/tests

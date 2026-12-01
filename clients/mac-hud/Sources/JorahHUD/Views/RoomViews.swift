@@ -15,12 +15,12 @@ struct RoomChip: View {
         Button {
             model.toggleRoom(room)
         } label: {
-            Text(room.id.uppercased())
-                .font(Theme.label(9)).tracking(1.2)
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .foregroundStyle(isOpen ? Theme.background : Theme.accent)
-                .background(isOpen ? Theme.accent : Color.clear)
-                .overlay(Rectangle().stroke(Theme.accent.opacity(0.7), lineWidth: 0.5))
+            Text(room.id.capitalized)
+                .font(.system(size: 11, weight: .medium))
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .foregroundStyle(isOpen ? Theme.background : Theme.dim)
+                .background(isOpen ? Theme.accent : Theme.raised, in: Capsule())
+                .overlay(Capsule().stroke(isOpen ? Color.clear : Theme.stroke, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(model.phase != .connected || model.isDemo)

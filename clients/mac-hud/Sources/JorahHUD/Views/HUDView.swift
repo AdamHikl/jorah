@@ -7,9 +7,13 @@ struct HUDView: View {
 
     var body: some View {
         @Bindable var model = model
-        VStack(spacing: 12) {
-            if model.driveSince != nil { DriveBanner() }
-            TopBar()
+        VStack(spacing: Theme.s3) {
+            // The top row shares the title bar's height, clear of the window buttons.
+            Group {
+                if model.driveSince != nil { DriveBanner() }
+                TopBar()
+            }
+            .padding(.leading, 70)
             if model.studioMode {
                 // Studio mode (#30) takes the window below the top bar; STUDIO there switches back.
                 // The teleprompter stays its own window, next to the lens. Approvals stay cards.
@@ -44,10 +48,15 @@ struct HUDView: View {
             }
             }
         }
-        .padding(16)
+        .buttonStyle(HUDButtonStyle())
+        .padding(.horizontal, Theme.s4)
+        .padding(.top, 9)
+        .padding(.bottom, Theme.s4)
         .frame(minWidth: 980, minHeight: 640)
         .background(Theme.background)
+        .ignoresSafeArea(.container, edges: .top)
         .preferredColorScheme(.dark)
+        .tint(Theme.accent)
         .sheet(isPresented: $model.showPairing) {
             PairingView().environment(model)
         }
@@ -70,33 +79,31 @@ struct TopBar: View {
 
     var body: some View {
         @Bindable var model = model
-        HStack(spacing: 14) {
+        HStack(spacing: Theme.s2 + 2) {
             Text("JORAH")
-                .font(.system(size: 18, weight: .bold, design: .monospaced))
-                .tracking(6)
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .tracking(3.5)
                 .foregroundStyle(Theme.accent)
+                .padding(.trailing, Theme.s1)
             LinkPill()
             if model.isDemo {
-                Text("DEMO DATA · NOT CONNECTED")
-                    .font(Theme.label(10))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .foregroundStyle(Theme.background)
-                    .background(Theme.amber)
+                StatusCapsule(text: "Demo data · not connected", color: Theme.amber, dot: false)
             }
             Spacer()
             TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                HStack(spacing: 14) {
+                HStack(spacing: Theme.s4) {
                     stat("GATEWAY", model.serverVersion ?? "unknown")
                     stat("UP", uptime(at: timeline.date))
                     stat("LOCAL", timeline.date.formatted(date: .omitted, time: .standard))
                 }
             }
+            .padding(.trailing, Theme.s2)
             Button {
                 model.showBrain = true
             } label: {
                 HStack(spacing: 5) {
-                    Text("BILLS").font(Theme.label(9)).foregroundStyle(Theme.dim)
-                    Text(brainLabel).font(Theme.label(10))
+                    Text("Bills").foregroundStyle(Theme.dim)
+                    Text(brainLabel)
                 }
             }
             .disabled(model.isDemo)
@@ -105,33 +112,33 @@ struct TopBar: View {
             Button {
                 model.showPower = true
             } label: {
-                Text(model.pausedAt == nil ? "KILL SWITCH" : "RESUME").font(Theme.label(10))
+                Text(model.pausedAt == nil ? "Kill switch" : "Resume")
             }
-            .tint(model.pausedAt == nil ? Theme.red : Theme.amber)
+            .buttonStyle(HUDButtonStyle(kind: model.pausedAt == nil ? .destructive : .caution))
             .disabled(model.isDemo)
             .help("Pause Jorah on the PC to free its GPU, memory and CPU, or bring it back")
             if !model.isDemo {
                 // Drive mode (ADR 0012): grey when off, orange when on, like COMMAND beside it.
                 Toggle(isOn: Binding(get: { model.driveSince != nil }, set: { _ in model.toggleDrive() })) {
-                    Text(model.driveSince == nil ? "⌨ CLAUDE CODE" : "⌨ CLAUDE DRIVING").font(Theme.label(10))
+                    Label(model.driveSince == nil ? "Claude Code" : "Claude driving", systemImage: "keyboard")
                 }
-                .toggleStyle(.button)
-                .tint(Theme.orange)
+                .toggleStyle(HUDToggleStyle(tint: Theme.orange))
                 .help(model.driveSince == nil
                       ? "Let Claude Code type here as you, read this chat and deny cards (never allow) until you switch it off"
                       : "Claude Code is driving. Click to switch it off.")
                 .accessibilityLabel(model.driveSince == nil ? "Let Claude Code drive" : "Stop Claude Code driving")
             }
             Toggle(isOn: $model.studioMode) {
-                Text("◧ STUDIO").font(Theme.label(10))
+                Label("Studio", systemImage: "film")
             }
-            .toggleStyle(.button)
+            .toggleStyle(HUDToggleStyle())
             .help(model.studioMode ? "Back to the HUD" : "Studio mode: video projects, the cut, proxies, gates and the upload pack")
             .accessibilityLabel(model.studioMode ? "Leave Studio mode" : "Studio mode")
             Toggle(isOn: $model.commandMode) {
-                Text(model.commandMode ? "COMMAND" : "CALM").font(Theme.label(10))
+                Label(model.commandMode ? "Command" : "Calm",
+                      systemImage: model.commandMode ? "square.grid.2x2" : "circle")
             }
-            .toggleStyle(.button)
+            .toggleStyle(HUDToggleStyle())
             .help("Switch between the calm view and the full command view")
             Menu {
                 Button("Pair or change access…") { model.showPairing = true }
@@ -139,7 +146,7 @@ struct TopBar: View {
                     .disabled(model.isDemo)
                 Button("Forget this pairing", role: .destructive) { model.forgetPairing() }
             } label: {
-                Image(systemName: "gearshape")
+                Image(systemName: "gearshape").foregroundStyle(Theme.dim)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -150,17 +157,17 @@ struct TopBar: View {
     private var brainLabel: String {
         if model.brainBusy { return "…" }
         switch model.brainLane {
-        case .api: return "API KEY"
-        case .max: return "MAX PLAN"
-        case .mixed: return "MIXED"
-        case .unknown: return "UNKNOWN"
+        case .api: return "API key"
+        case .max: return "Max plan"
+        case .mixed: return "Mixed"
+        case .unknown: return "unknown"
         }
     }
 
     private func stat(_ name: String, _ value: String) -> some View {
         HStack(spacing: 5) {
-            Text(name).font(Theme.label(9)).foregroundStyle(Theme.dim)
-            Text(value).font(Theme.mono(11)).foregroundStyle(Theme.text)
+            Text(name).font(.system(size: 11)).foregroundStyle(Theme.faint)
+            Text(value).font(Theme.value(12)).foregroundStyle(Theme.text)
         }
     }
 
@@ -178,25 +185,20 @@ struct LinkPill: View {
 
     var body: some View {
         let (text, color) = description
-        HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(text).font(Theme.label(10)).foregroundStyle(color)
-        }
-        .padding(.horizontal, 8).padding(.vertical, 3)
-        .overlay(Rectangle().stroke(color.opacity(0.5), lineWidth: 0.5))
+        StatusCapsule(text: text, color: color)
         .accessibilityLabel("Link: \(text)")
     }
 
     private var description: (String, Color) {
-        if model.isDemo { return ("NO LINK", Theme.amber) }
-        if model.pausedAt != nil { return ("PAUSED ON THE PC", Theme.amber) }
+        if model.isDemo { return ("No link", Theme.amber) }
+        if model.pausedAt != nil { return ("Paused on the PC", Theme.amber) }
         switch model.phase {
         case .connected:
-            return (model.canWrite ? "LINKED · READ + TYPE" : "LINKED · READ ONLY", Theme.green)
-        case .connecting: return ("CONNECTING", Theme.amber)
-        case .pairingRequired: return ("WAITING FOR APPROVAL", Theme.amber)
-        case .idle: return ("NOT CONNECTED", Theme.dim)
-        case .failed: return ("LINK FAILED", Theme.red)
+            return (model.canWrite ? "Linked · read + type" : "Linked · read only", Theme.green)
+        case .connecting: return ("Connecting", Theme.amber)
+        case .pairingRequired: return ("Waiting for approval", Theme.amber)
+        case .idle: return ("Not connected", Theme.dim)
+        case .failed: return ("Link failed", Theme.red)
         }
     }
 }
@@ -207,7 +209,7 @@ struct CoreView: View {
     @Environment(HUDModel.self) private var model
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Theme.s3) {
             ApprovalsPanel()
             // The animated orb that stood here was removed: it redrew 60 times a second and cost
             // the Mac 34–57% CPU. The state is written instead; "Cut off" is in the voice bar.
@@ -219,28 +221,30 @@ struct CoreView: View {
             let _ = model.orbState
             TimelineView(.explicit(replyEnds)) { _ in
                 let state = model.orbState
-                VStack(spacing: 6) {
+                VStack(spacing: Theme.s1 + 2) {
                     Text(state.rawValue)
-                        .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                        .tracking(5)
+                        .font(.system(size: 22, weight: .semibold, design: .rounded))
+                        .tracking(4)
                         .foregroundStyle(state == .offline ? Theme.dim : Theme.text)
                     Text(subtitle(for: state))
-                        .font(Theme.mono(11))
+                        .font(.system(size: 13))
                         .foregroundStyle(Theme.dim)
                         .lineLimit(1)
                 }
             }
             if case .failed(let reason) = model.phase {
-                Text(reason).font(Theme.mono(11)).foregroundStyle(Theme.red).multilineTextAlignment(.center)
+                Text(reason).font(.system(size: 12)).foregroundStyle(Theme.red).multilineTextAlignment(.center)
             }
             Spacer(minLength: 0)
             VoiceBar()
             if let full = model.fullReply {
                 FullReplyCard(text: full) { model.fullReply = nil }
             }
-            EventTicker().frame(height: 74)
+            EventTicker().frame(height: 86)
         }
-        .padding(.vertical, 8)
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Theme.s1)
     }
 
     private func subtitle(for state: OrbState) -> String {
@@ -285,11 +289,11 @@ struct FullReplyCard: View {
     let onClose: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.s2) {
             HStack {
-                Text("FULL MESSAGE").font(Theme.label(9)).foregroundStyle(Theme.accent)
+                Text("FULL MESSAGE").font(.system(size: 11, weight: .semibold)).tracking(0.9).foregroundStyle(Theme.dim)
                 Spacer()
-                Text("say \"read the whole message\"").font(Theme.mono(9)).foregroundStyle(Theme.dim)
+                Text("say \"read the whole message\"").font(.system(size: 11)).foregroundStyle(Theme.faint)
                 Button(action: onClose) { Image(systemName: "xmark") }
                     .buttonStyle(.plain).foregroundStyle(Theme.dim)
                     .help("Close the full message")
@@ -297,17 +301,18 @@ struct FullReplyCard: View {
             }
             ScrollView {
                 Text(Self.rendered(text))
-                    .font(Theme.mono(11))
+                    .font(.system(size: 13))
+                    .lineSpacing(3)
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 160)
         }
-        .padding(10)
-        .frame(maxWidth: 460)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.stroke, lineWidth: 1))
+        .padding(Theme.s4 - 2)
+        .frame(maxWidth: .infinity)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
     }
 
     /// Bold, code and links from Markdown; bullets and line breaks kept as written.
@@ -322,17 +327,21 @@ struct VoiceBar: View {
     @Environment(HUDModel.self) private var model
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                Button(model.voiceState.isSessionOpen ? "End" : "Talk") { model.toggleTalk() }
-                    .font(Theme.label(11))
+        VStack(spacing: Theme.s2) {
+            HStack(spacing: Theme.s3) {
+                Button { model.toggleTalk() } label: {
+                    Label(model.voiceState.isSessionOpen ? "End" : "Talk",
+                          systemImage: model.voiceState.isSessionOpen ? "stop.fill" : "mic.fill")
+                        .frame(minWidth: 64)
+                }
+                    .buttonStyle(HUDButtonStyle(kind: model.voiceState.isSessionOpen ? .destructive : .prominent))
                     .keyboardShortcut("t", modifiers: [.command])
                     .help("Open or close a voice session with Jorah (Command-T)")
                 if model.voiceState == .speaking {
-                    Button("Cut off") { model.voice.interrupt() }.font(Theme.label(11))
+                    Button("Cut off") { model.voice.interrupt() }
                 }
                 Toggle(isOn: Binding(get: { model.wakeEnabled }, set: { model.setWake($0) })) {
-                    Text("WAKE WORD").font(Theme.label(10))
+                    Text("Wake word").font(.system(size: 12)).foregroundStyle(Theme.dim)
                 }
                 .toggleStyle(.switch)
                 .controlSize(.mini)
@@ -346,30 +355,30 @@ struct VoiceBar: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Microphone: \(micText)")
             HStack(spacing: 8) {
-                Text(verbatim: "Voice confirmation phrase").font(Theme.label(9)).foregroundStyle(Theme.dim)
+                Text(verbatim: "Voice confirmation phrase").font(.system(size: 11)).foregroundStyle(Theme.faint)
                 Circle().fill(phraseColor).frame(width: 6, height: 6)
                 Text(verbatim: phraseText).font(Theme.label(9)).foregroundStyle(phraseColor)
                 Button(model.phraseState.isSet == true ? "Change…" : "Set…") {
                     model.showPhraseSheet = true
                 }
-                .font(Theme.label(9))
+                .buttonStyle(HUDButtonStyle(compact: true))
                 .disabled(model.isDemo)
                 .help("Set, change, or remove your voice confirmation phrase")
             }
             if let error = model.voiceError {
-                Text(error).font(Theme.mono(10)).foregroundStyle(Theme.red)
+                Text(error).font(.system(size: 12)).foregroundStyle(Theme.red)
                     .multilineTextAlignment(.center).frame(maxWidth: 420)
             }
         }
     }
 
     private var micText: String {
-        if model.isDemo { return "MIC OFF · DEMO" }
+        if model.isDemo { return "Mic off · demo" }
         switch model.voiceState {
-        case .off: return "MIC OFF"
-        case .waitingForWake: return "MIC ON · WAKE WORD ONLY · AUDIO STAYS ON THIS MAC"
-        case .connecting: return "OPENING VOICE LINK TO THE PC"
-        case .listening, .thinking, .speaking: return "MIC LIVE · AUDIO GOES TO JORAH-VOICE ON THE PC"
+        case .off: return "Mic off"
+        case .waitingForWake: return "Mic on · wake word only · audio stays on this Mac"
+        case .connecting: return "Opening voice link to the PC"
+        case .listening, .thinking, .speaking: return "Mic live · audio goes to jorah-voice on the PC"
         }
     }
 
@@ -402,22 +411,25 @@ struct EventTicker: View {
     @Environment(HUDModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("EVENTS").font(.system(size: 10, weight: .semibold)).tracking(0.9).foregroundStyle(Theme.faint)
+                .padding(.bottom, 2)
             ForEach(model.ticker.suffix(4)) { tick in
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.s3) {
                     Text(tick.at.formatted(date: .omitted, time: .standard))
-                        .foregroundStyle(Theme.dim)
-                    Text(tick.name).foregroundStyle(Theme.accent.opacity(0.85))
+                        .foregroundStyle(Theme.faint)
+                    Text(tick.name).foregroundStyle(Theme.dim)
                     Spacer()
                 }
                 .font(Theme.mono(10))
             }
             if model.ticker.isEmpty {
-                Text("no events yet").font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                Text("no events yet").font(Theme.mono(10)).foregroundStyle(Theme.faint)
             }
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: 360, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.s4 - 2)
     }
 }
 
@@ -448,7 +460,7 @@ struct ConversationView: View {
                 }
             }
             if let error = model.sendError {
-                Text(error).font(Theme.mono(11)).foregroundStyle(Theme.red)
+                Text(error).font(.system(size: 12)).foregroundStyle(Theme.red)
             }
             if let route = RoomRules.typed(model.draft) {
                 RoomRouteChip(room: route.room)
@@ -475,15 +487,17 @@ struct ConversationView: View {
                     .focused($focused)
                     .disabled(!canSend)
                     .onSubmit { model.send() }
-                    .padding(8)
-                    .overlay(Rectangle().stroke(dropTargeted ? Theme.accent : Theme.stroke, lineWidth: dropTargeted ? 1 : 0.5))
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(dropTargeted || focused ? Theme.accent.opacity(0.7) : Theme.stroke, lineWidth: 1))
                 if !model.activeRuns.isEmpty, model.canWrite {
                     Button("Stop") { model.stopRun() }
-                        .font(Theme.label(10))
+                        .buttonStyle(HUDButtonStyle(kind: .destructive))
                         .help("Stop the run in this session")
                 }
                 Button("Send") { model.send() }
-                    .font(Theme.label(10))
+                    .buttonStyle(HUDButtonStyle(kind: .prominent))
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(!canSend || model.preparingImages > 0
                               || (model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.pendingImages.isEmpty))
@@ -561,7 +575,7 @@ struct PendingImagesRow: View {
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)
                                 .frame(width: 36, height: 36)
-                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(item.prepared.fileName).font(Theme.mono(9)).lineLimit(1).frame(maxWidth: 120, alignment: .leading)
                                 Text("\(item.prepared.width)×\(item.prepared.height) · \(Self.size(item.prepared.sizeBytes))")
@@ -578,7 +592,7 @@ struct PendingImagesRow: View {
                             .accessibilityLabel("Remove \(item.prepared.fileName)")
                         }
                         .padding(4)
-                        .overlay(Rectangle().stroke(Theme.stroke, lineWidth: 0.5))
+                        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     if model.preparingImages > 0 {
                         ProgressView().controlSize(.small)
@@ -661,7 +675,7 @@ struct SessionBar: View {
                         Text("Session list unknown")
                     }
                 } label: {
-                    Text(model.currentSessionTitle).font(Theme.mono(11)).lineLimit(1)
+                    Text(model.currentSessionTitle).font(.system(size: 12, weight: .medium)).lineLimit(1)
                         .foregroundStyle(Theme.text)
                 }
                 .menuStyle(.borderlessButton)
@@ -677,8 +691,8 @@ struct SessionBar: View {
                     copyConversation()
                 } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(Theme.label(10))
                 }
+                .buttonStyle(HUDButtonStyle(compact: true))
                 .keyboardShortcut("c", modifiers: [.command, .shift])
                 .disabled(model.lines.isEmpty)
                 .help("Copy the whole conversation as text (Command-Shift-C)")
@@ -686,14 +700,15 @@ struct SessionBar: View {
                 Button {
                     model.newConversation()
                 } label: {
-                    Label("New", systemImage: "plus").font(Theme.label(10))
+                    Label("New", systemImage: "plus")
                 }
+                .buttonStyle(HUDButtonStyle(compact: true))
                 .keyboardShortcut("n", modifiers: [.command])
                 .disabled(model.phase != .connected || !model.canWrite)
                 .help(model.canWrite ? "Start a new conversation with Jorah (Command-N)" : "Needs typing access. Pair again with typing on.")
             }
             HStack(spacing: 8) {
-                Text("MODEL").font(Theme.label(9)).tracking(1.2).foregroundStyle(Theme.dim)
+                Text("Model").font(.system(size: 11)).foregroundStyle(Theme.faint)
                 Menu {
                     Button(model.defaultModel.map { "Default (\($0))" } ?? "Default") { model.setModel(nil) }
                     Divider()
@@ -714,7 +729,7 @@ struct SessionBar: View {
                     }
                 } label: {
                     Text(model.currentModel ?? "unknown")
-                        .font(Theme.mono(11)).lineLimit(1)
+                        .font(.system(size: 12)).lineLimit(1)
                         .foregroundStyle(model.currentModel == nil ? Theme.dim : Theme.text)
                 }
                 .menuStyle(.borderlessButton)
@@ -759,11 +774,11 @@ struct ChatLineView: View {
     let line: ChatLine
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Theme.s1) {
             HStack(spacing: 6) {
-                Text(who).font(Theme.label(9)).tracking(1.2).foregroundStyle(color)
+                Text(who).font(.system(size: 11, weight: .semibold)).tracking(0.8).foregroundStyle(color)
                 if let at = line.at {
-                    Text(at.hudTime).font(Theme.label(9)).foregroundStyle(Theme.dim)
+                    Text(at.hudTime).font(Theme.value(11)).foregroundStyle(Theme.faint)
                 }
                 if line.streaming {
                     Text("LIVE").font(Theme.label(8)).foregroundStyle(Theme.amber)
@@ -781,7 +796,7 @@ struct ChatLineView: View {
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(maxWidth: 160, maxHeight: 110, alignment: .leading)
-                            .overlay(Rectangle().stroke(Theme.stroke, lineWidth: 0.5))
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                             .accessibilityLabel("Picture you sent")
                     }
                 }
@@ -789,6 +804,7 @@ struct ChatLineView: View {
             if !line.text.isEmpty || (line.images.isEmpty && line.files.isEmpty) {
                 Text(line.text.isEmpty ? "…" : line.text)
                     .font(.system(size: 13))
+                    .lineSpacing(2)
                     .foregroundStyle(line.role == .notice ? Theme.dim : Theme.text)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -800,8 +816,8 @@ struct ChatLineView: View {
                 .padding(.top, 2)
             }
         }
-        .padding(.leading, 8)
-        .overlay(alignment: .leading) { Rectangle().fill(color.opacity(0.7)).frame(width: 1.5) }
+        .padding(.leading, 10)
+        .overlay(alignment: .leading) { Capsule().fill(color.opacity(0.55)).frame(width: 2) }
     }
 
     /// The conversation as plain text: a header per message ("ADAM · 14:02"), then its text.
@@ -850,23 +866,23 @@ struct DriveBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("⌨").font(.system(size: 15))
+            Image(systemName: "keyboard").font(.system(size: 15)).foregroundStyle(Theme.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text("CLAUDE CODE IS DRIVING").font(Theme.label(10)).tracking(1.4)
+                Text("CLAUDE CODE IS DRIVING").font(.system(size: 11, weight: .bold)).tracking(0.9).foregroundStyle(Theme.orange)
                 Text("On since \(model.driveSince?.hudTime ?? "now"). It can type here as you, read this chat and deny cards until you switch it off. It can't allow cards, pair, pause or resume the PC, or change the model.")
                     .font(.system(size: 11))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Button("SWITCH OFF") { model.stopDrive(reason: "you switched it off") }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.red)
+            Button("Switch off") { model.stopDrive(reason: "you switched it off") }
+                .buttonStyle(HUDButtonStyle(kind: .destructive))
                 .help("Switch drive mode off now. The command line is refused from then on.")
         }
-        .foregroundStyle(Color.black)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Theme.orange)
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, Theme.s3)
+        .padding(.vertical, Theme.s2)
+        .background(Theme.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous).stroke(Theme.orange.opacity(0.6), lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Claude Code is driving the HUD")
     }
@@ -880,7 +896,7 @@ struct WorkStreamView: View {
     var body: some View {
         HUDPanel(title: "Work stream", asOf: model.activity.last?.startedAt ?? model.connectedAt, isDemo: model.isDemo) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: Theme.s3) {
                     if model.activity.isEmpty {
                         UnknownText(text: model.phase == .connected
                             ? "No tool calls seen since linking."
@@ -904,7 +920,7 @@ struct SubagentsPanel: View {
         HUDPanel(title: "Sub-agents", asOf: model.subagentsAsOf, isDemo: model.isDemo) {
             if let error = model.subagentsError {
                 Text(model.subagentsAsOf == nil ? "unknown: \(error)" : error)
-                    .font(Theme.mono(10)).foregroundStyle(Theme.red)
+                    .font(.system(size: 12)).foregroundStyle(Theme.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if model.subagentsAsOf == nil {
@@ -913,22 +929,22 @@ struct SubagentsPanel: View {
                 UnknownText(text: "none spawned by this conversation")
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: Theme.s3) {
                         ForEach(model.subagents) { row in
-                            HStack(alignment: .top, spacing: 7) {
-                                Circle().fill(color(row)).frame(width: 6, height: 6).padding(.top, 4)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(row.title).font(.system(size: 11)).foregroundStyle(Theme.text).lineLimit(2)
-                                    Text(detail(row)).font(Theme.label(9)).foregroundStyle(color(row)).lineLimit(1)
+                            HStack(alignment: .center, spacing: Theme.s2) {
+                                Circle().fill(color(row)).frame(width: 7, height: 7)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(row.title).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text).lineLimit(2)
+                                    Text(detail(row)).font(Theme.value(11)).foregroundStyle(color(row).opacity(0.9)).lineLimit(1)
                                 }
                                 Spacer(minLength: 4)
                                 if row.isRunning, model.canWrite {
                                     Button("Stop") { model.stopSubagent(row.key) }
-                                        .font(Theme.label(9))
+                                        .buttonStyle(HUDButtonStyle(kind: .destructive, compact: true))
                                         .help("Stop this sub-agent and anything it spawned")
                                 }
                                 Button("Open") { model.switchSession(to: row.key) }
-                                    .font(Theme.label(9))
+                                    .buttonStyle(HUDButtonStyle(compact: true))
                                     .help("Show this sub-agent's conversation")
                             }
                         }
@@ -962,7 +978,7 @@ struct ActivityRow: View {
     let item: ActivityItem
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: Theme.s2 + 2) {
             Group {
                 switch item.state {
                 case .running: ProgressView().controlSize(.mini).tint(Theme.amber)
@@ -979,10 +995,10 @@ struct ActivityRow: View {
                         Text("SUB-AGENT").font(Theme.label(8)).foregroundStyle(Theme.accent)
                     }
                     Spacer()
-                    Text(timing).font(Theme.label(9)).foregroundStyle(Theme.dim)
+                    Text(timing).font(Theme.value(11)).foregroundStyle(Theme.faint)
                 }
                 if !item.detail.isEmpty {
-                    Text(item.detail).font(Theme.mono(10)).foregroundStyle(Theme.dim).lineLimit(2)
+                    Text(item.detail).font(Theme.mono(11)).foregroundStyle(Theme.dim).lineLimit(2)
                 }
             }
         }
@@ -1022,18 +1038,18 @@ struct SessionsPanel: View {
                 UnknownText(text: "none")
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: Theme.s2) {
                         ForEach(visibleSessions.prefix(12)) { row in
                             Button {
                                 model.switchSession(to: row.key)
                             } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: Theme.s2) {
                                 Circle().fill(row.active ? Theme.amber : Theme.dim.opacity(0.4)).frame(width: 6, height: 6)
-                                Text(row.title).font(.system(size: 11)).foregroundStyle(Theme.text).lineLimit(1)
+                                Text(row.title).font(.system(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
                                 Spacer()
                                 Text(row.active ? "running" : (row.updatedAt?.hudRelative ?? "unknown"))
-                                    .font(Theme.label(9))
-                                    .foregroundStyle(row.active ? Theme.amber : Theme.dim)
+                                    .font(Theme.value(11))
+                                    .foregroundStyle(row.active ? Theme.amber : Theme.faint)
                             }
                             .contentShape(Rectangle())
                             }
@@ -1060,13 +1076,13 @@ struct SchedulePanel: View {
                 UnknownText(text: "no scheduled jobs")
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: Theme.s2) {
                         ForEach(model.cron) { job in
-                            HStack(spacing: 6) {
-                                Text(job.name).font(.system(size: 11))
+                            HStack(spacing: Theme.s2) {
+                                Text(job.name).font(.system(size: 12))
                                     .foregroundStyle(job.enabled ? Theme.text : Theme.dim).lineLimit(1)
                                 Spacer()
-                                Text(status(job)).font(Theme.label(9)).foregroundStyle(color(job))
+                                Text(status(job)).font(Theme.value(11)).foregroundStyle(color(job))
                             }
                         }
                     }
@@ -1086,7 +1102,7 @@ struct SchedulePanel: View {
     private func color(_ job: CronRow) -> Color {
         if job.running { return Theme.amber }
         if job.enabled, job.lastStatus == "error" { return Theme.red }
-        return Theme.dim
+        return Theme.faint
     }
 }
 
@@ -1101,12 +1117,12 @@ struct DevicesPanel: View {
                 UnknownText(text: "nothing reported")
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: Theme.s2) {
                         ForEach(model.presence) { row in
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(row.label).font(.system(size: 11)).foregroundStyle(Theme.text).lineLimit(1)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.label).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
                                 Text(row.detail.isEmpty ? "no details" : row.detail)
-                                    .font(Theme.label(9)).foregroundStyle(Theme.dim).lineLimit(1)
+                                    .font(.system(size: 11)).foregroundStyle(Theme.faint).lineLimit(1)
                             }
                         }
                     }
@@ -1121,7 +1137,7 @@ struct HealthPanel: View {
 
     var body: some View {
         HUDPanel(title: "Health", asOf: model.healthAsOf, isDemo: model.isDemo) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.s2 - 1) {
                 row("Gateway", model.healthOK.map { $0 ? "ok" : "not ok" }, good: model.healthOK)
                 row("Channels", model.healthAsOf == nil ? nil : (model.channels.isEmpty ? "none reported" : model.channels.joined(separator: ", ")), good: nil)
                 row("Plugin errors", model.pluginErrors.map(String.init), good: model.pluginErrors.map { $0 == 0 })
@@ -1136,10 +1152,10 @@ struct HealthPanel: View {
 
     private func row(_ name: String, _ value: String?, good: Bool?) -> some View {
         HStack(spacing: 6) {
-            Text(name).font(Theme.label(9)).foregroundStyle(Theme.dim)
+            Text(name).font(.system(size: 12)).foregroundStyle(Theme.dim)
             Spacer()
             Text(value ?? "unknown")
-                .font(Theme.mono(11))
+                .font(Theme.value(12))
                 .foregroundStyle(value == nil ? Theme.dim : (good == false ? Theme.red : (good == true ? Theme.green : Theme.text)))
                 .lineLimit(1)
         }

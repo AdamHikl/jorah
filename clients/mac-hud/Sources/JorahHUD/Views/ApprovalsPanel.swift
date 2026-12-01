@@ -152,15 +152,16 @@ struct ApprovalCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if !card.description.isEmpty {
                     Text(verbatim: card.description)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.text)
+                        .font(.system(size: 13))
+                        .lineSpacing(2)
+                        .foregroundStyle(Theme.dim)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(card.fields.enumerated()), id: \.offset) { _, field in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(verbatim: field.name).foregroundStyle(Theme.dim)
+                            Text(verbatim: field.name).foregroundStyle(Theme.faint)
                                 .frame(width: 150, alignment: .leading)
                             Text(verbatim: field.value).foregroundStyle(Theme.text)
                                 .textSelection(.enabled)
@@ -169,8 +170,8 @@ struct ApprovalCardView: View {
                         .font(Theme.mono(10))
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(verbatim: "id").foregroundStyle(Theme.dim).frame(width: 150, alignment: .leading)
-                        Text(verbatim: card.id).foregroundStyle(Theme.dim).textSelection(.enabled)
+                        Text(verbatim: "id").foregroundStyle(Theme.faint).frame(width: 150, alignment: .leading)
+                        Text(verbatim: card.id).foregroundStyle(Theme.faint).textSelection(.enabled)
                     }
                     .font(Theme.mono(10))
                 }
@@ -184,10 +185,9 @@ struct ApprovalCardView: View {
                             model.answerApprovalFromClick(id: card.id, decision: decision)
                         } label: {
                             Text(verbatim: decision == "deny" ? "Deny" : "Allow once")
-                                .font(Theme.label(11))
-                                .frame(minWidth: 90)
+                                .frame(minWidth: 84)
                         }
-                        .tint(decision == "deny" ? Theme.red : Theme.green)
+                        .buttonStyle(HUDButtonStyle(kind: decision == "deny" ? .destructive : .positive))
                         .focusable(false)
                         .disabled(!canClick(decision, now: now))
                         .accessibilityLabel(decision == "deny" ? "Deny \(card.title)" : "Allow once: \(card.title)")
@@ -196,12 +196,13 @@ struct ApprovalCardView: View {
                         ProgressView().controlSize(.mini)
                     }
                     Spacer()
-                    Text(verbatim: "also in Telegram · first answer wins").font(Theme.label(8)).foregroundStyle(Theme.dim)
+                    Text(verbatim: "also in Telegram · first answer wins").font(.system(size: 11)).foregroundStyle(Theme.faint)
                 }
             }
-            .padding(10)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(severityColor.opacity(0.7), lineWidth: 1))
+            .padding(Theme.s4 - 2)
+            .background(severityColor.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
+            .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous).stroke(severityColor.opacity(0.45), lineWidth: 1))
             .opacity(expired ? 0.5 : 1)
         }
     }
@@ -255,14 +256,15 @@ struct VoiceApprovalCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if !card.description.isEmpty {
                     Text(verbatim: card.description)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.text)
+                        .font(.system(size: 13))
+                        .lineSpacing(2)
+                        .foregroundStyle(Theme.dim)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: "id").foregroundStyle(Theme.dim).frame(width: 150, alignment: .leading)
-                    Text(verbatim: card.id).foregroundStyle(Theme.dim).textSelection(.enabled)
+                    Text(verbatim: "id").foregroundStyle(Theme.faint).frame(width: 150, alignment: .leading)
+                    Text(verbatim: card.id).foregroundStyle(Theme.faint).textSelection(.enabled)
                 }
                 .font(Theme.mono(10))
                 if !linkOpen {
@@ -283,10 +285,9 @@ struct VoiceApprovalCardView: View {
                             model.answerVoiceCardFromClick(id: card.id, decision: decision)
                         } label: {
                             Text(verbatim: decision == "deny" ? "Deny" : "Allow once")
-                                .font(Theme.label(11))
-                                .frame(minWidth: 90)
+                                .frame(minWidth: 84)
                         }
-                        .tint(decision == "deny" ? Theme.red : Theme.green)
+                        .buttonStyle(HUDButtonStyle(kind: decision == "deny" ? .destructive : .positive))
                         .focusable(false)
                         .disabled(!canClick(decision, now: now, linkOpen: linkOpen))
                         .accessibilityLabel(decision == "deny" ? "Deny \(card.title)" : "Allow once: \(card.title)")
@@ -295,12 +296,13 @@ struct VoiceApprovalCardView: View {
                         ProgressView().controlSize(.mini)
                     }
                     Spacer()
-                    Text(verbatim: "say yes or tap · first answer wins").font(Theme.label(8)).foregroundStyle(Theme.dim)
+                    Text(verbatim: "say yes or tap · first answer wins").font(.system(size: 11)).foregroundStyle(Theme.faint)
                 }
             }
-            .padding(10)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(cardColor.opacity(0.7), lineWidth: 1))
+            .padding(Theme.s4 - 2)
+            .background(cardColor.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
+            .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous).stroke(cardColor.opacity(0.45), lineWidth: 1))
             .opacity(expired ? 0.5 : 1)
         }
     }

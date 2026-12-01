@@ -44,9 +44,9 @@ struct SentFileCard: View {
                 }
                 .padding(6)
                 .frame(maxWidth: 340, alignment: .leading)
-                .background(Theme.surface)
-                .overlay(Rectangle().stroke(Theme.stroke, lineWidth: 0.5))
-                .contentShape(Rectangle())
+                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled(ref == nil)

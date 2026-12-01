@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import default_run, sha256_file, sha256_json, write_json_atomic
-from . import compile_edl, export_otio, gates, pack, render as render_mod, silence, take as take_mod, transcribe
+from . import compile_edl, export_otio, overlays as overlays_mod, gates, pack, render as render_mod, silence, take as take_mod, transcribe
 
 STAGES = (
     "take",
@@ -332,7 +332,10 @@ def drive(
         # 7. compile
         overrides_path = proj / "edit" / "overrides.json"
         ov_sha = sha256_file(overrides_path) if overrides_path.is_file() else "none"
-        compile_hash = sha256_json(["compile", select_hash, ov_sha])
+        # overlays.json, its script and assets; absent leaves the hash as it was before overlays existed
+        ovl_doc, ovl_script, ovl_assets, ovl_fp = overlays_mod.load(proj / "edit")
+        compile_key = ["compile", select_hash, ov_sha] + ([["overlays", ovl_fp]] if ovl_fp != "none" else [])
+        compile_hash = sha256_json(compile_key)
         edl_path = proj / "edit" / "edl.json"
         if not _stage_fresh(state, "compile", compile_hash, invalidated):
             invalidated = True
@@ -345,6 +348,9 @@ def drive(
                 selection,
                 overrides=overrides,
                 transcript_meta=transcript_meta,
+                overlays_doc=ovl_doc,
+                script_text=ovl_script,
+                assets=ovl_assets,
             )
             compile_edl.write_edl(proj / "edit", edl)
             _record_stage(state_path, state, "compile", compile_hash, [edl_path])
@@ -359,7 +365,10 @@ def drive(
         cfg = dict(deps.cfg or {})
         cfg.setdefault("ffmpeg", deps.ffmpeg)
         lut_sha_cfg = cfg.get("lut_sha256")
-        render_hash = sha256_json(["render", compile_hash, cfg.get("encoder", "h264_nvenc"), cfg.get("lut_path"), lut_sha_cfg])
+        render_key = ["render", compile_hash, cfg.get("encoder", "h264_nvenc"), cfg.get("lut_path"), lut_sha_cfg]
+        if edl.get("overlays"):
+            render_key.append(["graphics", render_mod.graphics_fingerprint(cfg, run_fn, edl)])
+        render_hash = sha256_json(render_key)
         final_path = proj / "render" / "final.mp4"
         srt_path = proj / "render" / "master.srt"
         if not _stage_fresh(state, "render", render_hash, invalidated):

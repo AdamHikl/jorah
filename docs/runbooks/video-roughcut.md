@@ -32,6 +32,11 @@ export  ──> render/<take>.otio    open in DaVinci Resolve 18.5+
   4K 10-bit HLG test clip (`docs/evidence/25/2026-11-29-hdr-pc-tests.md`). Without `zscale` the
   render fails rather than writing a washed-out master tagged BT.709.
 
+- 2026-12-01 (#28): overlays and thumbnails. `edit/overlays.json` (phrase IDs or script lines,
+  never timestamps; guide: `docs/runbooks/video-overlays.md`) is compiled into `edl.json` and
+  composited onto the master; no file gives a plain cut. Source and unit tests only; the
+  `graphics` install (section 1b) and the real-ffmpeg scratch test on the PC wait for Adam's yes.
+
 Below, `<pc>` stands for the ssh command and target in `docs/runbooks/jorah-on-pc.md`. Run root
 steps in a Terminal attached to no agent.
 
@@ -87,6 +92,56 @@ The GPU path needs NVIDIA's cuBLAS/cuDNN wheels (proprietary licence, separate y
 To undo: `sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only roughcut --undo` (removes the
 venv and the model).
 
+## 1b. Install the graphics engine (#28; needs Adam's yes)
+
+Needed only for rough cuts with `edit/overlays.json` and for thumbnails. No pip and no new wheels:
+Pillow and numpy come from Ubuntu's archive, with the fonts the cards are drawn in.
+
+| What | Where from | On the PC on 2026-12-01 |
+|---|---|---|
+| python3-pil, python3-numpy | Ubuntu 24.04 archive | installed (Pillow 10.2.0, numpy 1.26.4) |
+| fonts-open-sans, fonts-ubuntu | Ubuntu 24.04 archive | installed |
+| ffmpeg | already required by the roughcut | installed (6.1.1) |
+
+From the repo on the Mac:
+
+```bash
+scripts/pc/deploy_reviewed.py deploy services/jorah-media/graphics services/jorah-roughcut scripts/pc/install-video-tools.sh
+```
+
+Then on the PC, in a Terminal attached to no agent:
+
+```bash
+sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only graphics --dry-run
+```
+
+Expected: `keep: python3-pil python3-numpy fonts-open-sans fonts-ubuntu (installed)`, two `would:`
+lines (the folder and the wrapper), `graphics: dry run`. Then:
+
+```bash
+sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only graphics
+```
+
+What it does:
+
+- apt-installs only those of the four packages that are missing (none today) and records what it
+  added in `/var/lib/jorah-video-tools/apt-added-graphics.txt`, separate from the leak gate's list.
+- Writes the wrapper `/opt/jorah-tools/graphics/bin/jorah-graphics` (root 755): the system
+  `python3 -I` on the reviewed `/opt/jorah/services/jorah-media/graphics`.
+- As `jorah-media`: prints the Pillow and numpy versions, checks every card font is Open Sans or
+  Ubuntu Mono (a fallback font stops it), prints the engine fingerprint, and renders a 1 s 640x360
+  number card through ffmpeg into a temporary folder it then deletes.
+
+Expected in the summary: `graphics: /opt/jorah-tools/graphics/bin/jorah-graphics (Pillow, numpy,
+Open Sans, Ubuntu Mono); rough cuts can carry overlays`, after a `fonts:` line where every file
+starts with `OpenSans-` or `UbuntuMono-` and `a 1 s number card rendered through ffmpeg as jorah-media: ok`.
+
+The roughcut finds the engine at that path by default; `"graphics": "<path>"` in
+`/etc/jorah-media/roughcut.json` overrides it. A rough cut without overlays never calls it.
+
+To undo: `sudo bash /opt/jorah/scripts/pc/install-video-tools.sh --only graphics --undo` (removes the
+wrapper folder and any apt packages this script added; plain cuts still render).
+
 ## 2. Use (after install)
 
 ```bash
@@ -105,3 +160,9 @@ Expected: `status` shows `done`, `evidence/gates.json` has `"ok": true`, and `re
 with exit code 1; read `evidence/gates.json` for which one.
 
 Dry run without the model: add `--transcriber fake:<words.json>` to `prepare` or `run`.
+
+Overlays: put `script.txt` and `overlays.json` in `projects/<take>/edit/` (and any stills or inserts
+in `edit/assets/`) before `run`, or rerun `run` after adding them: compile and render redo only what
+changed. Guide and worked example: `docs/runbooks/video-overlays.md`. Expected: `render/comp.mp4`
+exists, the gates report `overlays: N`, and `gates.json` names the full-screen cards exempted from
+the black and freeze checks.

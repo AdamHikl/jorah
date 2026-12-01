@@ -8,7 +8,7 @@ import re
 from fractions import Fraction
 from pathlib import Path
 
-from . import decode_output, default_run, sha256_file, write_text_atomic
+from . import composite, decode_output, default_run, sha256_file, write_text_atomic
 from .take import Clip, Take
 
 BAD_LUT_CHARS = set("':\\,[];")
@@ -34,6 +34,16 @@ TAGS_709 = [
 
 class RenderError(RuntimeError):
     """Raised when rendering refuses an unsafe LUT, invalid geometry, or ffmpeg fails."""
+
+
+def graphics_fingerprint(cfg: dict, run, edl: dict) -> str:
+    """The graphics engine's fingerprint when the EDL has cards, else "none" (for the render hash)."""
+    if not composite.needs_graphics(edl):
+        return "none"
+    try:
+        return composite.fingerprint(cfg, run or default_run)
+    except composite.CompositeError as e:
+        raise RenderError(str(e)) from None
 
 
 def validate_lut(cfg: dict) -> str:
@@ -100,6 +110,40 @@ def _video_filter(clip: Clip, lut_path: str | None, fps: str = "30/1", size: tup
     return ",".join(parts)
 
 
+def video_enc_args(encoder: str, fps: str) -> list[str]:
+    """Video encoder settings shared by segments and the overlay composite."""
+    gop = str(2 * round(float(Fraction(fps))))
+    if encoder == "h264_nvenc":
+        venc = [
+            "-c:v", "h264_nvenc",
+            "-preset", "p5",
+            "-tune", "hq",
+            "-rc", "vbr",
+            "-cq", "19",
+            "-b:v", "45M",
+            "-maxrate", "68M",
+            "-bufsize", "90M",
+            "-profile:v", "high",
+            "-pix_fmt", "yuv420p",
+            "-r", str(fps),
+            "-g", gop,
+        ]
+    elif encoder == "libx264":
+        venc = [
+            "-c:v", "libx264",
+            "-preset", "medium",
+            "-crf", "18",
+            "-profile:v", "high",
+            "-pix_fmt", "yuv420p",
+            "-r", str(fps),
+            "-g", gop,
+        ]
+    else:
+        raise RenderError(f"unsupported video encoder {encoder!r}")
+
+    return venc
+
+
 def segment_cmd(
     ffmpeg: str | Path,
     clip: Clip,
@@ -129,35 +173,7 @@ def segment_cmd(
     af = f"afade=t=in:st=0:d=0.03,afade=t=out:st={fade_out_st:.6f}:d=0.03"
     if lead_s > 0:
         af = f"adelay={lead_s * 1000:.3f}:all=1,apad,atrim=0:{dur_s:.6f}," + af
-    gop = str(2 * round(fps_val))
-
-    if encoder == "h264_nvenc":
-        venc = [
-            "-c:v", "h264_nvenc",
-            "-preset", "p5",
-            "-tune", "hq",
-            "-rc", "vbr",
-            "-cq", "19",
-            "-b:v", "45M",
-            "-maxrate", "68M",
-            "-bufsize", "90M",
-            "-profile:v", "high",
-            "-pix_fmt", "yuv420p",
-            "-r", str(fps),
-            "-g", gop,
-        ]
-    elif encoder == "libx264":
-        venc = [
-            "-c:v", "libx264",
-            "-preset", "medium",
-            "-crf", "18",
-            "-profile:v", "high",
-            "-pix_fmt", "yuv420p",
-            "-r", str(fps),
-            "-g", gop,
-        ]
-    else:
-        raise RenderError(f"unsupported video encoder {encoder!r}")
+    venc = video_enc_args(encoder, fps)
 
     return [
         str(ffmpeg),
@@ -445,11 +461,40 @@ def render(
         raise RenderError(f"loudnorm pass 1 failed: {p1_err.strip()[-300:]}")
     measured = parse_loudnorm_json(p1_err)
 
+    # Overlays: cards from jorah-graphics, stills and muted inserts, in one pass over base.mp4.
+    # Pass 1 measured base.mp4, whose audio the composite copies unchanged.
+    video_path = base_path
+    comp_path = render_dir / "comp.mp4"
+    if edl.get("overlays"):
+        try:
+            cards = {}
+            if composite.needs_graphics(edl):
+                fp = composite.fingerprint(cfg, runner)
+                cards = composite.render_cards(edl, render_dir / "gfx", cfg, runner, fp, size)
+        except composite.CompositeError as e:
+            raise RenderError(str(e)) from None
+        tmp_comp = comp_path.with_name(f".comp.part.{os.getpid()}.mp4")
+        errors = []
+        for enc in [preferred_enc, "libx264"] if preferred_enc != "libx264" else ["libx264"]:
+            cmd = composite.composite_cmd(
+                ffmpeg, base_path, edl, proj / "edit", cards, video_enc_args(enc, fps), TAGS_709, tmp_comp
+            )
+            ok, err = _run_to_atomic(runner, cmd, comp_path, tmp_comp)
+            if ok:
+                encoders_used["overlays"] = enc
+                break
+            errors.append(f"{enc}: {err}")
+        else:
+            raise RenderError(f"overlay composite failed: {'; '.join(errors)}")
+        video_path = comp_path
+    else:
+        comp_path.unlink(missing_ok=True)
+
     final_path = render_dir / "final.mp4"
     tmp_final = final_path.with_name(f".final.part.{os.getpid()}.mp4")
     ok, err = _run_to_atomic(
         runner,
-        loudnorm_pass2_cmd(ffmpeg, base_path, tmp_final, measured),
+        loudnorm_pass2_cmd(ffmpeg, video_path, tmp_final, measured),
         final_path,
         tmp_final,
     )
@@ -466,4 +511,5 @@ def render(
         "srt": srt_path if words_by_clip is not None else None,
         "segments": seg_paths,
         "encoders": encoders_used,
+        "overlays": len(edl.get("overlays") or []),
     }

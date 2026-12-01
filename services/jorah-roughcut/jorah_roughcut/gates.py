@@ -12,6 +12,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from . import decode_output, default_run, write_json_atomic
+from .overlays import full_windows
 
 UNKNOWN = "unknown"
 
@@ -384,14 +385,44 @@ def gate_loudness(loudness: dict) -> dict:
     return _gate("loudness", "pass", f"I={lufs:.2f} LUFS, TP={tp:.2f} dBTP")
 
 
-def gate_picture(black, freeze) -> dict:
+EXEMPT_TOL_S = 0.1
+
+
+def _inside(iv: dict, windows, end_s: float | None) -> str | None:
+    """The id of the full-frame overlay window that holds this interval, if any."""
+    a, b = iv.get("start"), iv.get("end")
+    for ws, we, oid in windows:
+        reaches_end = end_s is not None and we >= end_s - EXEMPT_TOL_S
+        if a is None or a < ws - EXEMPT_TOL_S:
+            continue
+        if (b is None and reaches_end) or (b is not None and b <= we + EXEMPT_TOL_S):
+            return oid
+    return None
+
+
+def gate_picture(black, freeze, windows=(), end_s: float | None = None) -> dict:
+    """Black or frozen frames fail, except inside a full-frame overlay the EDL declares.
+
+    A card on the dark studio background holds still on purpose, so a black or
+    freeze interval wholly inside its window is exempt and named in the detail.
+    """
     if black == UNKNOWN or freeze == UNKNOWN or black is None or freeze is None:
         return _gate("picture", UNKNOWN, "blackdetect/freezedetect measurement unavailable")
-    if black:
-        return _gate("picture", "fail", f"{len(black)} black interval(s) detected: {black[0]}")
-    if freeze:
-        return _gate("picture", "fail", f"{len(freeze)} freeze interval(s) detected: {freeze[0]}")
-    return _gate("picture", "pass", "no black or frozen frames")
+    exempt: list[str] = []
+    left = {"black": [], "freeze": []}
+    for kind, ivs in (("black", black), ("freeze", freeze)):
+        for iv in ivs:
+            oid = _inside(iv, windows, end_s)
+            if oid:
+                exempt.append(f"{kind} in {oid}")
+            else:
+                left[kind].append(iv)
+    note = f"; exempt inside full-frame overlays: {', '.join(exempt)}" if exempt else ""
+    if left["black"]:
+        return _gate("picture", "fail", f"{len(left['black'])} black interval(s) detected: {left['black'][0]}{note}")
+    if left["freeze"]:
+        return _gate("picture", "fail", f"{len(left['freeze'])} freeze interval(s) detected: {left['freeze'][0]}{note}")
+    return _gate("picture", "pass", "no black or frozen frames" + note)
 
 
 def gate_format(edl: dict, ffprobe_data, faststart) -> dict:
@@ -541,7 +572,12 @@ def evaluate(
         gate_duration(edl, ffprobe_data),
         gate_word_integrity(edl, words_by_clip),
         gate_loudness(measurements.get("loudness") or {}),
-        gate_picture(measurements.get("black", UNKNOWN), measurements.get("freeze", UNKNOWN)),
+        gate_picture(
+            measurements.get("black", UNKNOWN),
+            measurements.get("freeze", UNKNOWN),
+            full_windows(edl),
+            edl.get("computed_seconds"),
+        ),
         pop_gate(
             measurements.get("samples"),
             measurements.get("sample_rate") or 0,

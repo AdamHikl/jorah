@@ -64,7 +64,9 @@ def ffmpeg_cmd(tl, out, encoder="h264_nvenc", cq=18, alpha=False):
     size = f"{tl.w}x{tl.h}"
     if alpha:
         return ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-y", "-f", "rawvideo", "-pix_fmt", "rgba",
-                "-s", size, "-framerate", str(tl.fps), "-i", "-", "-c:v", "prores_ks", "-profile:v", "4444",
+                "-s", size, "-framerate", str(tl.fps), "-i", "-",
+                # explicit BT.709 limited range: without it swscale converts RGB with BT.601
+                "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "prores_ks", "-profile:v", "4444",
                 "-pix_fmt", "yuva444p10le", "-alpha_bits", "16", "-vendor", "apl0"] + COLOR_TAGS + ["-an", out]
     return (["ffmpeg", "-hide_banner", "-loglevel", "warning", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p",
              "-s", size, "-framerate", str(tl.fps)] + COLOR_TAGS + ["-i", "-"] + encoder_args(encoder, cq) +

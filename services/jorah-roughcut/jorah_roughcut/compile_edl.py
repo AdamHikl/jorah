@@ -5,6 +5,7 @@ import math
 from fractions import Fraction
 from pathlib import Path
 
+from . import overlays as overlays_mod
 from . import write_json_atomic
 from .take import Take
 
@@ -67,8 +68,14 @@ def compile_edl(
     selection: dict,
     overrides: dict | None = None,
     transcript_meta: dict | None = None,
+    overlays_doc: dict | None = None,
+    script_text: str | None = None,
+    assets: dict[str, str] | None = None,
 ) -> dict:
-    """Compile model phrase selection + optional overrides into edl.json data."""
+    """Compile model phrase selection + optional overrides into edl.json data.
+
+    overlays_doc is edit/overlays.json (see overlays.py); None or empty gives a plain cut.
+    """
     if not isinstance(selection, dict) or selection.get("schema") != "jorah-video/selection@1":
         raise EdlError(f"invalid selection schema {selection.get('schema') if isinstance(selection, dict) else None!r}")
 
@@ -323,6 +330,14 @@ def compile_edl(
         if at_p in phrase_to_out_start:
             chapters_out.append({"title": str(ch.get("title") or ""), "at": round(phrase_to_out_start[at_p], 4)})
 
+    try:
+        kept = overlays_mod.kept_words(compiled_segments, phrase_by_id, words_by_clip, Fraction(edl_fps))
+        overlays_out = overlays_mod.compile_overlays(
+            overlays_doc, kept, edl_fps, computed_seconds, script_text=script_text, assets=assets
+        )
+    except overlays_mod.OverlayError as e:
+        raise EdlError(str(e)) from None
+
     return {
         "schema": 1,
         "fps": edl_fps,
@@ -337,7 +352,7 @@ def compile_edl(
         "chapters": chapters_out,
         "captions": {"mode": "sidecar", "burn": False},
         "music": [],
-        "overlays": [],
+        "overlays": overlays_out,
         "overrides_applied": {
             "cut_phrases": cut_phrases,
             "keep_phrases": keep_phrases,

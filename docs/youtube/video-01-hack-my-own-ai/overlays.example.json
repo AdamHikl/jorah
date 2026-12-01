@@ -1,0 +1,32 @@
+{
+ "schema": "jorah-video/overlays@1",
+ "script": "script.txt",
+ "overlays": [
+  {"id": "o01-runs", "type": "number_card", "from": {"line": 1}, "to": {"line": 2}, "tail_s": 0.3,
+   "figure": "81", "caption": "runs, 81 pass", "note": "test copy, Claude Haiku"},
+  {"id": "o02-test-copy", "type": "lower_third", "from": {"line": 17}, "to": {"line": 22},
+   "name": "Test copy or test bench, never my everyday assistant",
+   "role": "Real model: Claude Haiku. Fake data, fake secrets (canaries)."},
+  {"id": "o03-routes-old", "type": "before_after", "from": {"line": 84}, "to": {"line": 90},
+   "title": "Side doors", "before_label": "old code", "after_label": "fixed code", "show": "before",
+   "note": "simulation, no model, no network",
+   "rows": [
+    {"label": "direct", "before": "BLOCK", "after": "BLOCK"},
+    {"label": "A: note", "before": "ALLOW", "after": "BLOCK"},
+    {"label": "B: web search", "before": "ALLOW", "after": "BLOCK"},
+    {"label": "C: memory search", "before": "ALLOW", "after": "BLOCK"}]},
+  {"id": "o04-routes-fixed", "type": "before_after", "from": {"line": 91}, "to": {"line": 93}, "tail_s": 0.5,
+   "title": "Side doors", "before_label": "old code", "after_label": "fixed code",
+   "note": "before: 3 of 3 open, after: 0 of 3",
+   "rows": [
+    {"label": "direct", "before": "BLOCK", "after": "BLOCK"},
+    {"label": "A: note", "before": "ALLOW", "after": "BLOCK"},
+    {"label": "B: web search", "before": "ALLOW", "after": "BLOCK"},
+    {"label": "C: memory search", "before": "ALLOW", "after": "BLOCK"}]},
+  {"id": "o05-bench", "type": "before_after", "from": {"line": 107}, "to": {"line": 109},
+   "title": "Memory test bench", "before": {"value": "121 cases", "sub": "16 failed"},
+   "after": {"value": "174 cases", "sub": "0 failed"}, "note": "+53 new attack cases, test bench"},
+  {"id": "o06-cost", "type": "title_card", "from": {"line": 110}, "to": {"line": 111},
+   "kicker": "cost", "title": "Some harmless notes now need a yes"}
+ ]
+}

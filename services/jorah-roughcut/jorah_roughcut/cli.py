@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import compile_edl, drive as drive_mod, export_otio, gates, render as render_mod, take as take_mod
+from . import compile_edl, drive as drive_mod, overlays as overlays_mod, export_otio, gates, render as render_mod, take as take_mod
 
 SYSTEM_CONFIG = Path("/etc/jorah-media/ingest.json")
 DEFAULT_ROOT = Path("/srv/jorah-media")
@@ -37,12 +37,14 @@ def _load_config(config_path: Path | None) -> dict:
         "encoder": "h264_nvenc",
         "ffmpeg": "ffmpeg",
         "ffprobe": "ffprobe",
+        # the wrapper scripts/pc/install-video-tools.sh --only graphics writes; used only with overlays
+        "graphics": "/opt/jorah-tools/graphics/bin/jorah-graphics",
     }
     path = config_path if config_path else (SYSTEM_CONFIG if SYSTEM_CONFIG.is_file() else None)
     if path and path.is_file():
         raw = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
-            for key in ("root", "lut_path", "lut_sha256", "ffmpeg", "ffprobe"):
+            for key in ("root", "lut_path", "lut_sha256", "ffmpeg", "ffprobe", "graphics"):
                 if key in raw:
                     cfg[key] = raw[key]
             if "proxy_encoder" in raw and "encoder" not in raw:
@@ -106,7 +108,18 @@ def _cmd_compile(args, cfg: dict) -> int:
         rec = json.loads((proj / "edit" / "transcripts" / f"{clip.id}.json").read_text(encoding="utf-8"))
         words_by_clip[clip.id] = rec.get("words") or []
         meta[clip.id] = rec
-    edl = compile_edl.compile_edl(phrases, words_by_clip, take, selection, overrides=overrides, transcript_meta=meta)
+    ov_doc, script_text, assets, _ = overlays_mod.load(proj / "edit")
+    edl = compile_edl.compile_edl(
+        phrases,
+        words_by_clip,
+        take,
+        selection,
+        overrides=overrides,
+        transcript_meta=meta,
+        overlays_doc=ov_doc,
+        script_text=script_text,
+        assets=assets,
+    )
     out = compile_edl.write_edl(proj / "edit", edl)
     print(json.dumps({"edl": str(out), "computed_seconds": edl["computed_seconds"]}, indent=1))
     return 0

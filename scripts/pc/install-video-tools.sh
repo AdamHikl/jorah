@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Installs the video tools on the PC (issues #27, #29, #30, #31, #34; ADR 0013). Adam said yes to
+# Installs the video tools on the PC (issues #27, #28, #29, #30, #31, #34; ADR 0013). Adam said yes to
 # all of them on 2026-11-29. Run as root, in a Terminal attached to no agent, after
 # scripts/pc/install-ingestd.sh (it makes user jorah-media, /srv/jorah-media and /etc/jorah-media)
 # and after /opt/jorah holds the reviewed commit. The ssh line into the PC is in
 # docs/runbooks/jorah-on-pc.md; from there:
 #   wsl -d jorah -u root -- bash /opt/jorah/scripts/pc/install-video-tools.sh --dry-run
 #
-# Parts, all by default (pick with --only studiod,leakgate,roughcut,youtube,timer):
+# Parts, all by default (pick with --only studiod,leakgate,roughcut,graphics,youtube,timer):
 #   studiod   #30. /srv/jorah-media/projects (jorah-media 755). /etc/jorah-media/studiod.token
 #             (jorah-media 600), made here once from Python's secrets module and never printed.
 #             jorah-studiod.service installed, verified, enabled and started; a request without
@@ -21,6 +21,11 @@
 #             /opt/jorah-tools/models/faster-whisper-large-v3; a file whose SHA-256 differs from the
 #             lock stops it. The CLI /opt/jorah-tools/roughcut/bin/jorah-roughcut runs offline on
 #             the CPU with that model.
+#   graphics  #28. apt, only those missing: python3-pil, python3-numpy, fonts-open-sans, fonts-ubuntu
+#             (recorded in /var/lib/jorah-video-tools/apt-added-graphics.txt for --undo). No pip.
+#             The wrapper /opt/jorah-tools/graphics/bin/jorah-graphics (system python3 -I on the
+#             reviewed services/jorah-media/graphics). Stops if a card would use a fallback font.
+#             Checked as jorah-media: fingerprint, fonts, one 1 s card through ffmpeg.
 #   youtube   #31. A venv at /opt/jorah-tools/youtube from services/jorah-youtube/requirements.lock.txt
 #             and the CLI /opt/jorah-tools/youtube/bin/jorah-youtube. /srv/jorah-media/outbox
 #             (jorah 755). Not the Gateway plugin, and no Gateway restart.
@@ -46,7 +51,7 @@ MODELS=$TOOLS/models
 LOCK=$SRC/config/video/tools.lock
 STATE=/var/lib/jorah-video-tools          # apt packages this script added, for --undo
 UIDN=1104
-ALL_PARTS="studiod leakgate roughcut youtube timer"
+ALL_PARTS="studiod leakgate roughcut graphics youtube timer"
 
 STUDIO_UNIT=jorah-studiod.service
 TOKEN=$ETC/studiod.token
@@ -58,6 +63,8 @@ RC_VENV=$TOOLS/roughcut
 RC_LOCK=$SRC/services/jorah-roughcut/requirements.lock.txt
 MODEL_REPO=Systran/faster-whisper-large-v3
 MODEL_DIR=$MODELS/faster-whisper-large-v3
+GFX_DIR=$TOOLS/graphics
+GFX_APT=(python3-pil python3-numpy fonts-open-sans fonts-ubuntu)
 YT_VENV=$TOOLS/youtube
 YT_LOCK=$SRC/services/jorah-youtube/requirements.lock.txt
 SNAP=jorah-youtube-snapshot
@@ -135,6 +142,19 @@ if [ "$UNDO" = 1 ]; then
     do_ rm -rf "$YT_VENV"
     say "youtube: venv removed. Kept: $ROOT/outbox."
   fi
+  if want graphics; then
+    do_ rm -rf "$GFX_DIR"
+    added=()
+    if [ -f "$STATE/apt-added-graphics.txt" ]; then
+      mapfile -t added < <(sort -u "$STATE/apt-added-graphics.txt" \
+        | comm -12 - <(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' | awk '$1 ~ /^ii/ {print $2}' | sort -u))
+    fi
+    if [ "${#added[@]}" -gt 0 ]; then
+      do_ apt-get purge -y "${added[@]}"
+    fi
+    do_ rm -f "$STATE/apt-added-graphics.txt"
+    say "graphics: $GFX_DIR and ${#added[@]} apt packages this script added removed. Rough cuts with overlays stop until it is back; plain cuts still render."
+  fi
   do_ systemctl daemon-reload
   [ "$DRY" = 1 ] && say "Dry run: nothing removed."
   exit 0
@@ -172,6 +192,10 @@ if want roughcut || want youtube; then
   need /usr/bin/python3 -I -c 'import ensurepip, venv'
 fi
 if want roughcut; then reviewed services/jorah-roughcut; reviewed services/jorah-roughcut/requirements.lock.txt; fi
+if want graphics; then
+  reviewed services/jorah-media/graphics
+  need test -x /usr/bin/ffmpeg
+fi
 if want youtube; then reviewed services/jorah-youtube; reviewed services/jorah-youtube/requirements.lock.txt; fi
 if want timer; then
   reviewed "deploy/$SNAP.service"; reviewed "deploy/$SNAP.timer"
@@ -406,6 +430,56 @@ print("  model loads offline: device", getattr(m.model, "device", "?"), "compute
   fi
 }
 
+# ---- graphics (#28) ------------------------------------------------------------------------------
+# Cards and thumbnails with Pillow and numpy from Ubuntu's archive (no pip, no new wheels), and the
+# fonts the cards are designed for. Its own block and its own apt record, apart from leakgate's.
+part_graphics() {
+  say "== graphics (#28)"
+  local missing=() p bin=$GFX_DIR/bin/jorah-graphics gtmp
+  for p in "${GFX_APT[@]}"; do installed_packages | grep -qx "$p" || missing+=("$p"); done
+  if [ "${#missing[@]}" = 0 ]; then say "  keep: ${GFX_APT[*]} (installed)"
+  elif [ "$DRY" = 1 ]; then
+    say "would: apt-get install --no-install-recommends ${missing[*]}"
+    apt-get -s install --no-install-recommends "${missing[@]}" > "$tmp/apt-sim-gfx" 2>&1 \
+      || { tail -3 "$tmp/apt-sim-gfx"; echo "apt can't install ${missing[*]} (see above): stopping."; exit 1; }
+    awk '$1 == "Inst" { n++; l = l " " $2 } END { print "  apt simulation: " n+0 " packages:" l }' "$tmp/apt-sim-gfx"
+  else
+    installed_packages > "$tmp/apt-before-gfx"
+    apt-get -qq update
+    apt-get install -y --no-install-recommends "${missing[@]}"
+    install -d -o root -g root -m 755 "$STATE"
+    { [ -f "$STATE/apt-added-graphics.txt" ] && cat "$STATE/apt-added-graphics.txt"; comm -13 "$tmp/apt-before-gfx" <(installed_packages); } | sort -u > "$STATE/apt-added-graphics.txt.new"
+    mv "$STATE/apt-added-graphics.txt.new" "$STATE/apt-added-graphics.txt"
+    say "  apt: $(wc -l < "$STATE/apt-added-graphics.txt") packages added for graphics (kept for --undo)"
+  fi
+  do_ install -d -o root -g root -m 755 "$GFX_DIR" "$GFX_DIR/bin"
+  wrapper "$bin" \
+    "# Cards and thumbnails (docs/runbooks/video-roughcut.md). Offline; system Python, isolated." \
+    "exec /usr/bin/python3 -I $SRC/services/jorah-media/graphics/bin/jorah-graphics \"\$@\""
+  if [ "$DRY" = 1 ]; then done_ "graphics: dry run"; return 0; fi
+  runuser -u jorah-media -- /usr/bin/python3 -I -c 'import PIL, numpy; print("  Pillow", PIL.__version__, "numpy", numpy.__version__)'
+  # The fonts the cards are drawn with: a fallback (DejaVu, Arial) or Pillow's bitmap default stops it.
+  runuser -u jorah-media -- /usr/bin/python3 -I -c 'import sys
+sys.path.insert(0, sys.argv[1])
+from jorah_graphics.prims import fonts_used
+used = fonts_used()
+print("  fonts:", ", ".join(f"{k} {v}" for k, v in sorted(used.items())))
+bad = {k: v for k, v in used.items() if not v.startswith(("OpenSans-", "UbuntuMono-"))}
+sys.exit(f"graphics: fallback fonts {bad}: stopping." if bad else 0)' "$SRC/services/jorah-media/graphics"
+  say "  fingerprint $(runuser -u jorah-media -- "$bin" fingerprint | cut -c1-16)…"
+  gtmp=$(runuser -u jorah-media -- mktemp -d)
+  printf '%s' '{"width":640,"height":360,"fps":30,"duration":1,"background":"studio","footer":[],"overlays":[{"type":"number_card","start":0,"end":1,"figure":"28","caption":"install check"}]}' \
+    | runuser -u jorah-media -- tee "$gtmp/spec.json" >/dev/null
+  if runuser -u jorah-media -- "$bin" render "$gtmp/spec.json" -o "$gtmp/card.mp4" --encoder libx264 >/dev/null \
+     && [ -s "$gtmp/card.mp4" ]; then
+    say "  a 1 s number card rendered through ffmpeg as jorah-media: ok"
+    rm -rf "$gtmp"
+  else
+    rm -rf "$gtmp"; echo "graphics: the test card did not render: stopping."; exit 1
+  fi
+  done_ "graphics: $bin (Pillow, numpy, Open Sans, Ubuntu Mono); rough cuts can carry overlays"
+}
+
 # ---- youtube (#31) --------------------------------------------------------------------------------
 part_youtube() {
   say "== youtube (#31)"
@@ -467,7 +541,7 @@ part_timer() {
 for p in $PARTS; do
   case "$p" in
     studiod) part_studiod ;; leakgate) part_leakgate ;; roughcut) part_roughcut ;;
-    youtube) part_youtube ;; timer) part_timer ;;
+    graphics) part_graphics ;; youtube) part_youtube ;; timer) part_timer ;;
   esac
 done
 

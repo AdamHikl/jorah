@@ -145,3 +145,18 @@ Items 1-8 above stand, plus:
 9. **Sandboxed cron:** upkeep, brief and wrap jobs need an API provider override for those jobs or a sandbox policy change, since the Max lane's `claude-cli` provider can't run sandboxed (Q1, D4).
 10. **Deploy `drift.py`** and record the memory-tidy skill (`deploy_reviewed.py record-live`).
 11. **Dreaming:** `dreaming-safe` (item 4) is his decision; until then the guard's rule holds for Jorah's own writes only.
+
+## Applied live, 2026-12-01 16:43-16:48 CET [install, launch]
+
+On Adam's yes ("Yes, start 1–3", then "yes" to steps 1-6 with the seed line). Dreaming-safe was not part of that yes and was not applied.
+
+1. **Backup:** `/root/opt-jorah-pre-memory-2026-12-01.tgz` (root, 600, 85 entries, sha256 `e08fb54b71b12d6a…`): `plugins/jorah-guard`, `config/permission-matrix.json`, `drift.py`, `workspace`, `config/pc`.
+2. **Deploy:** `deploy_reviewed.py deploy` from `d2967d6` (main; the only commit after `c880cdd` is HUD-only and touches none of these paths): "deployed 38 file(s)", "recorded 38 file(s)".
+3. **Live rules:** `AGENTS.md` and `SOUL.md` backed up as `*.pre-memory-20261201`; new `AGENTS.md` (644), `SOUL.md` (600, as before) and `skills/memory-tidy/SKILL.md` (644) copied, hashes equal to `/opt/jorah`; `record-live`: "recorded 3 file(s)".
+4. **MEMORY.md:** created from the template without the comment block (jorah, 600, 240 characters), with one seed line under Projects (the parts inventory pointer, `adam-said · 2026-12-01`). Not committed, not recorded.
+5. **Restart:** `jorah-gateway-recycle` "ready after 20 s", `/readyz` 200, log `jorah-guard: matrix loaded; state ok`, no errors. `plugins inspect jorah-guard`: commands `jorah-freeze`, `jorah-status`, `jorah-careful`, `jorah-today`, `jorah-memory`; contract tool `jorah_recent` (same shape as `jorah-projects` and `jorah-github`).
+6. **agentmemory off:** live allow list checked ("OK: live 49 entries, patch 48 entries, dropped agentmemory__*"); `openclaw.json.pre-agentmemory-off` (600, identical copy); patch "Applied 2 config update(s)", hot reload of `mcp.servers.agentmemory` and the allow list; recycled again, `/readyz` 200. `mcp list` / `mcp status`: "No MCP servers configured"; allow list has 0 agentmemory entries. `mcp probe` can't run while the Gateway is up ("requires exclusive offline state ownership"), so list and status stand in for it. The agentmemory service itself (4 processes, parent PID 1) still runs until Adam's retire step.
+
+**Undo:** untar the backup into `/opt/jorah`, copy back the `*.pre-memory-20261201` and `openclaw.json.pre-agentmemory-off` files, delete `MEMORY.md` if wanted, recycle.
+
+**Open:** Adam's `agentmemory-retire.sh --apply`; the backup unit's agentmemory tar line (before deleting the data); Adam's signed-in acceptance (save, "forget it", `/jorah-memory`); dreaming-safe (item 11).

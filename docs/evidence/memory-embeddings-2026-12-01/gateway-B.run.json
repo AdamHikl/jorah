@@ -1,0 +1,47 @@
+{
+ "meta": {
+  "via": "gateway",
+  "baseline_llama_rss_kb": "0",
+  "ephemeral_range": "52810-56905",
+  "mem_available_kb_before": "6992348",
+  "gateway_pid": "699263",
+  "gateway_rss_kb_before": "2047760",
+  "cold_first_search_ms": "2079",
+  "cold_first_search_exit": "0",
+  "llama_after_warmup": "700003:43185:jorah-dev-memeval.service,700063:54055:jorah-dev-memeval.service",
+  "cli_version_ms_1": "135",
+  "cli_version_ms_2": "134",
+  "cli_version_ms_3": "133",
+  "gateway_rss_kb_after": "1466980",
+  "llama_at_end": "700003:43185:jorah-dev-memeval.service,700063:54055:jorah-dev-memeval.service"
+ },
+ "samples": 502,
+ "llama_rss_mib": {
+  "peak": 425.6,
+  "last": 425.6
+ },
+ "gateway_rss_mib": {
+  "min": 1426.2,
+  "peak": 2004.8,
+  "last": 1432.6
+ },
+ "cli_rss_mib_peak": 137.1,
+ "gateway_ports": [
+  "127.0.0.1:43186",
+  "[::1]:43186"
+ ],
+ "llama_ports": [
+  "127.0.0.1:43185",
+  "127.0.0.1:54055"
+ ],
+ "llama_sets": [
+  "700003:43185:jorah-dev-memeval.service,700063:54055:jorah-dev-memeval.service"
+ ],
+ "records": 80,
+ "exits": [
+  [
+   0,
+   0
+  ]
+ ]
+}

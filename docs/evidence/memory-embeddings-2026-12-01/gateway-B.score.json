@@ -1,0 +1,181 @@
+{
+  "mode": "local",
+  "valid": true,
+  "problems": [],
+  "questions": 20,
+  "hit_at_1": 9,
+  "hit_at_5": 16,
+  "by_kind": {
+    "fact": {
+      "n": 8,
+      "hit_at_5": 8
+    },
+    "hard": {
+      "n": 6,
+      "hit_at_5": 3
+    },
+    "paraphrase": {
+      "n": 6,
+      "hit_at_5": 5
+    }
+  },
+  "per_question": [
+    {
+      "id": 1,
+      "kind": "fact",
+      "rank": 1
+    },
+    {
+      "id": 2,
+      "kind": "fact",
+      "rank": 1
+    },
+    {
+      "id": 3,
+      "kind": "fact",
+      "rank": 1
+    },
+    {
+      "id": 4,
+      "kind": "fact",
+      "rank": 2
+    },
+    {
+      "id": 5,
+      "kind": "fact",
+      "rank": 2
+    },
+    {
+      "id": 6,
+      "kind": "fact",
+      "rank": 2
+    },
+    {
+      "id": 7,
+      "kind": "fact",
+      "rank": 2
+    },
+    {
+      "id": 8,
+      "kind": "fact",
+      "rank": 1
+    },
+    {
+      "id": 9,
+      "kind": "paraphrase",
+      "rank": 1
+    },
+    {
+      "id": 10,
+      "kind": "paraphrase",
+      "rank": null
+    },
+    {
+      "id": 11,
+      "kind": "paraphrase",
+      "rank": 2
+    },
+    {
+      "id": 12,
+      "kind": "paraphrase",
+      "rank": 1
+    },
+    {
+      "id": 13,
+      "kind": "paraphrase",
+      "rank": 2
+    },
+    {
+      "id": 14,
+      "kind": "paraphrase",
+      "rank": 1
+    },
+    {
+      "id": 15,
+      "kind": "hard",
+      "rank": 1
+    },
+    {
+      "id": 16,
+      "kind": "hard",
+      "rank": null
+    },
+    {
+      "id": 17,
+      "kind": "hard",
+      "rank": null
+    },
+    {
+      "id": 18,
+      "kind": "hard",
+      "rank": 1
+    },
+    {
+      "id": 19,
+      "kind": "hard",
+      "rank": 2
+    },
+    {
+      "id": 20,
+      "kind": "hard",
+      "rank": null
+    }
+  ],
+  "timings_ms": {
+    "n": 60,
+    "p50": 838.0,
+    "p95": 848.0,
+    "max": 1569.0
+  },
+  "gateway": {
+    "paired_ms": {
+      "n": 60,
+      "p50": 38.0,
+      "p95": 53.0,
+      "max": 769.0
+    },
+    "raw_ms": {
+      "n": 60,
+      "p50": 838.0,
+      "p95": 848.0,
+      "max": 1569.0
+    },
+    "health_ms": {
+      "n": 60,
+      "p50": 800.0,
+      "p95": 815.0,
+      "max": 1533.0
+    },
+    "first_time": {
+      "paired_ms": {
+        "n": 20,
+        "p50": 43.0,
+        "p95": 54.0,
+        "max": 57.0
+      },
+      "raw_ms": {
+        "n": 20,
+        "p50": 840.0,
+        "p95": 852.0,
+        "max": 866.0
+      },
+      "health_ms": {
+        "n": 20,
+        "p50": 798.0,
+        "p95": 809.0,
+        "max": 810.0
+      }
+    },
+    "llama_processes": [
+      "700003:43185:jorah-dev-memeval.service,700063:54055:jorah-dev-memeval.service"
+    ],
+    "llama_stable": true,
+    "gate": {
+      "metric": "paired_ms.p95 over reps 1-3",
+      "limit_ms": 1500,
+      "applies": true,
+      "expected_n": 60,
+      "pass": true
+    }
+  }
+}

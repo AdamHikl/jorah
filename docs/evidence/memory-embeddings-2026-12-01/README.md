@@ -6,8 +6,9 @@ Files here hold ids, ranks and numbers only.
 
 ## Tier reached
 
-Source + dev measurement (CLI, no Gateway). Not measured: the live Gateway, real memory (run C),
-a warm search end to end through the Gateway, signed-in use.
+Source + dev measurement: CLI runs A/B, then (same day, Adam's "Yes, run it") a warm search through a
+jorah-dev Gateway (section "Warm Gateway"). Not measured: the live Gateway, real memory (run C), an agent
+turn's own `memory_search`, signed-in use.
 
 ## Setup
 
@@ -70,17 +71,83 @@ No question A found was lost by B. Still missed by both: 10 (paraphrase "rude to
 - `oifname "loopback0" counter … reject`: 3 packets before run B, 3 after, so the firewall refused nothing
   during run B. **No firewall change needed.**
 
+## Warm Gateway (2026-12-01, 21:39-21:48)
+
+Approved by Adam ("Yes, run it") after a preview. Gate fixed in advance: **p95 of the 60 paired differences
+(memory.search ms − health ms, reps 1-3, local) under 1.5 s.**
+
+**How.** Backup `~/backups/jorah-dev-pre-gwtest-20261201-213904.tar.gz` (mode 600, models and llama.cpp
+tools excluded). Same patch (dry run "14 update(s) validated", applied), corpus re-copied (tree hash
+`9a3c6e157f1b22fc`). For each phase, with the Gateway stopped: `config set memory.search.provider`,
+`memory index --force --agent memeval`, `memory status --deep --json` (A: keywords, 7 files / 25 chunks, not
+dirty; B: local, hybrid, vector complete, probe ok). Then the dev Gateway ran as the temporary hardened unit
+`jorah-dev-memeval` (`systemd-run` recipe from `docs/runbooks/cutover.md`, pre-check narrowed to 43185/43186,
+`--port 43186 --bind loopback`, `OPENCLAW_SKIP_CHANNELS=1 OPENCLAW_SKIP_CRON=1 OPENCLAW_SKIP_CANVAS_HOST=1`,
+no `CLAUDE_CONFIG_DIR`). `scripts/dev/memory-eval.sh --via gateway` sent one warm-up search, then per question
+rep 0 + reps 1-3 of `openclaw --profile jorah-dev gateway call memory.search --expect-url ws://127.0.0.1:43186`
+(the plain RPC, agent `memeval`, top 5), each followed by `gateway call health` to the same URL. The paired
+difference removes the CLI client start (~0.8 s, which is the bulk of every raw number below).
+
+| | A: keywords | B: local embeddings |
+|---|---|---|
+| Valid (no failed call, no warning, no fts fallback in B) | yes, 80/80 searches and 80/80 health calls exit 0 | yes, same |
+| Found in top 5 / at rank 1 | 9 / 5 | **16** / 9 |
+| Per question | identical to CLI run A | identical to CLI run B |
+| **Paired search − health, reps 1-3 (n = 60)** | p50 7 ms, p95 15 ms, max 31 ms | **p50 38 ms, p95 53 ms**, max 769 ms |
+| Paired, first time each query is asked (rep 0, n = 20) | p50 7 ms, p95 21 ms | p50 43 ms, p95 54 ms, max 57 ms |
+| Raw end to end per `gateway call` (n = 60) | p50 803 ms, p95 820 ms | p50 838 ms, p95 848 ms, max 1.57 s |
+| `gateway call health` alone (n = 60) | p50 796 ms, p95 814 ms | p50 800 ms, p95 815 ms |
+| Cold first search after Gateway start (warm-up) | 0.87 s | 2.08 s (router start `readyMs=265` + model load) |
+
+**Gate: pass** (53 ms against 1500 ms). Local adds about 31 ms per search at p50 over keywords. The single
+769 ms pair in B is one search; its raw time (1.57 s) sits next to a 1.53 s health call elsewhere in the run, so
+it looks like client-side jitter rather than a slow search. The RPC builds a fresh memory manager per call;
+an agent turn's `memory_search` reuses a cached one, so these figures are, if anything, pessimistic.
+
+**Stayed warm.** Every one of the 80 B searches was served by the same two processes, router pid 700003 on
+`127.0.0.1:43185` and model child pid 700063 on `127.0.0.1:54055`, both in `jorah-dev-memeval.service`'s
+cgroup. The log shows one start (`llama-cpp local service ready: pid=700003 spawnMs=10 readyMs=265`) and one
+exit, when the unit stopped. In A no llama.cpp process ran.
+
+**Memory (RSS, MiB).** llama.cpp tree in B: 425.6 warm (peak = last). The dev Gateway itself: A 1456-1984,
+B 1426-2005 (the peak is startup; it settled around 1430-1480 in both), so local embeddings added no visible
+Gateway RSS. `gateway call` client peak 129 (A) / 137 (B). MemAvailable before: 6.86 GiB (A) / 6.67 GiB (B),
+with the live Gateway also running. Added by embeddings: about 426 MiB (0.42 GiB), under the 1 GB gate.
+
+**Ports and firewall.** Dev Gateway: only `127.0.0.1:43186` and `[::1]:43186`. llama.cpp: `43185` and one
+child port, `54055` (inside `@ephemeral` 52810-56905). `oifname "loopback0" counter … reject`: 3 packets before
+A, after A, before B and after B, so nothing was refused. The live Gateway (43181) was never contacted: every
+call carried `--profile jorah-dev` and `--expect-url ws://127.0.0.1:43186` (the scheme read from
+`gateway status --json`).
+
+**Model calls and messages.** Both Gateway logs (378 / 377 lines) show channel start skipped, no cron run, no
+agent run, no delivery and no error. The only `anthropic` lines are the startup lines naming the configured
+default model and the plugin list. The plain RPC wrote nothing to the corpus (hash `9a3c6e157f1b22fc`
+before and after both phases).
+
+**Restored.** Unit stopped (inactive), no llama.cpp or jorah-dev process, 43185/43186 free. `openclaw.json`
+copied back from `.pre-embeddings`: sha256 prefix `3447e2157048fbff`; provider `none`, `models.providers` `{}`,
+no `memeval` agent, `llama-cpp` not in `plugins.allow`; `agents/memeval` removed. Raw run dirs stay in
+`~/scratch-dev/memeval/gwA`, `gwB` (fiction only).
+
+After the run, review added two guards to `memory-eval.sh` that the measured runs did not have: it now
+refuses a `--unit` whose main pid is not the one listening on the dev port, and a Gateway pid that disappears
+is recorded as `unknown`, not 0 kB. Neither applied here: the dev unit's pid held 43186 in both phases
+(`ports.txt`) and its RSS was read every sample.
+
+Seen in passing, not changed: the dev config has `browser.ssrfPolicy.dangerouslyAllowPrivateNetwork=true`
+(Gateway startup security warning), and Node prints a `MaxListenersExceededWarning` at startup.
+
 ## Gate to propose live
 
 | Gate | Result |
 |---|---|
 | B ≥ A + 3/20 | **pass** (+7: 16 vs 9) |
-| p95 search < 1.5 s | **fail as measured through the CLI** (+2.81 s p95, model start per call). Warm embedding p95 16 ms suggests a running Gateway passes; **unmeasured end to end** |
+| p95 search < 1.5 s | **pass through a warm jorah-dev Gateway: paired p95 53 ms** (n = 60; section "Warm Gateway"). Fails only for one-shot CLI calls (+2.81 s p95, model start per call) |
 | Added RSS < 1 GB | **pass** (peak 591 MB) |
 | Every port allowed | **pass** (43185 + ephemeral; reject counter unchanged) |
 
-So: recall, memory and ports pass; latency is **unknown for the Gateway path** and fails for one-shot CLI calls.
-Before live, measure a warm search through a jorah-dev Gateway (separate preview).
+So: all four gates pass on dev for the Gateway path. Live (and run C on real memory) each need their own yes.
 
 ## Restored
 
@@ -96,3 +163,6 @@ Before live, measure a warm search through a jorah-dev Gateway (separate preview
 ## Files
 
 - `runA.score.json`, `runB.score.json`: scorer output (ids, kinds, ranks, timings; no text).
+- `gateway-A.score.json`, `gateway-B.score.json`: scorer output for the warm Gateway runs, with the paired
+  timings and the gate.
+- `gateway-A.run.json`, `gateway-B.run.json`: RSS peaks, ports, llama.cpp pid:port:unit and run metadata.

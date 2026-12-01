@@ -1,0 +1,44 @@
+{
+ "meta": {
+  "via": "gateway",
+  "baseline_llama_rss_kb": "0",
+  "ephemeral_range": "52810-56905",
+  "mem_available_kb_before": "7198092",
+  "gateway_pid": "683787",
+  "gateway_rss_kb_before": "2019172",
+  "cold_first_search_ms": "866",
+  "cold_first_search_exit": "0",
+  "llama_after_warmup": "",
+  "cli_version_ms_1": "133",
+  "cli_version_ms_2": "133",
+  "cli_version_ms_3": "133",
+  "gateway_rss_kb_after": "1514196",
+  "llama_at_end": ""
+ },
+ "samples": 488,
+ "llama_rss_mib": {
+  "peak": 0.0,
+  "last": 0.0
+ },
+ "gateway_rss_mib": {
+  "min": 1456.3,
+  "peak": 1983.9,
+  "last": 1478.7
+ },
+ "cli_rss_mib_peak": 128.9,
+ "gateway_ports": [
+  "127.0.0.1:43186",
+  "[::1]:43186"
+ ],
+ "llama_ports": [],
+ "llama_sets": [
+  ""
+ ],
+ "records": 80,
+ "exits": [
+  [
+   0,
+   0
+  ]
+ ]
+}

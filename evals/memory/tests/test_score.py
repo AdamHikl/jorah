@@ -151,5 +151,86 @@ class SummaryTest(unittest.TestCase):
         self.assertIn("differs", " ".join(s["problems"]))
 
 
+def grec(qid, rep, results, ms, base_ms, base_exit=0, llama="111:52900:jorah-dev-memeval.service", wrap=None, **extra):
+    r = rec(qid, rep, results, ms=ms, **extra)
+    if wrap:
+        r["out"] = json.dumps({wrap: json.loads(r["out"])})
+    r.update({"base_ms": base_ms, "base_exit": base_exit, "llama": llama})
+    return r
+
+
+class GatewayTest(unittest.TestCase):
+    LOCAL = dict(provider="local", vector=True, probe=True)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.corpus = Path(self.tmp.name)
+        (self.corpus / "a.md").write_text("one\ntarget line\nthree\n", encoding="utf-8")
+        self.qs = [{"id": 1, "kind": "fact", "path": "a.md", "anchor": "target"}]
+        self.hit = [{"path": "a.md", "startLine": 2, "endLine": 2}]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_local(self, recs):
+        return score.summarize(self.qs, self.corpus, recs, status(**self.LOCAL), "local")
+
+    def test_paired_difference_and_gate_pass(self):
+        recs = [grec(1, 0, self.hit, 3000, 1000)] + [grec(1, r, self.hit, 1000 + 100 * r, 900) for r in (1, 2, 3)]
+        s = self.run_local(recs)
+        self.assertTrue(s["valid"], s["problems"])
+        gw = s["gateway"]
+        self.assertEqual(gw["paired_ms"]["n"], 3)
+        self.assertEqual(gw["paired_ms"]["p95"], 400)
+        self.assertEqual(gw["raw_ms"]["max"], 1300)
+        self.assertEqual(gw["first_time"]["paired_ms"]["p95"], 2000)
+        self.assertTrue(gw["llama_stable"])
+        self.assertIs(gw["gate"]["pass"], True)
+
+    def test_gate_fails_over_limit(self):
+        recs = [grec(1, r, self.hit, 3000, 1000) for r in (0, 1, 2, 3)]
+        self.assertIs(self.run_local(recs)["gateway"]["gate"]["pass"], False)
+
+    def test_wrapped_gateway_output_is_unwrapped(self):
+        recs = [grec(1, r, self.hit, 1000, 900, wrap="result") for r in (0, 1, 2, 3)]
+        s = self.run_local(recs)
+        self.assertTrue(s["valid"], s["problems"])
+        self.assertEqual(s["hit_at_1"], 1)
+
+    def test_failed_health_makes_gate_unknown(self):
+        recs = [grec(1, r, self.hit, 1000, 900) for r in (0, 1, 2)] + [grec(1, 3, self.hit, 1000, 900, base_exit=1)]
+        s = self.run_local(recs)
+        self.assertFalse(s["valid"])
+        self.assertIsNone(s["gateway"]["gate"]["pass"])
+        self.assertIsNone(s["hit_at_5"])
+
+    def test_missing_reps_make_gate_unknown(self):
+        recs = [grec(1, r, self.hit, 1000, 900) for r in (0, 1, 2)]
+        self.assertIsNone(self.run_local(recs)["gateway"]["gate"]["pass"])
+
+    def test_fts_fallback_invalidates_local(self):
+        recs = [grec(1, r, self.hit, 1000, 900, searchMode="fts-only") for r in (0, 1, 2, 3)]
+        s = self.run_local(recs)
+        self.assertFalse(s["valid"])
+        self.assertIsNone(s["gateway"]["gate"]["pass"])
+
+    def test_failed_first_time_search_reported(self):
+        bad = grec(1, 0, self.hit, 1000, 900)
+        bad["exit"] = 1
+        s = self.run_local([bad] + [grec(1, r, self.hit, 1000, 900) for r in (1, 2, 3)])
+        self.assertIn("rep 0", " ".join(s["problems"]))
+
+    def test_changed_llama_process_not_stable(self):
+        recs = [grec(1, r, self.hit, 1000, 900, llama=f"{100 + r}:52900:u") for r in (0, 1, 2, 3)]
+        self.assertFalse(self.run_local(recs)["gateway"]["llama_stable"])
+
+    def test_keyword_mode_has_no_gate(self):
+        recs = [grec(1, r, self.hit, 1000, 900, llama="") for r in (0, 1, 2, 3)]
+        s = score.summarize(self.qs, self.corpus, recs, status(), "none")
+        self.assertTrue(s["valid"], s["problems"])
+        self.assertIsNone(s["gateway"]["gate"]["pass"])
+        self.assertFalse(s["gateway"]["gate"]["applies"])
+
+
 if __name__ == "__main__":
     unittest.main()

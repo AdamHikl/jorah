@@ -17,3 +17,9 @@ llama.cpp plugin with embeddinggemma-300m).
   anchor's line (or whose snippet contains the anchor). A run with any
   `stale`/`warning` field, or a failed search, is marked `invalid`, never 0.
 - `scripts/dev/memory-eval.sh` runs it on the `jorah-dev` profile only.
+  `--via gateway` times `gateway call memory.search` against a jorah-dev
+  Gateway already running as a systemd unit (index built and `status.json`
+  saved while it was stopped), pairs every search with a `gateway call health`
+  and records which llama.cpp processes served it. `score.py` then reports the
+  paired difference (search − health) and the latency gate: paired p95 under
+  1.5 s over reps 1-3 of a local run, unknown (null) if any pair is missing.

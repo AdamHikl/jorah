@@ -5,7 +5,16 @@ Input (written by scripts/dev/memory-eval.sh):
   <run>/status.json   `memory status --deep --json --agent memeval`
   <run>/results.jsonl one line per search: {"id", "rep", "ms", "exit", "out"}
                       rep 0 is the warm-up and is not scored or timed.
+                      Gateway runs (--via gateway) add {"base_ms", "base_exit",
+                      "llama"}: the paired `gateway call health` time and which
+                      llama-server pid:port:unit served the call.
 Output: a JSON summary on stdout with no memory text, only ids, ranks and numbers.
+
+For gateway runs it adds `paired_ms` (search ms minus the paired health ms, the
+server-side search cost with client start-up removed) for reps 1-3 and for rep 0
+(first time each query is asked), and the latency gate: paired p95 under
+GATE_MS over all reps 1-3 of a local run. The gate is null (unknown) when the run
+is invalid or any pair is missing, never pass by default.
 
 A search that failed, returned no JSON, or carried `stale`/`warning` makes the
 run `invalid` (never scored as 0). Run B ("local") is also invalid unless the
@@ -20,6 +29,7 @@ import sys
 from pathlib import Path
 
 TOP_K = 5
+GATE_MS = 1500
 
 
 def load_questions(path: Path) -> list[dict]:
@@ -61,19 +71,87 @@ def percentile(values: list[float], pct: float) -> float | None:
     return ordered[k - 1]
 
 
-def search_problem(record: dict) -> str | None:
+def payload(record: dict) -> object:
+    """Parsed search output. `gateway call --json` may wrap the RPC result in
+    {"result": ...} or {"payload": ...}; unwrap one level if so."""
+    out = json.loads(record.get("out") or "")
+    if isinstance(out, dict) and "results" not in out:
+        for key in ("result", "payload"):
+            if isinstance(out.get(key), dict) and "results" in out[key]:
+                return out[key]
+    return out
+
+
+def search_problem(record: dict, mode: str | None = None) -> str | None:
     """Why a search record can't be scored, or None if it can."""
     if record.get("exit") != 0:
         return "search exited non-zero"
     try:
-        out = json.loads(record.get("out") or "")
+        out = payload(record)
     except json.JSONDecodeError:
         return "search output is not JSON"
     if not isinstance(out, dict) or not isinstance(out.get("results"), list):
         return "search output has no results list"
     if out.get("stale") or out.get("warning"):
         return "search result is stale or carries a warning"
+    if mode == "local" and out.get("searchMode") == "fts-only":
+        return "search fell back to fts-only"
     return None
+
+
+def stats(values: list[float]) -> dict:
+    return {
+        "n": len(values),
+        "p50": percentile(values, 50),
+        "p95": percentile(values, 95),
+        "max": max(values) if values else None,
+    }
+
+
+def gateway_summary(questions: list[dict], records: list[dict], mode: str, valid: bool) -> dict:
+    """Paired (search - health) timings, first-time timings and warm-process proof."""
+    ids = {q["id"] for q in questions}
+    recs = [r for r in records if r.get("id") in ids]
+    problems: list[str] = []
+
+    def paired(rep_filter) -> tuple[list[float], list[float], list[float]]:
+        diffs, raw, base = [], [], []
+        for r in recs:
+            if not rep_filter(r.get("rep", 0)):
+                continue
+            if r.get("base_exit") != 0 or not isinstance(r.get("base_ms"), int) or r["base_ms"] < 0:
+                problems.append(f"q{r['id']} rep {r['rep']}: paired health call failed or missing")
+                continue
+            if search_problem(r, mode):
+                continue  # already reported by summarize (reps 1-3) or below (rep 0)
+            diffs.append(float(r["ms"] - r["base_ms"]))
+            raw.append(float(r["ms"]))
+            base.append(float(r["base_ms"]))
+        return diffs, raw, base
+
+    for r in recs:
+        if r.get("rep") == 0:
+            why = search_problem(r, mode)
+            if why:
+                problems.append(f"q{r['id']} rep 0: {why}")
+    d, raw, base = paired(lambda rep: rep > 0)
+    d0, raw0, base0 = paired(lambda rep: rep == 0)
+    llama = sorted({r.get("llama") or "" for r in recs})
+    expected = 3 * len(questions)
+    gate_pass = None
+    if mode == "local" and valid and not problems and len(d) == expected:
+        gate_pass = percentile(d, 95) < GATE_MS
+    return {
+        "problems": problems,
+        "paired_ms": stats(d),
+        "raw_ms": stats(raw),
+        "health_ms": stats(base),
+        "first_time": {"paired_ms": stats(d0), "raw_ms": stats(raw0), "health_ms": stats(base0)},
+        "llama_processes": llama,
+        "llama_stable": len(llama) == 1 and llama[0] != "",
+        "gate": {"metric": "paired_ms.p95 over reps 1-3", "limit_ms": GATE_MS,
+                 "applies": mode == "local", "expected_n": expected, "pass": gate_pass},
+    }
 
 
 def status_problem(status: object, mode: str) -> str | None:
@@ -124,11 +202,11 @@ def summarize(questions: list[dict], corpus: Path, records: list[dict], status: 
             continue
         ranks = []
         for rec in reps:
-            why = search_problem(rec)
+            why = search_problem(rec, mode)
             if why:
                 problems.append(f"q{q['id']} rep {rec['rep']}: {why}")
                 continue
-            ranks.append(rank(json.loads(rec["out"])["results"], q["path"], line, q["anchor"]))
+            ranks.append(rank(payload(rec)["results"], q["path"], line, q["anchor"]))
             timings.append(float(rec["ms"]))
         if len(set(ranks)) > 1:
             problems.append(f"q{q['id']}: rank differs between repeats {ranks}")
@@ -150,13 +228,15 @@ def summarize(questions: list[dict], corpus: Path, records: list[dict], status: 
             for k in kinds
         },
         "per_question": per_q,
-        "timings_ms": {
-            "n": len(timings),
-            "p50": percentile(timings, 50),
-            "p95": percentile(timings, 95),
-            "max": max(timings) if timings else None,
-        },
+        "timings_ms": stats(timings),
     }
+    if any("base_ms" in r for r in records):
+        gw = gateway_summary(questions, records, mode, not problems)
+        problems.extend(gw.pop("problems"))
+        summary["valid"] = not problems
+        if gw["gate"]["pass"] is not None and problems:
+            gw["gate"]["pass"] = None
+        summary["gateway"] = gw
     if problems:
         # A broken run is unknown, never 0.
         summary["hit_at_1"] = summary["hit_at_5"] = None

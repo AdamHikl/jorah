@@ -1280,11 +1280,9 @@ A project room is its own agent whose main session (`agent:arm:main` for the pil
   - A one-off `drift.py check` as root into a scratch report: `ok True`, 0 changed, 0 unrecorded. The manifest holds the room's four files. One missing file, not from #37: `config/pc/deep-unsandboxed.patch.json5`, deleted on main in `462e439` but still in the manifest.
 - **What is live and what isn't:**
   - The arm room exists on live. A spoken "Arm, …" turn now goes to `agent:arm:main` (not yet tried).
-  - The HUD with "arm: …" is built, not installed.
+  - The HUD with "arm: …" is installed (2026-12-01 16:33, on Adam's yes "Yes, install HUD"): `just mac-hud-install` from `c880cdd`, signed with the Apple Development certificate, `codesign --verify --strict` clean, the installed binary identical to the build. The HUD wasn't running; it hasn't been opened since.
   - The nightly drift check watches the room's four rules files.
-- **Still to do, each on Adam's yes:**
-  1. HUD install.
-  2. Acceptance: "arm: status" typed in the HUD and spoken. After the room's first turn, check again that `~/rooms/arm` has no `BOOTSTRAP.md`.
+- **Still to do:** Adam's acceptance: "arm: status" typed in the HUD and spoken. After the room's first turn, check again that `~/rooms/arm` has no `BOOTSTRAP.md`.
 - **Undo of the config and room:** `openclaw --profile jorah config unset agents.entries.arm`, `openclaw --profile jorah config unset plugins.entries.jorah-guard.config.roomsFile` (or restore the `openclaw.json.pre-rooms-37-…` backup), the Gateway recycle, then restore `AGENTS.md.pre-rooms-37-…` in main's workspace and `record-live` it. `~/rooms/arm` can stay; nothing reads it without the agent.
 - **Undo:** deploy `plugins/jorah-guard services/jorah-voice` from `b6f7bd9` (before #37), then remove `/opt/jorah/config/rooms.json` and `deploy_reviewed.py forget config/rooms.json`. Then the same two restarts.
 

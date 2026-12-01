@@ -78,6 +78,7 @@ struct StudioView: View {
                         .font(.caption).foregroundStyle(Theme.dim)
                 }
                 if let i = p.intakeProblem { problem("Intake status unknown: \(i)") }
+                if let w = p.workerProblem { problem("Media worker: \(w)") }
                 if p.projects.isEmpty { Text("No projects on the PC yet.").font(.caption).foregroundStyle(Theme.dim) }
                 ForEach(groups(p.projects), id: \.0) { video, takes in
                     Text(video).font(Theme.label(10)).foregroundStyle(Theme.dim).padding(.top, 6)
@@ -102,6 +103,7 @@ struct StudioView: View {
                     Text(p.intake.label).font(Theme.label(9)).foregroundStyle(color(p.intake))
                 }
                 Text("cut: " + (p.cut.value ?? "unknown (\(p.cut.reason ?? "?"))")).font(.caption2).foregroundStyle(Theme.dim)
+                workerLine(p.worker)
                 ForEach(p.questions, id: \.self) { q in Text("? " + q).font(.caption2).foregroundStyle(Theme.amber) }
             }
             .padding(6)
@@ -109,6 +111,32 @@ struct StudioView: View {
             .background(model.selected == p.slug ? Theme.accent.opacity(0.12) : Theme.surface, in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
+    }
+
+    /// The media worker's stage, and its reason when it stopped or failed. Only a render that is
+    /// ready for review is green.
+    @ViewBuilder private func workerLine(_ w: Known<WorkerStatus>) -> some View {
+        switch w {
+        case .unknown(let r):
+            Text("render: unknown (\(r))").font(.caption2).foregroundStyle(Theme.amber)
+        case .known(let s):
+            Text("render: " + s.label).font(.caption2).foregroundStyle(workerColor(s))
+            if s.state != .ready || !s.reviewReady, !s.message.isEmpty {
+                Text(s.message).font(.caption2).foregroundStyle(workerColor(s)).lineLimit(3)
+            }
+            if s.reviewReady, s.thumbnails != "present" {
+                Text("thumbnails: \(s.thumbnails ?? "unknown")").font(.caption2).foregroundStyle(Theme.amber)
+            }
+        }
+    }
+
+    private func workerColor(_ s: WorkerStatus) -> Color {
+        switch s.state {
+        case .ready: s.reviewReady ? Theme.green : Theme.amber
+        case .failed: Theme.red
+        case .stopped, .unknown: Theme.amber
+        default: Theme.dim
+        }
     }
 
     private func color(_ s: IntakeStatus) -> Color {

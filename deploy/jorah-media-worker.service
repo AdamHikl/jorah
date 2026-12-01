@@ -1,0 +1,64 @@
+# Jorah's media worker (ADR 0013, issue #26; docs/runbooks/youtube.md "The media worker"). Each
+# spooled take that the intake marked ready is transcribed, cut (Jorah's selection or the default
+# cut), rendered in 4K, checked by roughcut's gates and the leak gate, and published to
+# /srv/jorah-media/renders/<take>/ for Adam's review. Installed by
+# scripts/pc/install-video-tools.sh --only worker on Adam's yes.
+#
+# User jorah-media (uid 1104), like the intake: no root, no login, no home, no network. It writes
+# only under /srv/jorah-media, reads the leak gate's denylist through its group, and gets one
+# device, the GPU (/dev/dxg), for NVENC. Jorah's home is out of reach.
+[Unit]
+Description=Jorah: media worker (spooled takes to gated renders for review)
+After=local-fs.target jorah-ingestd.service
+ConditionPathIsDirectory=/srv/jorah-media/spool
+
+[Service]
+Type=simple
+User=jorah-media
+Group=jorah-media
+UMask=0022
+WorkingDirectory=/srv/jorah-media/state
+Environment=HOME=/nonexistent
+Environment=PATH=/usr/bin:/bin
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -I /opt/jorah/services/jorah-media/worker/bin/jorah-media-worker run
+Restart=on-failure
+RestartSec=60
+# A render in progress is killed on stop; roughcut's stage cache and the hidden render folder make
+# the next start pick it up again.
+TimeoutStopSec=30
+# Whisper large-v3 on the CPU and a 4K encode are heavy; the PC stays usable meanwhile.
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=12G
+TasksMax=256
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/jorah-media
+ProtectHome=yes
+InaccessiblePaths=/run/WSL
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateDevices=no
+DevicePolicy=closed
+DeviceAllow=/dev/dxg rw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+# MemoryDenyWriteExecute stays off for the same reason as the intake (CUDA driver, ctranslate2).
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

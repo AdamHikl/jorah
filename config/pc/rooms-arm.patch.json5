@@ -31,14 +31,14 @@
             "agentmemory__memory_consolidate", "agentmemory__memory_reflect", "personal_instructions",
             "calendar_read", "mail_read", "mail_open", "contact_search", "phone_today", "today_picture",
             "sites_list", "site_read",
-            // main's other jobs: messages, schedules, reminders, shopping, loops, proactive, YouTube, toolbox
+            // main's other jobs: messages, schedules, reminders, shopping, loops, proactive, YouTube, video, toolbox
             "message", "cron", "automations", "heartbeat_respond", "skill_workshop",
             "reminder_job", "price_compare", "supply_list", "supply_plan", "supply_save", "supply_forget",
             "loops_list", "loop_done", "loop_drop", "loop_propose",
             "proactive_why", "proactive_due", "proactive_notify", "proactive_feedback", "proactive_resume",
             "proactive_tick", "digest_list",
             "youtube_channel", "youtube_videos", "youtube_video_stats", "youtube_retention", "youtube_report",
-            "youtube_growth_notes", "youtube_pack",
+            "youtube_growth_notes", "youtube_pack", "video_status", "video_transcript", "video_select",
             "toolbox_list", "toolbox_propose", "toolbox_install", "toolbox_remove",
           ],
         },

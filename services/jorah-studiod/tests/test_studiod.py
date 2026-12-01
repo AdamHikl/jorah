@@ -83,12 +83,60 @@ class StoreReads(unittest.TestCase):
         self.assertEqual(b["colors"], {"c01": "hlg", "c02": "unknown"})  # read from take.json, never assumed
         self.assertEqual(b["phrases"], PHRASES)
         self.assertIsNone(b["selection"])
-        self.assertEqual(b["unknown"], {"selection": "Jorah hasn't picked the cut yet"})
+        self.assertEqual(b["unknown"], {"selection": "Jorah hasn't picked the cut yet",
+                                        "worker": "the media worker hasn't written worker.json "
+                                                  "(not installed or not started)"})
         self.assertEqual(b["pack"]["titles"], ["1. One", "2. Two", "3. Three"])
         self.assertEqual(b["pack"]["thumbnails"], ["thumbnail-1.jpg"])
         self.assertEqual(b["pack"]["video_sha256"], "ab" * 32)
         self.assertIsNone(self.s.bundle("nope-1"))
         self.assertIsNone(self.s.bundle("../x"))
+
+    def worker_state(self, pid=None, **take):
+        rec = {"stage": "review", "state": "ready", "message": "ready for Adam's review in Studio",
+               "review_ready": True, "cut": {"source": "auto", "segments": 3, "seconds": 41.2},
+               "leak_gate": {"status": "pass", "hits": 0, "problems": []},
+               "render": {"folder": "renders/intro-1", "duration_s": 41.0,
+                          "thumbnails": {"status": "missing", "reason": "no thumbnail command yet (#28)"}}}
+        rec.update(take)
+        put(self.w.root / "state" / "worker.json", {"schema": "jorah-media/worker@1",
+            "worker": {"pid": os.getpid() if pid is None else pid, "heartbeat_at": "2026-12-01T10:00:00Z"},
+            "takes": {"intro-1": rec, "../x": rec}})
+
+    def test_worker_state_shows_per_take(self):
+        self.worker_state()
+        p = self.s.projects()
+        by = {x["slug"]: x for x in p["projects"]}
+        self.assertNotIn("../x", by)
+        w = by["intro-1"]["worker"]
+        self.assertEqual((w["stage"], w["state"], w["review_ready"]), ("review", "ready", True))
+        self.assertEqual(w["render"]["thumbnails"], "missing")
+        self.assertEqual(p["worker"]["running"], True)
+        self.assertNotIn("worker_unknown", p)
+        b = self.s.bundle("intro-1")
+        self.assertEqual(b["worker"]["leak_gate"]["status"], "pass")
+        self.assertNotIn("worker", b.get("unknown", {}))
+
+    def test_a_stop_is_never_shown_as_ready(self):
+        self.worker_state(stage="leak_gate", state="stopped", review_ready=True,
+                          message="leak gate unknown: the denylist is empty",
+                          leak_gate={"status": "maybe", "hits": "x", "problems": ["the denylist is empty"]})
+        w = self.s.bundle("intro-1")["worker"]
+        self.assertEqual((w["state"], w["review_ready"]), ("stopped", False))
+        self.assertEqual(w["leak_gate"]["status"], "unknown")
+        self.assertIsNone(w["leak_gate"]["hits"])
+        self.assertNotIn("render", w)
+        self.worker_state(state="done?")
+        self.assertEqual(self.s.bundle("intro-1")["worker"]["state"], "unknown")
+
+    def test_a_dead_worker_is_said_so(self):
+        self.worker_state(pid=2 ** 22 + 12345, stage="render", state="working", review_ready=False)
+        p = self.s.projects()
+        self.assertEqual(p["worker"]["running"], False)
+        self.assertIn("isn't running", p["worker_unknown"])
+        self.assertIn("isn't running", self.s.bundle("intro-1")["unknown"]["worker"])
+        put(self.w.root / "state" / "worker.json", "{")
+        self.assertIn("valid JSON", self.s.projects()["worker_unknown"])
 
     def test_unreadable_parts_are_not_null(self):
         put(self.w.root / "projects" / "intro-1" / "evidence" / "gates.json", "{")

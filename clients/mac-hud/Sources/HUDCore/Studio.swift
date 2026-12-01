@@ -82,6 +82,55 @@ public enum IntakeStatus: Equatable, Sendable {
     }
 }
 
+/// What the PC's media worker (#26) says about one take: the stage it is at and how that went.
+/// Only `ready` with `review_ready` is a render to review; a stage or state this HUD doesn't know
+/// is unknown, never ready.
+public struct WorkerStatus: Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        case waiting, working, ready, stopped, failed
+        case unknown(String)
+    }
+    public static let stages = ["intake", "transcribe", "cut", "render", "leak_gate", "publish", "review"]
+    public let stage: String
+    public let state: State
+    public let message: String
+    public let reviewReady: Bool
+    /// "present", "missing" or "unknown" once a render is ready; nil before.
+    public let thumbnails: String?
+
+    static func parse(_ o: Any?) -> WorkerStatus? {
+        guard let o = o as? [String: Any] else { return nil }
+        let rawStage = o["stage"] as? String
+        let stage = rawStage.flatMap { stages.contains($0) ? $0 : nil } ?? "unknown"
+        let state: State
+        switch o["state"] as? String {
+        case "waiting": state = .waiting
+        case "working": state = .working
+        case "ready": state = .ready
+        case "stopped": state = .stopped
+        case "failed": state = .failed
+        case let s?: state = .unknown("worker says \(s.prefix(20))")
+        case nil: state = .unknown("no worker state")
+        }
+        let ready = state == .ready && stage == "review" && (o["review_ready"] as? Bool) == true
+        let render = o["render"] as? [String: Any]
+        return WorkerStatus(stage: stage, state: state, message: String(((o["message"] as? String) ?? "").prefix(300)),
+                            reviewReady: ready, thumbnails: ready ? ((render?["thumbnails"] as? String) ?? "unknown") : nil)
+    }
+
+    public var label: String {
+        let where_ = stage.replacingOccurrences(of: "_", with: " ")
+        switch state {
+        case .ready: return reviewReady ? "ready for review" : "\(where_): unknown"
+        case .working: return "\(where_)…"
+        case .waiting: return "\(where_): waiting"
+        case .stopped: return "stopped at \(where_)"
+        case .failed: return "failed at \(where_)"
+        case .unknown(let r): return "unknown (\(r))"
+        }
+    }
+}
+
 public struct StudioProject: Equatable, Sendable, Identifiable {
     public var id: String { slug }
     public let slug: String
@@ -91,6 +140,8 @@ public struct StudioProject: Equatable, Sendable, Identifiable {
     /// The rough cut's `state.json` status (`running`, `needs_selection`, `done`, …), or unknown.
     public let cut: Known<String>
     public let updatedAt: String?
+    /// The media worker's view of this take (#26), or why it's unknown.
+    public var worker: Known<WorkerStatus> = .unknown("the media worker hasn't seen this take")
 
     public var video: String { StudioSlug.video(of: slug) }
 }
@@ -102,6 +153,8 @@ public struct StudioProjects: Equatable, Sendable {
     public let freeBytes: Known<Double>
     /// Why the intake list is unknown (status.json missing or unreadable), when it is.
     public let intakeProblem: String?
+    /// Why the media worker's state is unknown or stale (not running, worker.json unreadable).
+    public var workerProblem: String? = nil
 
     public static func parse(_ data: Data) throws -> StudioProjects {
         let o = try object(data)
@@ -111,14 +164,18 @@ public struct StudioProjects: Equatable, Sendable {
             guard let slug = p["slug"] as? String, StudioSlug.isValid(slug) else { continue }
             let cut: Known<String> = (p["cut"] as? String).map { .known($0) }
                 ?? .unknown((p["cut_unknown"] as? String) ?? "no rough cut yet")
+            let workerProblem = o["worker_unknown"] as? String
+            let worker: Known<WorkerStatus> = WorkerStatus.parse(p["worker"]).map { .known($0) }
+                ?? .unknown(workerProblem ?? "the media worker hasn't seen this take")
             out.append(StudioProject(slug: slug, intake: IntakeStatus(raw: p["intake"]),
                                      questions: (p["questions"] as? [String]) ?? [],
                                      notes: (p["notes"] as? [String]) ?? [], cut: cut,
-                                     updatedAt: p["updated_at"] as? String))
+                                     updatedAt: p["updated_at"] as? String, worker: worker))
         }
         let free: Known<Double> = number(o["free_bytes"]).map { .known($0) } ?? .unknown("free space unreadable")
         return StudioProjects(projects: out.sorted { $0.slug < $1.slug }, freeBytes: free,
-                              intakeProblem: o["intake_unknown"] as? String)
+                              intakeProblem: o["intake_unknown"] as? String,
+                              workerProblem: o["worker_unknown"] as? String)
     }
 }
 
@@ -357,7 +414,7 @@ public struct GateResults: Equatable, Sendable {
         var leak: Known<GateLine> = .unknown("the leak gate hasn't run on a render")
         var hits: [String] = []
         if let l = l as? [String: Any] {
-            // #29 writes the record flat; #31's pack reads it under "leak". Both are read.
+            // #29 writes the record flat, and the pack reads it flat since #26. The old "leak" wrapper is still read.
             let rec = (l["leak"] as? [String: Any]) ?? l
             let schemaOK = rec["schema"] == nil || rec["schema"] as? String == "jorah-media/leak-gate@1"
             if schemaOK, rec["status"] != nil {

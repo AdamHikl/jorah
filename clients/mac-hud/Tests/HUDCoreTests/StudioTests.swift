@@ -33,6 +33,29 @@ private func bundle(selection: String = #"{"schema":"jorah-video/selection@1","t
         #expect(StudioSlug.video(of: "intro-") == "intro-")
     }
 
+    @Test func workerStopsAreNeverReady() throws {
+        let p = try StudioProjects.parse(json("""
+        {"schema":"jorah-studio/projects@1","free_bytes":1,"worker_unknown":"the media worker isn't running","projects":[
+         {"slug":"a-1","worker":{"stage":"review","state":"ready","review_ready":true,"message":"ready",
+                                  "render":{"thumbnails":"missing"}}},
+         {"slug":"b-1","worker":{"stage":"leak_gate","state":"stopped","review_ready":true,
+                                  "message":"leak gate unknown: the denylist is empty"}},
+         {"slug":"c-1","worker":{"stage":"render","state":"done"}},
+         {"slug":"d-1","worker":{"stage":"elsewhere","state":"ready","review_ready":true}},
+         {"slug":"e-1"}]}
+        """))
+        let w = p.projects.map(\.worker)
+        #expect(w[0].value?.reviewReady == true)
+        #expect(w[0].value?.label == "ready for review")
+        #expect(w[0].value?.thumbnails == "missing")
+        #expect(w[1].value?.reviewReady == false)
+        #expect(w[1].value?.label == "stopped at leak gate")
+        #expect(w[2].value?.state == .unknown("worker says done"))
+        #expect(w[3].value?.reviewReady == false)
+        #expect(w[4] == .unknown("the media worker isn't running"))
+        #expect(p.workerProblem == "the media worker isn't running")
+    }
+
     @Test func projectsKeepUnknownApart() throws {
         let p = try StudioProjects.parse(json("""
         {"schema":"jorah-studio/projects@1","free_bytes":"unknown","projects":[
@@ -46,6 +69,8 @@ private func bundle(selection: String = #"{"schema":"jorah-video/selection@1","t
         #expect(p.projects[1].intake == .ask)
         #expect(p.projects[1].questions == ["c01: weak sync peak"])
         #expect(p.freeBytes == .unknown("free space unreadable"))
+        #expect(p.projects[0].worker == .unknown("the media worker hasn't seen this take"))
+        #expect(p.workerProblem == nil)
         #expect(throws: StudioParseError.wrongSchema("other")) { try StudioProjects.parse(json(#"{"schema":"other"}"#)) }
         #expect(throws: StudioParseError.notJSON) { try StudioProjects.parse(json("[1]")) }
     }

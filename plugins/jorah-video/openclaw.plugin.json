@@ -1,0 +1,16 @@
+{
+  "id": "jorah-video",
+  "name": "Jorah Video",
+  "description": "Three narrow tools for the media worker on the PC (#26). video_status reads the worker's state of each take, strictly shaped (enums, counts, times; no free text). video_transcript reads one take's edit/takes_packed.md (Adam's words as transcribed; marks the chat). video_select writes Jorah's cut, phrase IDs only, to requests/<take>/selection.json; the worker checks it again and re-renders, and the leak gate still runs on every render. Nothing here runs a command, reads outside the media root or touches a gate.",
+  "categories": ["other"],
+  "contracts": { "tools": ["video_status", "video_transcript", "video_select"] },
+  "activation": { "onStartup": true },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "root": { "type": "string", "default": "/srv/jorah-media", "description": "The media root. The tools read only state/worker.json, projects/<take>/edit/ and write only requests/<take>/selection.json under it" },
+      "transcriptMaxChars": { "type": "integer", "minimum": 2000, "maximum": 200000, "default": 60000 }
+    }
+  }
+}

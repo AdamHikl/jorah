@@ -362,8 +362,10 @@ class Pack(unittest.TestCase):
             (self.render / f"thumb{i}.{'png' if b is PNG else 'jpg'}").write_bytes(b)
         self.gate()
 
-    def gate(self, **leak):
-        body = {"leak": {"status": "pass", "hits": [], "sha256": self.sha, **leak}, "length": {"status": "pass"}}
+    def gate(self, sha256=None, **leak):
+        # The leak gate's own record (jorah-leakgate render --out), unwrapped.
+        body = {"schema": "jorah-media/leak-gate@1", "status": "pass", "hits": [], "problems": [],
+                "render": {"path": "/x/final.mp4", "sha256": sha256 or self.sha, "duration_s": 1.0}, **leak}
         (self.render / "gates.json").write_text(json.dumps(body))
 
     def spec(self, **over):
@@ -414,9 +416,16 @@ class Pack(unittest.TestCase):
         self.refused("didn't pass")
         self.gate(hits=[{"at": "00:01:02.5", "match": "[REDACTED]"}])
         self.refused("hits")
+        self.gate(status="unknown", problems=["denylist: the file is empty"])
+        self.refused("didn't pass")
         self.gate(sha256="0" * 64)
         self.refused("different file")
+        self.gate(hits=None)
+        self.refused("hits")
         (self.render / "gates.json").write_text(json.dumps({"length": {"status": "pass"}}))
+        self.refused("no leak gate")
+        # The old wrapped shape that nothing writes is refused, not read.
+        (self.render / "gates.json").write_text(json.dumps({"leak": {"status": "pass", "hits": [], "sha256": self.sha}}))
         self.refused("no leak gate")
 
     def test_names_stay_inside_the_render_folder(self):

@@ -1,7 +1,7 @@
 """What Studio mode reads and writes under the media root (docs/contracts/jorah-studio-v1.md).
 
-Reads: the intake status (#25), each project's rough-cut files (#27), the leak gate (#29) and the
-newest upload pack in the outbox (#31). Writes: only edit/overrides.json and edit/notes.json, after
+Reads: the intake status (#25), the media worker's state (#26), each project's rough-cut files
+(#27), the leak gate (#29) and the newest upload pack in the outbox (#31). Writes: only edit/overrides.json and edit/notes.json, after
 checking them. A file that is missing or unreadable is reported as unknown, never as empty.
 """
 import json
@@ -62,6 +62,61 @@ def video_of(slug):
     return m.group(1) if m else slug
 
 
+WORKER_STAGES = ("intake", "transcribe", "cut", "render", "leak_gate", "publish", "review")
+WORKER_STATES = ("waiting", "working", "ready", "stopped", "failed")
+
+
+def _s(v, cap=300):
+    return "".join(c for c in v if c.isprintable())[:cap] if isinstance(v, str) else None
+
+
+def _pid_alive(pid):
+    """True / False, or None when it can't be told."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+    return True
+
+
+def worker_take(t):
+    """One take of state/worker.json, shaped: the fields Studio shows, strings capped. A stage or
+    state this reader doesn't know shows as unknown, never as ready."""
+    stage = t.get("stage") if t.get("stage") in WORKER_STAGES else "unknown"
+    state = t.get("state") if t.get("state") in WORKER_STATES else "unknown"
+    out = {"stage": stage, "state": state, "message": _s(t.get("message")) or "",
+           "updated_at": _s(t.get("updated_at"), 40),
+           "review_ready": state == "ready" and t.get("review_ready") is True}
+    cut = t.get("cut")
+    if isinstance(cut, dict):
+        out["cut"] = {"source": _s(cut.get("source"), 20),
+                      "segments": cut.get("segments") if isinstance(cut.get("segments"), int) else None,
+                      "seconds": cut.get("seconds") if isinstance(cut.get("seconds"), (int, float)) else None}
+    lg = t.get("leak_gate")
+    if isinstance(lg, dict):
+        out["leak_gate"] = {"status": lg.get("status") if lg.get("status") in ("pass", "fail", "unknown") else "unknown",
+                            "hits": lg.get("hits") if isinstance(lg.get("hits"), int) else None,
+                            "problems": [_s(x, 200) for x in lg.get("problems") or [] if isinstance(x, str)][:5]}
+    rg = t.get("roughcut_gates")
+    if isinstance(rg, dict):
+        out["roughcut_gates"] = {"ok": rg.get("ok") is True,
+                                 "not_pass": [_s(x, 80) for x in rg.get("not_pass") or [] if isinstance(x, str)][:10]}
+    r = t.get("render")
+    if isinstance(r, dict) and out["review_ready"]:
+        th = r.get("thumbnails") if isinstance(r.get("thumbnails"), dict) else {}
+        out["render"] = {"folder": _s(r.get("folder"), 120),
+                         "duration_s": r.get("duration_s") if isinstance(r.get("duration_s"), (int, float)) else None,
+                         "thumbnails": th.get("status") if th.get("status") in ("present", "missing") else "unknown",
+                         "thumbnails_reason": _s(th.get("reason"), 200)}
+    return out
+
+
 class Store:
     def __init__(self, root):
         self.root = Path(root)
@@ -71,6 +126,27 @@ class Store:
             return None
         d = self.root / "projects" / slug
         return d if d.is_dir() else None
+
+    # ---- the media worker (#26)
+
+    def worker(self):
+        """→ ({take: shaped record}, {heartbeat_at, running}, problem or None)."""
+        try:
+            st = read_json(self.root / "state" / "worker.json")
+        except Unreadable as e:
+            return {}, None, str(e)
+        if st is None:
+            return {}, None, "the media worker hasn't written worker.json (not installed or not started)"
+        if not isinstance(st, dict) or st.get("schema") != "jorah-media/worker@1" or not isinstance(st.get("takes"), dict):
+            return {}, None, "worker.json in a shape this endpoint doesn't read"
+        w = st.get("worker") if isinstance(st.get("worker"), dict) else {}
+        running = _pid_alive(w.get("pid"))
+        info = {"heartbeat_at": _s(w.get("heartbeat_at"), 40), "started_at": _s(w.get("started_at"), 40),
+                "running": "unknown" if running is None else running}
+        takes = {k: worker_take(v) for k, v in st["takes"].items() if SLUG.match(k) and isinstance(v, dict)}
+        problem = None if running is not False else \
+            "the media worker isn't running; a take shown as working is not moving"
+        return takes, info, problem
 
     # ---- the project list
 
@@ -91,7 +167,8 @@ class Store:
         except Unreadable as e:
             intake_problem = str(e)
 
-        slugs = set(k for k in intake if SLUG.match(k))
+        worker, winfo, wproblem = self.worker()
+        slugs = set(k for k in intake if SLUG.match(k)) | set(worker)
         pdir = self.root / "projects"
         if pdir.is_dir():
             slugs |= {p.name for p in pdir.iterdir() if p.is_dir() and SLUG.match(p.name)}
@@ -110,11 +187,17 @@ class Store:
                 rec["cut"] = cut
             else:
                 rec["cut_unknown"] = why
+            if slug in worker:
+                rec["worker"] = worker[slug]
             out.append(rec)
         body = {"schema": "jorah-studio/projects@1", "free_bytes": free if isinstance(free, (int, float)) else "unknown",
                 "projects": out}
         if intake_problem:
             body["intake_unknown"] = intake_problem
+        if winfo:
+            body["worker"] = winfo
+        if wproblem:
+            body["worker_unknown"] = wproblem
         return body
 
     def _cut_status(self, slug):
@@ -221,6 +304,13 @@ class Store:
             body["leak_gate"] = read_json(self.root / "renders" / slug / "gates.json")
         except Unreadable as e:
             body["leak_gate"] = {"unreadable": str(e)}
+        worker, _, wproblem = self.worker()
+        if slug in worker:
+            body["worker"] = worker[slug]
+        else:
+            unknown["worker"] = wproblem or "the media worker hasn't seen this take yet"
+        if wproblem and slug in worker:
+            unknown["worker"] = wproblem
         body["pack"] = self.pack(slug)
         if unknown:
             body["unknown"] = unknown

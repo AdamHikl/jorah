@@ -210,7 +210,7 @@ function renderWorld({ gate = "pass" } = {}) {
   writeFileSync(join(render, "captions.srt"), "1\n00:00:00,000 --> 00:00:02,000\nHi.\n");
   for (const n of [1, 2, 3]) writeFileSync(join(render, `t${n}.jpg`), Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(50)]));
   const sha = createHash("sha256").update(video).digest("hex");
-  writeFileSync(join(render, "gates.json"), JSON.stringify({ leak: { status: gate, hits: gate === "pass" ? [] : [{ at: "00:00:01.0", match: "[REDACTED]" }], sha256: sha } }));
+  writeFileSync(join(render, "gates.json"), JSON.stringify({ schema: "jorah-media/leak-gate@1", status: gate, hits: gate === "pass" ? [] : [{ at: "00:00:01.0", match: "[REDACTED]" }], render: { sha256: sha } }));
   return { root, sha };
 }
 

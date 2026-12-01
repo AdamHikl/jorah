@@ -40,9 +40,12 @@ steps. Studio edits (phase B, #32) and uploads (phase C, #33) are separate.
   3, 10 s apart; titles up to 100 characters; tags up to 500; description up to 5000 bytes;
   thumbnails JPEG/PNG up to 2 MB; a valid SRT) and refuses emails, IPs, tailnet names and key-like
   text in the words. It builds in a `.partial` folder and renames it, so a refusal leaves nothing.
-- **The leak gate contract** (for #29 and #27): the render folder holds `gates.json` with
-  `{"leak": {"status": "pass", "hits": [], "sha256": "<SHA-256 of the final file>"}}`. Any other
-  status, any hit, a missing file or a different hash refuses the pack.
+- **The leak gate contract** (#29, fixed in #26): the render folder holds `gates.json`, the leak
+  gate's own record as `jorah-leakgate render --out` writes it: `schema`
+  `jorah-media/leak-gate@1`, `status` `pass`, `hits` `[]` and `render.sha256` equal to the final
+  file's SHA-256, the same checks as `jorah-leakgate cleared`. Any other status, any hit, a missing
+  file or a different hash refuses the pack. The media worker (#26) puts it there, readable by
+  `jorah`; `services/jorah-leakgate/tests/test_pack_contract.py` runs both sides on one file.
 
 ## Adam's steps
 
@@ -124,6 +127,71 @@ its seven tools are on main's `tools.sandbox.tools.alsoAllow`. The guard's live 
 reads under `taintRead` and `youtube_pack` under `localWrite`. The steps, checks and undo are in
 `docs/evidence/31/gateway-plugin-2026-11-30.md`. After a plugin change, restart with
 `systemctl start jorah-gateway-recycle.service`, which waits until Jorah is idle.
+
+## The media worker (#26)
+
+**State: source and unit tests only (2026-12-01).** Nothing is installed on the PC yet.
+
+The worker turns each take the intake finished in `/srv/jorah-media/spool/<take>/` into a render
+Adam reviews in Studio, with no manual step. It runs as `jorah-media` (`deploy/jorah-media-worker.service`,
+`services/jorah-media/worker`), one take at a time, and holds `state/worker.lock` so a second copy
+refuses to start.
+
+| Stage | What happens | Stops on |
+|---|---|---|
+| intake | waits for the intake to mark the take ready | the intake's question or failure (shown as waiting or failed) |
+| transcribe | `jorah-roughcut prepare`: audio, silences, transcript, `edit/phrases.json`, `edit/takes_packed.md` | a failed run (retried 3 times, 10 minutes apart) |
+| cut | Jorah's cut from `requests/<take>/selection.json` if there is one, else the cut already in `edit/selection.json`, else the default cut: every phrase in order, only the last take of each retake, filler-only phrases dropped | an ID that isn't in the transcript, a segment that isn't consecutive |
+| render | `jorah-roughcut run`: the 4K render, captions and roughcut's own checks | any check that didn't pass |
+| leak_gate | `jorah-leakgate render` on the final file and its transcript | fail or unknown (an empty denylist is unknown) |
+| publish | `renders/<take>/`: `master.mp4`, `master.srt`, `gates.json` (the leak-gate record, which `jorah-leakgate cleared` and the pack both accept), `roughcut-gates.json`, `render.json`, and `thumbnail-1..3` when `jorah-graphics thumbnail` exists (#28); otherwise thumbnails are recorded as missing | `jorah-leakgate cleared` saying no; the file changing after the gate |
+| review | ready for Adam in Studio | |
+
+A stop or failure is never shown as ready: Studio and the HUD show the stage and the worker's own
+message, and "render: ready for review" only when every stage passed. If the worker isn't running,
+Studio says so and a take shown as working is marked as not moving. A new cut from Jorah, a changed
+denylist or gate config, a hand edit in Studio (`overrides.json`) or a new `overlays.json` re-runs
+the take. A stopped take is retried only when one of those inputs changes.
+
+Jorah's tools (plugin `jorah-video`, guard classes in `config/permission-matrix.json` `video`):
+
+| Tool | What it does | Guard |
+|---|---|---|
+| `video_status` | Each take's stage, state, cut length, leak-gate result and whether it's ready for review. No messages or file names | read |
+| `video_transcript` | One take's `edit/takes_packed.md`, capped at 60,000 characters | taintRead |
+| `video_select` | Jorah's cut as phrase IDs, written to `requests/<take>/selection.json`; the worker checks and renders it | read (Adam's call, 2026-12-01) |
+
+### Install (Adam runs it; needs its own yes)
+
+Needs the roughcut and leakgate parts installed and the reviewed commit in `/opt/jorah`
+(`scripts/pc/deploy_reviewed.py`). In a Terminal attached to no agent, inside the PC:
+
+1. Preview, which writes nothing:
+   `wsl -d jorah -u root -- bash /opt/jorah/scripts/pc/install-video-tools.sh --dry-run --only worker`
+   Expected: `checks: ok …`, `would: install -d -o jorah-media … /srv/jorah-media/renders`,
+   `would: install -d -o jorah … /srv/jorah-media/requests`, `systemd-analyze verify jorah-media-worker.service: ok`
+   and `worker: dry run` in the summary.
+2. Install: the same line without `--dry-run`. Expected: `heartbeat in /srv/jorah-media/state/worker.json: ok`
+   and `worker: running as jorah-media; …` in the summary. With no heartbeat in 60 s it stops and
+   disables the service itself.
+3. The GPU check: `sudo -u jorah-media /usr/bin/python3 -I /opt/jorah/services/jorah-media/worker/bin/jorah-media-worker probe`.
+   It prints NVENC and CUDA as ok, failed or unknown. The roughcut venv is CPU-only, so CUDA shows failed
+   until that changes; the render still works, more slowly.
+4. Status at any time: `sudo -u jorah-media /usr/bin/python3 -I /opt/jorah/services/jorah-media/worker/bin/jorah-media-worker status`.
+
+Undo: `wsl -d jorah -u root -- bash /opt/jorah/scripts/pc/install-video-tools.sh --only worker --undo`
+(add `--dry-run` first to see it). It stops and removes the unit. It keeps `renders/`, `requests/`
+and `state/worker.json`.
+
+### The Gateway plugin (a separate yes, after the install)
+
+Like `jorah-youtube` (`docs/evidence/31/gateway-plugin-2026-11-30.md`): an entry in
+`/etc/jorah/install-allowlist.json` (`plugin`, `jorah-video`, `local-path`), the link from
+`/opt/jorah/plugins/jorah-video`, `jorah-video` in `plugins.allow`, the three tools added to main's
+`tools.sandbox.tools.alsoAllow` (the whole list: read it live first and check it with
+`scripts/pc/allowlist-check.py`), the live guard matrix updated from this commit, and a recycle with
+`systemctl start jorah-gateway-recycle.service`. The arm room already denies the three tools
+(`config/pc/rooms-arm.patch.json5`).
 
 ## Insights: snapshot, milestone reports, growth notes (#34)
 

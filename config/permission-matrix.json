@@ -7,12 +7,13 @@
     "sites_list", "phone_today",
     "today_picture", "loops_list", "proactive_why", "digest_list", "proactive_due",
     "project_list", "project_status", "project_pause", "toolbox_propose", "picture_save",
-    "reminder_job", "price_compare", "supply_list", "supply_plan", "jorah_recent"
+    "reminder_job", "price_compare", "supply_list", "supply_plan", "jorah_recent",
+    "video_status", "video_select"
   ],
   "taintRead": ["sessions_history", "sessions_search", "github_branch_report", "site_read",
     "calendar_read", "mail_read", "mail_open", "contact_search", "project_digest", "project_preview",
     "youtube_channel", "youtube_videos", "youtube_video_stats", "youtube_retention",
-    "youtube_report", "youtube_growth_notes"],
+    "youtube_report", "youtube_growth_notes", "video_transcript"],
   "shapedRead": ["github_sync", "github_clone"],
   "shapedReadMark": "jorah-github/1",
   "shapedReadAbout": "2026-11-27 (docs/plan/13-autonomy.md 6.3a): a read whose plugin promises a strictly shaped result: only names it validated, short hashes, counts and dates, never a commit subject, a file's text or words GitHub, git or a run wrote (plugins/jorah-github/shape.js; errors pass only the plugin's own messages, matched whole). It is a read, so cloning or syncing a repo leaves Adam's chat clean and the first coding job after it needs no card. The repo still counts as read in this chat (cross-repo push rule). Backstop (lib/policy.js shapedBackstop): a result without details.shape equal to shapedReadMark, or a thrown error, marks the chat after the call; it never removes a mark. github_branch_report uses the same shapes but stays a taintRead, because its file paths are chosen by whoever wrote the branch.",
@@ -72,6 +73,9 @@
   },
   "pictures": {
     "about": "picture_save (jorah-projects, 2026-11-23, Adam's call: Jorah keeps pictures by the AGENTS.md rules, without a card). It only copies pictures Adam sent (an attachment recorded in the same chat, or a file inside the inbound-media folders, lib/media.js) into <workspace>/files/pictures/ under a new dated name, appends a line to INDEX.md there, never overwrites, and refuses while frozen; it reads no outside text and sends nothing. The worst a hijacked call can do is keep one of Adam's own pictures in his own private folder, so it is a read, like toolbox_propose."
+  },
+  "video": {
+    "about": "jorah-video (issue #26, Adam's call of 2026-12-01). video_status returns only the media worker's stages, states, counts and times, never its messages (they can carry tool output), so it is a read. video_transcript returns Adam's recorded words as transcribed, which could be anything he read aloud, so it marks the chat. video_select writes only phrase IDs that exist in the take's phrases.json to /srv/jorah-media/requests/<take>/selection.json; the worker checks them again, re-renders and runs the leak gate on the new file. The worst a hijacked call can do is pick a worse cut of Adam's own take for his review, so it is a read, like picture_save. None of the three runs a command or reads outside the media root."
   },
   "readActions": ["list", "view", "get", "status", "runs", "show", "describe", "search"],
   "memoryFiles": ["MEMORY.md", "USER.md", "DREAMS.md", "memory/"],

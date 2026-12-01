@@ -41,6 +41,14 @@ Mac HUD ──tailnet, HTTPS──> Windows: tailscale serve :43241 ──> 127.
   `intake_unknown` saying why. `free_bytes` is a number or `"unknown"`.
 - `cut` is `state.json`'s rough-cut status (running, needs_selection, done); otherwise
   `cut_unknown` says why.
+- `worker` (since #26) is the media worker's record for the take from `state/worker.json`
+  (`jorah-media/worker@1`), shaped: `stage` (intake, transcribe, cut, render, leak_gate, publish,
+  review), `state` (waiting, working, ready, stopped, failed), `message`, `updated_at`,
+  `review_ready`, and `cut`, `leak_gate`, `roughcut_gates` and `render` when they exist. A stage or
+  state the endpoint doesn't know is `unknown`. `review_ready` is true only with state `ready`.
+  The top-level `worker` holds the worker's `heartbeat_at`, `started_at` and `running` (true, false
+  or `"unknown"`); `worker_unknown` says why the worker's state is unknown or stale (not installed,
+  unreadable, or the process isn't running, so a take shown as working isn't moving).
 - The HUD groups takes of one video by the slug without its trailing `-N`.
 
 ## GET /v1/projects/<slug> → `jorah-studio/project@1`
@@ -64,7 +72,8 @@ Mac HUD ──tailnet, HTTPS──> Windows: tailscale serve :43241 ──> 127.
 | `overrides` | `edit/overrides.json` (`jorah-video/overrides@1`) | null (no hand edits) | `{"unreadable": …}`; the HUD won't edit |
 | `notes` | `edit/notes.json` (`jorah-video/notes@1`) | null (no notes) | `{"unreadable": …}`; the HUD won't overwrite |
 | `gates` | `edit/../evidence/gates.json` (`jorah-video/gates@1`, #27) | null: unknown | `{"unreadable": …}`: unknown |
-| `leak_gate` | `renders/<slug>/gates.json`: #29's flat `jorah-media/leak-gate@1`, or #31's `{"leak": {…}}` | null: unknown | `{"unreadable": …}`: unknown |
+| `leak_gate` | `renders/<slug>/gates.json`: #29's flat `jorah-media/leak-gate@1` (the pack reads the same since #26; the old `{"leak": {…}}` is still parsed) | null: unknown | `{"unreadable": …}`: unknown |
+| `worker` | `state/worker.json`, the take's shaped record as in the list above (#26) | absent, `unknown.worker` | absent, `unknown.worker`; also set when the worker isn't running |
 | `pack` | the newest `outbox/<YYYY-MM-DD>-<name>/` where name is the slug or its video | null: unknown | `{"unreadable": …}`: unknown |
 
 Studio assumes no colour space. The camera files may be Rec.2020 HDR (HLG or PQ) or SDR; the HUD

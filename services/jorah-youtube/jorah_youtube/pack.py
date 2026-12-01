@@ -2,8 +2,9 @@
 YouTube Studio, in one outbox folder he opens from Windows Explorer.
 
 It runs only after the leak gate (#29) passed for this exact file: the render folder's gates.json
-must hold a "leak" entry with status "pass", no hits and the sha256 of the final file. Anything else
-stops the pack; nothing works around a failed gate. Every name in the spec is a plain file name
+must be the gate's own record (`jorah-media/leak-gate@1`, what `jorah-leakgate render --out` writes)
+with status "pass", no hits and the sha256 of the final file in `render.sha256`, the same checks as
+`jorah-leakgate cleared`. Anything else stops the pack; nothing works around a failed gate. Every name in the spec is a plain file name
 inside the render folder, so the model can't point the pack at any other file.
 
 A pack holds the final file, titles.txt (3 options), description.txt with chapters, tags.txt,
@@ -76,22 +77,26 @@ def sha256_of(path):
     return h.hexdigest()
 
 
+LEAK_GATE_SCHEMA = "jorah-media/leak-gate@1"   # jorah_leakgate.gate.SCHEMA (#29)
+
+
 def leak_gate(folder, video_sha):
-    """gates.json → None if the leak gate passed for this file, else raises PackRefused."""
+    """gates.json → None if the leak gate passed for this file, else raises PackRefused.
+    The record is the gate's own, unwrapped; checked as `jorah-leakgate cleared` checks it."""
     try:
         gates = json.loads((folder / "gates.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise PackRefused("the leak gate hasn't run on this render (no gates.json)") from None
     except (OSError, ValueError, UnicodeDecodeError):
         raise PackRefused("gates.json can't be read") from None
-    leak = gates.get("leak") if isinstance(gates, dict) else None
-    if not isinstance(leak, dict):
+    if not isinstance(gates, dict) or gates.get("schema") != LEAK_GATE_SCHEMA:
         raise PackRefused("gates.json has no leak gate result")
-    if leak.get("status") != "pass":
+    if gates.get("status") != "pass":
         raise PackRefused("the leak gate didn't pass for this render; the pack stops here")
-    if leak.get("hits") not in ([], None) or leak.get("hits_count") not in (0, None):
+    if gates.get("hits") != []:
         raise PackRefused("the leak gate lists hits; the pack stops here")
-    if leak.get("sha256") != video_sha:
+    render = gates.get("render")
+    if not isinstance(render, dict) or render.get("sha256") != video_sha:
         raise PackRefused("the leak gate passed for a different file than this final video")
 
 

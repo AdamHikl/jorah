@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Installs the video tools on the PC (issues #27, #28, #29, #30, #31, #34; ADR 0013). Adam said yes to
+# Installs the video tools on the PC (issues #26, #27, #28, #29, #30, #31, #34; ADR 0013). Adam said yes to
 # all of them on 2026-11-29. Run as root, in a Terminal attached to no agent, after
 # scripts/pc/install-ingestd.sh (it makes user jorah-media, /srv/jorah-media and /etc/jorah-media)
 # and after /opt/jorah holds the reviewed commit. The ssh line into the PC is in
 # docs/runbooks/jorah-on-pc.md; from there:
 #   wsl -d jorah -u root -- bash /opt/jorah/scripts/pc/install-video-tools.sh --dry-run
 #
-# Parts, all by default (pick with --only studiod,leakgate,roughcut,graphics,youtube,timer):
+# Parts, all by default (pick with --only studiod,leakgate,roughcut,graphics,youtube,timer,worker):
 #   studiod   #30. /srv/jorah-media/projects (jorah-media 755). /etc/jorah-media/studiod.token
 #             (jorah-media 600), made here once from Python's secrets module and never printed.
 #             jorah-studiod.service installed, verified, enabled and started; a request without
@@ -30,14 +30,20 @@
 #             and the CLI /opt/jorah-tools/youtube/bin/jorah-youtube. /srv/jorah-media/outbox
 #             (jorah 755). Not the Gateway plugin, and no Gateway restart.
 #   timer     #34. jorah-youtube-snapshot.service and .timer installed and verified, not enabled.
+#   worker    #26, its own block. Uses the graphics part's jorah-graphics for thumbnails when it is
+#             there (and edit/thumbnail.json exists); without it, renders carry no thumbnails.
+#             /srv/jorah-media/renders (jorah-media 755) and /srv/jorah-media/requests (jorah 755,
+#             where Jorah's video_select writes). jorah-media-worker.service installed, verified,
+#             enabled and started; it must write state/worker.json within 60 s. Needs the roughcut
+#             and leakgate parts installed. Not the jorah-video Gateway plugin.
 #
 #   --dry-run               checks everything and says what it would do. Writes nothing.
 #   --only LIST             the parts to run, comma-separated.
 #   --enable-youtube-timer  with the timer part, after Adam's YouTube sign-in: runs one snapshot,
 #                           then enables the daily timer. Refuses while the sign-in is missing.
 #   --undo                  removes what the chosen parts installed. Keeps the studio token, the
-#                           denylist, projects/, outbox/ and the YouTube sign-in and store (Adam's
-#                           data); the runbooks say how to remove those.
+#                           denylist, projects/, outbox/, renders/, requests/ and the YouTube
+#                           sign-in and store (Adam's data); the runbooks say how to remove those.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run this as root."; exit 3; }
 cd /   # runuser below: a process started in /root can't read its own working folder
@@ -51,7 +57,7 @@ MODELS=$TOOLS/models
 LOCK=$SRC/config/video/tools.lock
 STATE=/var/lib/jorah-video-tools          # apt packages this script added, for --undo
 UIDN=1104
-ALL_PARTS="studiod leakgate roughcut graphics youtube timer"
+ALL_PARTS="studiod leakgate roughcut graphics youtube timer worker"
 
 STUDIO_UNIT=jorah-studiod.service
 TOKEN=$ETC/studiod.token
@@ -70,6 +76,8 @@ YT_LOCK=$SRC/services/jorah-youtube/requirements.lock.txt
 SNAP=jorah-youtube-snapshot
 YT_TOKEN=/home/jorah/.config/jorah-youtube/token.json
 YT_STORE_DIR=/home/jorah/.local/share/jorah-youtube
+WORKER_UNIT=jorah-media-worker.service
+WORKER_BIN=$SRC/services/jorah-media/worker/bin/jorah-media-worker
 
 DRY=0; UNDO=0; ENABLE_TIMER=0; ONLY=""
 while [ $# -gt 0 ]; do
@@ -114,6 +122,11 @@ if [ "$UNDO" = 1 ]; then
     do_ systemctl disable --now "$SNAP.timer" 2>/dev/null || true
     do_ rm -f "/etc/systemd/system/$SNAP.timer" "/etc/systemd/system/$SNAP.service"
     say "timer: removed. Kept: $YT_TOKEN and $YT_STORE_DIR."
+  fi
+  if want worker; then
+    do_ systemctl disable --now "$WORKER_UNIT" 2>/dev/null || true
+    do_ rm -f "/etc/systemd/system/$WORKER_UNIT"
+    say "worker: removed. Kept: $ROOT/renders, $ROOT/requests and $ROOT/state/worker.json."
   fi
   if want studiod; then
     do_ systemctl disable --now "$STUDIO_UNIT" 2>/dev/null || true
@@ -201,6 +214,17 @@ if want timer; then
   reviewed "deploy/$SNAP.service"; reviewed "deploy/$SNAP.timer"
   if ! want youtube && [ ! -x "$YT_VENV/bin/jorah-youtube" ]; then
     echo "MISSING: $YT_VENV/bin/jorah-youtube (the timer runs it): add the youtube part."; fail=1
+  fi
+fi
+if want worker; then
+  reviewed services/jorah-media/worker; reviewed services/jorah-media/graphics; reviewed services/jorah-leakgate
+  reviewed "deploy/$WORKER_UNIT"
+  need test -x /usr/bin/ffmpeg
+  if ! want roughcut && [ ! -x "$RC_VENV/bin/jorah-roughcut" ]; then
+    echo "MISSING: $RC_VENV/bin/jorah-roughcut (the worker runs it): add the roughcut part."; fail=1
+  fi
+  if ! want leakgate && [ ! -f "$GLCONF" ]; then
+    echo "MISSING: $GLCONF (the worker's leak gate needs it): add the leakgate part."; fail=1
   fi
 fi
 if [ "$fail" = 1 ]; then
@@ -538,10 +562,52 @@ part_timer() {
   done_ "timer: one snapshot ran, the daily timer is on"
 }
 
+# ---- worker (#26) ---------------------------------------------------------------------------------
+part_worker() {
+  say "== worker (#26)"
+  verify_unit "$WORKER_UNIT"
+  if [ -L "$ROOT/renders" ] || [ -L "$ROOT/requests" ]; then echo "$ROOT/renders or requests is a link: stopping."; exit 1; fi
+  if [ -d "$ROOT/renders" ]; then say "  keep: $ROOT/renders ($(owner_mode "$ROOT/renders"))"
+  else do_ install -d -o jorah-media -g jorah-media -m 755 "$ROOT/renders"; fi
+  if [ -d "$ROOT/requests" ]; then say "  keep: $ROOT/requests ($(owner_mode "$ROOT/requests"))"
+  else do_ install -d -o jorah -g jorah -m 755 "$ROOT/requests"; fi
+  if [ "$DRY" = 1 ]; then
+    systemctl is-active -q "$WORKER_UNIT" && say "  $WORKER_UNIT is already running"
+    say "would: install $WORKER_UNIT, daemon-reload, verify, enable --now; then expect $ROOT/state/worker.json with a heartbeat within 60 s (after its GPU check)"
+    done_ "worker: dry run"
+    return 0
+  fi
+  install -o root -g root -m 644 "$SRC/deploy/$WORKER_UNIT" "/etc/systemd/system/$WORKER_UNIT"
+  systemctl daemon-reload
+  systemd-analyze verify "/etc/systemd/system/$WORKER_UNIT"
+  systemctl enable "$WORKER_UNIT"
+  local ok=0 t0
+  t0=$(date +%s)   # a heartbeat from before this restart doesn't count
+  systemctl restart "$WORKER_UNIT"
+  for _ in $(seq 1 60); do
+    if runuser -u jorah-media -- /usr/bin/python3 -I "$WORKER_BIN" status --json 2>/dev/null \
+        | /usr/bin/python3 -I -c 'import json, sys, datetime as dt
+h = (json.load(sys.stdin).get("worker") or {}).get("heartbeat_at")
+sys.exit(0 if h and dt.datetime.fromisoformat(h.replace("Z", "+00:00")).timestamp() >= float(sys.argv[1]) - 1 else 1)' "$t0"; then
+      ok=1; break
+    fi
+    sleep 1
+  done
+  systemctl is-active "$WORKER_UNIT" | sed 's/^/  /'
+  if [ "$ok" != 1 ]; then
+    journalctl -u "$WORKER_UNIT" -n 8 --no-pager -o cat || true
+    echo "The worker wrote no heartbeat in 60 s: stopping the service."
+    systemctl disable --now "$WORKER_UNIT"; exit 1
+  fi
+  say "  heartbeat in $ROOT/state/worker.json: ok"
+  done_ "worker: running as jorah-media; renders in $ROOT/renders, Jorah's cuts in $ROOT/requests. Not done: the jorah-video Gateway plugin"
+}
+
 for p in $PARTS; do
   case "$p" in
     studiod) part_studiod ;; leakgate) part_leakgate ;; roughcut) part_roughcut ;;
     graphics) part_graphics ;; youtube) part_youtube ;; timer) part_timer ;;
+    worker) part_worker ;;
   esac
 done
 
@@ -572,6 +638,11 @@ fi
 if want timer && [ "$ENABLE_TIMER" = 0 ]; then
   say "  * After the sign-in, the daily snapshot:"
   say "      wsl -d jorah -u root -- bash $SRC/scripts/pc/install-video-tools.sh --only timer --enable-youtube-timer"
+fi
+if want worker; then
+  say "  * The media worker's GPU check (NVENC for the 4K encode, CUDA for the transcript):"
+  say "      sudo -u jorah-media /usr/bin/python3 -I $WORKER_BIN probe"
+  say "    The jorah-video Gateway plugin (video_status, video_transcript, video_select) is a separate step with its own yes."
 fi
 [ "$DRY" = 1 ] && say "Dry run: nothing written."
 exit 0

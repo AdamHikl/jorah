@@ -509,6 +509,7 @@
         "metrics",
         "retention",
         "traffic_sources",
+        "reach",
         "baseline",
         "unknown"
       ],
@@ -605,7 +606,9 @@
             "watch_minutes",
             "avg_view_duration_s",
             "avg_percentage_viewed",
-            "subscribers_gained"
+            "subscribers_gained",
+            "impressions",
+            "impressions_ctr"
           ],
           "properties": {
             "views": {
@@ -642,6 +645,21 @@
                 "null"
               ],
               "minimum": 0
+            },
+            "impressions": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "impressions_ctr": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
             }
           }
         },
@@ -784,6 +802,35 @@
             }
           }
         },
+        "reach": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "reason"
+          ],
+          "description": "Where impressions and click-through rate come from (the Reporting API's reach report). Anything but ok leaves both null: unknown, never 0.",
+          "properties": {
+            "status": {
+              "enum": [
+                "ok",
+                "pending",
+                "missing",
+                "no_job",
+                "before_job",
+                "not_read",
+                "unknown"
+              ]
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            }
+          }
+        },
         "baseline": {
           "type": "object",
           "additionalProperties": false,
@@ -792,7 +839,9 @@
             "watch_minutes",
             "avg_view_duration_s",
             "avg_percentage_viewed",
-            "subscribers_gained"
+            "subscribers_gained",
+            "impressions",
+            "impressions_ctr"
           ],
           "properties": {
             "views": {
@@ -912,6 +961,64 @@
               }
             },
             "subscribers_gained": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "channel_median",
+                "videos_in_median",
+                "ratio"
+              ],
+              "properties": {
+                "channel_median": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "videos_in_median": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ratio": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              }
+            },
+            "impressions": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "channel_median",
+                "videos_in_median",
+                "ratio"
+              ],
+              "properties": {
+                "channel_median": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "videos_in_median": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ratio": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              }
+            },
+            "impressions_ctr": {
               "type": "object",
               "additionalProperties": false,
               "required": [

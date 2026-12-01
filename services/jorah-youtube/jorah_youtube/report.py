@@ -18,6 +18,9 @@ from . import reads
 MILESTONES = {"48h": 2, "7d": 7, "28d": 28}
 LAG_DAYS = 3  # YouTube Analytics lags about 2-3 days; a window ending later than this is partial
 COMPARED = ("views", "watch_minutes", "avg_view_duration_s", "avg_percentage_viewed", "subscribers_gained")
+REACH = ("impressions", "impressions_ctr")  # from the Reporting API's reach report (reach.py); ctr is a ratio
+NO_REACH = {"status": "not_read", "impressions": None, "impressions_ctr": None,
+            "reason": "the reach report wasn't read for this report"}
 BEAT = re.compile(r"[^\w .,:;!?'()/&+-]", re.UNICODE)
 
 
@@ -135,7 +138,7 @@ def median_of(values):
 def baseline(metrics, others):
     """This video against the median of the channel's other videos at the same milestone."""
     out = {}
-    for k in COMPARED:
+    for k in COMPARED + REACH:
         med, n = median_of([(o.get("metrics") or {}).get(k) for o in others])
         mine = metrics.get(k)
         out[k] = {"this": mine, "channel_median": med, "videos_in_median": n,
@@ -145,10 +148,12 @@ def baseline(metrics, others):
 
 # --- the report -----------------------------------------------------------------------------------
 
-def build(video, analytics, ret, segments, titles, others, milestone, today):
+def build(video, analytics, ret, segments, titles, others, milestone, today, reach_sec=None):
     start, end = window(video["published"], milestone)
+    reach_sec = reach_sec or NO_REACH
     metrics = {k: (analytics.get("metrics") or {}).get(k) for k in COMPARED}
-    unknown = [k for k, v in metrics.items() if v is None] + ["impressions", "impressions_ctr"]
+    metrics.update({k: reach_sec.get(k) for k in REACH})
+    unknown = [k for k, v in metrics.items() if v is None]
     traffic = traffic_section(analytics)
     if traffic["status"] != "ok":
         unknown.append("traffic_sources")
@@ -158,8 +163,17 @@ def build(video, analytics, ret, segments, titles, others, milestone, today):
     elif retention["segments_status"] != "ok":
         unknown.append("retention_segments")
     others = [o for o in others if o.get("video_id") != video["id"] and o.get("milestone") == milestone]
-    partial = (today - dt.date.fromisoformat(end)).days < LAG_DAYS
-    notes = [reads.REACH_NOTE + " So the title and thumbnail can't be judged by click-through rate yet."]
+    partial = (today - dt.date.fromisoformat(end)).days < LAG_DAYS or reach_sec.get("status") == "pending"
+    notes = []
+    if reach_sec.get("status") != "ok":
+        notes.append(f"Impressions and click-through rate are unknown ({reach_sec.get('status')}: {reach_sec.get('reason')}), "
+                     "so the title and thumbnail can't be judged by click-through rate.")
+    elif metrics["impressions_ctr"] is None:
+        notes.append("Click-through rate is unknown: " + ("the CTR unit conflicts with the data; check it against YouTube Studio (jorah-youtube ctr-unit)."
+                                                         if reach_sec.get("ctr_unit") == "conflict" else
+                                                         "no impressions, or a day's report had impressions without a rate."))
+    elif reach_sec.get("ctr_unit_source") == "assumed":
+        notes.append("Click-through rate assumes the report sends a ratio (0.05 = 5%); not checked against YouTube Studio yet (jorah-youtube ctr-unit).")
     if partial:
         notes.append(f"Partial: the window ends {end} and Analytics lags about {LAG_DAYS} days; rebuild this report later for full numbers.")
     if not others:
@@ -169,17 +183,18 @@ def build(video, analytics, ret, segments, titles, others, milestone, today):
         "built_on": today.isoformat(),
         "video": {k: video.get(k) for k in ("id", "title", "published", "privacy", "duration_s")},
         "title_and_thumbnail": {"title": video.get("title"), "title_history": titles or [], "thumbnail_url": video.get("thumbnail_url"),
-                                "impressions": None, "impressions_ctr": None},
+                                "impressions": metrics["impressions"], "impressions_ctr": metrics["impressions_ctr"]},
         "metrics": metrics,
         "traffic": traffic,
         "retention": retention,
+        "reach": reach_sec,
         "baseline": baseline(metrics, others),
         "unknown": unknown,
         "notes": notes,
     }
 
 
-def fetch_and_build(youtube, analytics, video_id, milestone, segments, titles, others, thumbnail_url=None, today=None):
+def fetch_and_build(youtube, analytics, video_id, milestone, segments, titles, others, thumbnail_url=None, today=None, reach_lookup=None):
     today = today or dt.datetime.now(dt.timezone.utc).date()
     v = reads.one_video(youtube, video_id)
     if v["status"] != "ok":
@@ -187,8 +202,8 @@ def fetch_and_build(youtube, analytics, video_id, milestone, segments, titles, o
     video = {**v["video"], "thumbnail_url": thumbnail_url}
     if not video.get("published"):
         return {"status": "not_found", "reason": "the video has no publish time yet"}
-    start, end = window(video["published"], milestone)
-    end = min(end, today.isoformat())
+    start, full_end = window(video["published"], milestone)
+    end = min(full_end, today.isoformat())
     a = reads.video_analytics(youtube, analytics, video["id"], start, end, today)
     try:
         r = reads.retention(youtube, analytics, video["id"], start, end, today)
@@ -196,7 +211,9 @@ def fetch_and_build(youtube, analytics, video_id, milestone, segments, titles, o
         r = None
     if a.get("status") != "ok":
         return a
-    return {"status": "ok", "report": build(video, a, r, segments, titles, others, milestone, today)}
+    # Reach covers the whole window: days not imported yet stay unknown (pending), never 0.
+    reach_sec = reach_lookup(video["id"], start, full_end, today) if reach_lookup else None
+    return {"status": "ok", "report": build(video, a, r, segments, titles, others, milestone, today, reach_sec)}
 
 
 # --- text for chat and Studio mode ----------------------------------------------------------------
@@ -214,6 +231,18 @@ def _n(v, unit="", pct=False):
 def _t(s):
     s = int(round(s))
     return f"{s // 60}:{s % 60:02d}"
+
+
+def _reach_line(rep):
+    rs = rep.get("reach") or NO_REACH
+    if rs.get("status") != "ok":
+        return f"- Impressions and click-through rate: unknown ({rs.get('status')}: {rs.get('reason')})."
+    b = rep["baseline"]
+    imp, ctr = b.get("impressions") or {}, b.get("impressions_ctr") or {}
+    c = "unknown" if ctr.get("this") is None else f"{ctr['this'] * 100:.1f}%"
+    cm = "unknown" if ctr.get("channel_median") is None else f"{ctr['channel_median'] * 100:.1f}%"
+    return (f"- Thumbnail impressions {_n(imp.get('this'))} (channel median {_n(imp.get('channel_median'))}), "
+            f"click-through rate {c} (median {cm}).")
 
 
 def text(rep):
@@ -244,7 +273,7 @@ def text(rep):
     tt = rep["title_and_thumbnail"]
     if len(tt["title_history"]) > 1:
         lines.append("- Title changed: " + " → ".join(f"\"{h['title']}\" ({h['first_seen']})" for h in tt["title_history"]) + ".")
-    lines.append("- Impressions and click-through rate: unknown.")
+    lines.append(_reach_line(rep))
     return "\n".join(lines)
 
 

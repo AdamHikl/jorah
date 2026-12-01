@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import plugin, { packSpec, videoArgs } from "../index.js";
+import * as shape from "../lib/shape.js";
 import { loadSchema, validate } from "../../jorah-phone/lib/schema.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -156,6 +157,7 @@ test("report: read from the store only, fenced, unknowns stay null", async () =>
   assert.deepEqual(r.report.traffic_sources.map((s) => [s.source, s.share]), [["SUBSCRIBER", 0.5], ["OTHER_UNLISTED", null]]);
   assert.equal(r.report.baseline.views.channel_median, null);
   assert.deepEqual(r.report.unknown.sort(), ["impressions", "impressions_ctr", "subscribers_gained"]);
+  assert.deepEqual(r.report.reach, { status: "not_read", reason: null });  // a report from before the reach import
   assert.ok(r.text.includes("\n- Lost 34% in cold open") && !r.text.includes("\u202e"));
   for (const bad of [{ video: "latest", milestone: "48h" }, { video: VID, milestone: "1y" }]) {
     assert.equal((await run("youtube_report", bad)).status, "refused");
@@ -243,4 +245,19 @@ test("pack: a failed leak gate stops it, and nothing is left in the outbox", { t
   assert.equal(r.status, "refused");
   assert.match(r.reason, /leak gate/);
   assert.deepEqual(readdirSync(join(root, "outbox")), []);
+});
+
+test("report: thumbnail impressions and CTR against the median; a CTR outside 0..1 or an odd status is unknown", () => {
+  const base = ANSWERS.report;
+  const withReach = (metrics, reach) => ({ ...base, report: { ...base.report, metrics: { ...base.report.metrics, ...metrics }, reach, unknown: [],
+    baseline: { ...base.report.baseline, impressions_ctr: { this: metrics.impressions_ctr, channel_median: 0.05, videos_in_median: 3, ratio: 0.4 } } } });
+  const ok = validate(RESULT, { v: 1, status: "ok", ...shape.report(withReach({ impressions: 1500, impressions_ctr: 0.02 }, { status: "ok", reason: null, impressions: 1500 })) });
+  assert.deepEqual([ok.report.metrics.impressions, ok.report.metrics.impressions_ctr], [1500, 0.02]);
+  assert.deepEqual([ok.report.baseline.impressions_ctr.channel_median, ok.report.baseline.impressions_ctr.ratio], [0.05, 0.4]);
+  assert.deepEqual(ok.report.reach, { status: "ok", reason: null });
+  assert.ok(!ok.report.unknown.includes("impressions_ctr"));
+  const odd = validate(RESULT, { v: 1, status: "ok", ...shape.report(withReach({ impressions: 1500, impressions_ctr: 4.5 }, { status: "<b>", reason: "x" })) });
+  assert.equal(odd.report.metrics.impressions_ctr, null);
+  assert.equal(odd.report.reach.status, "unknown");
+  assert.ok(odd.report.unknown.includes("impressions_ctr"));
 });

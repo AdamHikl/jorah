@@ -20,9 +20,11 @@ steps. Studio edits (phase B, #32) and uploads (phase C, #33) are separate.
 | `youtube_pack` | Builds the upload pack in the outbox, only after the leak gate passed on that exact file | localWrite |
 
 - **Unknown is null, never 0.** A number YouTube hid, didn't send or failed to give is null, and the
-  answer lists it under `unknown`. Impressions and click-through rate are always null for now: the
-  Analytics API doesn't give them per video, and the Reporting API's reach reports aren't proven on
-  Adam's channel (`jorah-youtube reporting-check` only lists the report types; it creates no job).
+  answer lists it under `unknown`. The Analytics API has no thumbnail impressions, so
+  `youtube_video_stats` always gives impressions and click-through rate as null. The milestone
+  reports (`youtube_report`) get them from the Reporting API's daily reach report, once Adam has
+  created the reach job (see "Thumbnail impressions and click-through rate" below); until then, and
+  for any day not imported, they are null with the reason.
   Analytics lag about two days.
 - **Read-only.** The token holds exactly `youtube.readonly` and `yt-analytics.readonly`; the CLI
   refuses a token with any other scope. Nothing in phase A uploads, edits or deletes.
@@ -138,7 +140,10 @@ scheduled; it needs phase A's install and sign-in first.
 | `jorah-youtube report --video ID --milestone 48h\|7d\|28d [--stored]` | Builds (or with `--stored`, reads back) the report: views, watch time, average view, % viewed, subscribers; retention at 0:30, half and end; per EDL segment the share still watching at its start and end and the share lost; the 3 biggest drops; traffic sources with shares; title history and thumbnail; each number against the channel median at the same milestone |
 | `jorah-youtube due` | Reports that are due (milestone passed), and partial reports to rebuild once their window plus 3 days has passed |
 | `jorah-youtube growth --month YYYY-MM [--stored]` | Monthly growth notes from the stored reports |
-| `jorah-youtube daily` | What the timer runs: snapshot, then due reports (only if the snapshot worked), then last month's notes if missing |
+| `jorah-youtube daily` | What the timer runs: snapshot, the reach import, then due reports (only if the snapshot worked), then last month's notes if missing |
+| `jorah-youtube reach-job status` | Lists the reach job on YouTube, the days imported and the last import. A read |
+| `jorah-youtube reach-job create\|delete [--confirm]` | Creates or deletes the Reporting API job. Without `--confirm` it only says what it would do. Adam runs these; see below |
+| `jorah-youtube ctr-unit [--set percent\|ratio]` | How the reach report's CTR column is read; `--set` after checking one video against YouTube Studio. Writes only to the store |
 
 `--store PATH` (or `JORAH_YOUTUBE_STORE`) picks the store; the default is
 `~/.local/share/jorah-youtube/analytics.sqlite`. The CLI refuses a store inside any git checkout, a
@@ -159,7 +164,57 @@ taintRead in the guard. Their answers carry `text`, Markdown for chat or the HUD
 - A report window that ended less than 3 days ago is `partial` (Analytics lags) and is rebuilt once
   by `daily`. Retention segments are unknown without a linked EDL, or when the EDL's length differs
   from the video's by more than 2 s (wrong EDL). The channel median is unknown until another video
-  has a report at the same milestone. Impressions and click-through rate stay unknown (phase A).
+  has a report at the same milestone. Impressions and click-through rate: see the next section.
+
+### Thumbnail impressions and click-through rate (Reporting API reach report)
+
+Read on 2026-12-01 from developers.google.com/youtube/reporting: the daily report
+`channel_reach_basic_a1` (added 2026-01-15) has per video and Pacific-time day
+`video_thumbnail_impressions` and `video_thumbnail_impressions_ctr`. It needs a **job**, a standing
+resource on Adam's channel, so nothing in Jorah creates one: Adam does, once. The read-only scope
+already granted (`yt-analytics.readonly`) covers the job and the downloads; no new sign-in.
+
+- **What `snapshot` and `daily` do:** list the job's reports and download the new ones (the newest
+  issue of each day; a reissued day replaces the old one) into the store. They never create or delete
+  a job. A failed listing or download never fails the snapshot: the answer's `reach.status` says what
+  happened, and the day is retried next run. `diff` shows the reach days the last snapshot imported,
+  per video.
+- **In a report:** impressions over the milestone window and the click-through rate (clicks ÷
+  impressions over the window), each against the channel median at the same milestone, in
+  `metrics`, `baseline` and the text line `Thumbnail impressions … click-through rate …% (median …%)`.
+- **Unknown, never 0:** a window with a day not imported is unknown, with `reach.status`:
+  `no_job` (no job yet), `before_job` (a day before the job's history, which starts 30 days before
+  its creation), `pending` (YouTube posts a day about 2 days later; the report is partial and rebuilt),
+  `missing` (a day that should be there wasn't imported). A day that was imported but has no row
+  for a video counts as no impressions (Adam, 2026-12-01). A report built before its reach days
+  arrived is rebuilt once by `daily` when they are all in.
+- **CTR unit:** Google's docs call the column a percentage and also clicks divided by impressions.
+  A value above 1 proves a percentage; otherwise it's read as a ratio and the report says it's not
+  checked yet. Check it once (step 4 below). If the setting and the data disagree, CTR is unknown.
+
+Steps for Adam, on the PC in a Terminal attached to no agent, as jorah, after the deploy of this
+version (`/opt/jorah-tools/youtube/bin/jorah-youtube`, shortened to `jorah-youtube` here):
+
+1. Preview: `jorah-youtube reach-job create`. Expected: `"status": "ok", "dry_run": true`, `would:
+   create a Reporting API job for channel_reach_basic_a1 named jorah-reach-basic`, and `jobs: []`.
+   Nothing changes on YouTube.
+2. Create: `jorah-youtube reach-job create --confirm`. Expected: `"status": "ok"`, `created` with
+   the job id and name `jorah-reach-basic`. A second run is `refused` (a job exists).
+3. After 2-3 days: `jorah-youtube reach-job status`. Expected: the job, `days` about 30 or more,
+   `coverage_from` 30 days before the creation day, and `last_import` with `"status": "ok"` from the
+   11:05 timer. Then `jorah-youtube report --video <id> --milestone 7d` for a video published in
+   that range shows a `Thumbnail impressions` line instead of unknown.
+4. Check the CTR unit: in YouTube Studio > Analytics > Advanced mode, pick that video, the metrics
+   Impressions and Impressions click-through rate, and the report's window dates. If Studio's
+   impressions match the report's and its CTR equals the report's, run `jorah-youtube ctr-unit
+   --set ratio`; if the report shows the CTR 100 times too small, `--set percent`. Expected:
+   `"source": "set"`. (Studio may differ a little where it counts views or days differently.)
+
+**Undo:** `jorah-youtube reach-job delete` (preview, `dry_run: true`), then `jorah-youtube
+reach-job delete --confirm`. Expected: `"deleted": [<job id>]`. It removes only a job named
+`jorah-reach-basic`; the days already in the store stay. Reports built after that are `missing` or
+`no_job` for days it didn't import. To drop the stored reach days as well, delete the store file
+(it holds every snapshot too). Google deletes the job's reports itself after 60 days.
 
 ### Growth notes
 
@@ -179,7 +234,9 @@ notes end with exactly 3 things to try in the next video, most grounded first. W
   ~jorah/.local/share/jorah-youtube/analytics.sqlite daily`.
 - Writes: only that SQLite file. No message, no upload, no Gateway change. Quota: about 1 channel
   read, 1 playlist page per 50 uploads, 1 videos.list per 50, and up to 51 Analytics queries plus 3
-  per due report: far under the daily quota.
+  per due report: far under the daily quota. Once the reach job exists: one jobs list, one reports
+  list and the new report downloads (about one a day; up to 70 on the first run) on the Reporting
+  API.
 - Steps, after the install and the sign-in, on the PC in a Terminal attached to no agent:
 
   ```bash

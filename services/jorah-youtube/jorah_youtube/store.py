@@ -69,6 +69,45 @@ CREATE TABLE IF NOT EXISTS growth_notes (
   built_at TEXT NOT NULL,
   body TEXT NOT NULL
 );
+-- Reach (impressions and click-through rate) from the Reporting API's daily channel_reach_basic_a1
+-- reports. A day counts as known only once an `ok` report for it is imported; ctr_raw is the number
+-- exactly as the CSV sent it (percent or ratio, see reach.ctr_unit).
+CREATE TABLE IF NOT EXISTS reach_jobs (
+  job_id TEXT PRIMARY KEY,
+  report_type TEXT NOT NULL,
+  name TEXT,
+  create_time TEXT,
+  seen_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reach_reports (
+  report_id TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  create_time TEXT NOT NULL,
+  run_id INTEGER,
+  imported_at TEXT NOT NULL,
+  status TEXT NOT NULL,
+  rows INTEGER
+);
+CREATE TABLE IF NOT EXISTS reach_days (
+  day TEXT NOT NULL,
+  video_id TEXT NOT NULL,
+  impressions INTEGER NOT NULL,
+  ctr_raw REAL,
+  report_id TEXT NOT NULL,
+  PRIMARY KEY (day, video_id)
+);
+CREATE TABLE IF NOT EXISTS reach_runs (
+  run_id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reason TEXT,
+  imported INTEGER
+);
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 """
 
 
@@ -205,3 +244,82 @@ class Store:
     def growth(self, month):
         r = self.db.execute("SELECT body FROM growth_notes WHERE month = ?", (month,)).fetchone()
         return json.loads(r["body"]) if r else None
+
+    # --- reach (#34 follow-up: impressions and click-through rate) ----------------------------------
+
+    def set_reach_jobs(self, jobs, at):
+        """Replaces the known jobs with the Reporting API's current listing."""
+        with self.db:
+            self.db.execute("DELETE FROM reach_jobs")
+            for j in jobs:
+                self.db.execute("INSERT INTO reach_jobs VALUES (?, ?, ?, ?, ?)", (j["id"], j["report_type"], j.get("name"), j.get("create_time"), at.isoformat()))
+
+    def reach_jobs(self):
+        return [dict(r) for r in self.db.execute("SELECT * FROM reach_jobs ORDER BY create_time")]
+
+    def reach_report(self, report_id):
+        r = self.db.execute("SELECT * FROM reach_reports WHERE report_id = ?", (report_id,)).fetchone()
+        return dict(r) if r else None
+
+    def reach_current(self, day):
+        """The newest imported `ok` report for a day, or None."""
+        r = self.db.execute("SELECT * FROM reach_reports WHERE day = ? AND status = 'ok' ORDER BY create_time DESC LIMIT 1", (day,)).fetchone()
+        return dict(r) if r else None
+
+    def add_reach_report(self, rep, run_id, status, rows, at, days=None):
+        """Records one report. With `days` ({video_id: (impressions, ctr_raw)}) its rows replace that day's."""
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO reach_reports VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            (rep["id"], rep["job_id"], rep["day"], rep["create_time"], run_id, at.isoformat(), status, rows))
+            if days is not None:
+                self.db.execute("UPDATE reach_reports SET status = 'superseded' WHERE day = ? AND status = 'ok' AND report_id != ?",
+                                (rep["day"], rep["id"]))
+                self.db.execute("DELETE FROM reach_days WHERE day = ?", (rep["day"],))
+                self.db.executemany("INSERT INTO reach_days VALUES (?, ?, ?, ?, ?)",
+                                    [(rep["day"], vid, imp, ctr, rep["id"]) for vid, (imp, ctr) in days.items()])
+
+    def reach_covered(self, start, end):
+        """Days in [start, end] with an imported `ok` report."""
+        return {r["day"] for r in self.db.execute("SELECT DISTINCT day FROM reach_reports WHERE status = 'ok' AND day BETWEEN ? AND ?", (start, end))}
+
+    def reach_rows(self, video_id, start, end):
+        return {r["day"]: (r["impressions"], r["ctr_raw"]) for r in
+                self.db.execute("SELECT day, impressions, ctr_raw FROM reach_days WHERE video_id = ? AND day BETWEEN ? AND ?", (video_id, start, end))}
+
+    def reach_days_rows(self, days):
+        out = {}
+        for d in days:
+            for r in self.db.execute("SELECT video_id, impressions, ctr_raw FROM reach_days WHERE day = ?", (d,)):
+                out.setdefault(r["video_id"], {})[d] = (r["impressions"], r["ctr_raw"])
+        return out
+
+    def reach_ctr_max(self):
+        r = self.db.execute("SELECT MAX(ctr_raw) AS m FROM reach_days").fetchone()
+        return r["m"] if r else None
+
+    def reach_summary(self):
+        r = self.db.execute("SELECT COUNT(DISTINCT day) AS days, MIN(day) AS first, MAX(day) AS newest FROM reach_reports WHERE status = 'ok'").fetchone()
+        return {"days": r["days"], "first_day": r["first"], "newest_day": r["newest"]}
+
+    def add_reach_run(self, run_id, status, reason, imported, at):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO reach_runs VALUES (?, ?, ?, ?, ?)", (run_id, at.isoformat(), status, reason, imported))
+
+    def reach_run(self, run_id):
+        r = self.db.execute("SELECT * FROM reach_runs WHERE run_id = ?", (run_id,)).fetchone()
+        return dict(r) if r else None
+
+    def last_reach_run(self):
+        r = self.db.execute("SELECT * FROM reach_runs ORDER BY run_id DESC LIMIT 1").fetchone()
+        return dict(r) if r else None
+
+    def reach_days_imported_in(self, run_id):
+        return sorted({r["day"] for r in self.db.execute("SELECT day FROM reach_reports WHERE run_id = ? AND status = 'ok'", (run_id,))})
+
+    def meta(self, key):
+        r = self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return r["value"] if r else None
+
+    def set_meta(self, key, value):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, value))

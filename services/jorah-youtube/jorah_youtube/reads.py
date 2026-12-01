@@ -29,7 +29,8 @@ TRAFFIC_SOURCES = {
     "YT_OTHER_PAGE", "YT_PLAYLIST_PAGE", "YT_SEARCH", "IMMERSIVE_LIVE", "PRODUCT_PAGE",
 }
 PRIVACY = {"public", "unlisted", "private"}
-REACH_NOTE = "Impressions and click-through rate are unknown: the Reporting API hasn't been checked on Adam's channel yet."
+REACH_NOTE = ("Impressions and click-through rate aren't in the Analytics API: they come from the Reporting API's reach report, "
+              "which snapshot and daily import once Adam has created the reach job (jorah-youtube reach-job); see report.")
 LAG_NOTE = "YouTube Analytics lags by about 2-3 days; the newest days may still be missing."
 
 
@@ -274,4 +275,5 @@ def reporting_check(reporting):
     ids = [i for i in ids if re.fullmatch(r"[a-z0-9_]{3,64}", i)]
     reach = [i for i in ids if "reach" in i]
     return {"status": "ok", "report_types": ids, "reach_reports": reach, "reach_offered": bool(reach),
-            "impressions": "unknown", "notes": ["A reach report being offered isn't proof: impressions stay unknown until one is downloaded and read."]}
+            "impressions": "unknown", "notes": ["A reach report being offered isn't proof: impressions stay unknown until one is downloaded and read.",
+                                                "This creates no job. jorah-youtube reach-job status shows the job; Adam creates it with reach-job create --confirm."]}

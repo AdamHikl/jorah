@@ -91,7 +91,8 @@ const MILESTONE = new Set(["48h", "7d", "28d"]);
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const SEG_ID = /^[A-Za-z0-9_-]{1,40}$/;
 const TAG = /^(\[verified: channel data\]|\[inference\]|(\[inference\] from )?\[verified: https:\/\/support\.google\.com\/youtube\/answer\/\d{1,12}\])$/;
-const COMPARED = ["views", "watch_minutes", "avg_view_duration_s", "avg_percentage_viewed", "subscribers_gained"];
+const COMPARED = ["views", "watch_minutes", "avg_view_duration_s", "avg_percentage_viewed", "subscribers_gained", "impressions", "impressions_ctr"];
+const REACH_STATUS = new Set(["ok", "pending", "missing", "no_job", "before_job", "not_read"]);
 const signed = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const ratio = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null);
 const keys = (a, n) => strings(a, 60, n).filter((k) => /^[a-z_]+$/.test(k));
@@ -117,7 +118,8 @@ export function report(b) {
     const x = r.baseline?.[k] ?? {};
     return [k, { channel_median: num(x.channel_median), videos_in_median: int(x.videos_in_median) ?? 0, ratio: num(x.ratio) }];
   }));
-  const metrics = Object.fromEntries(COMPARED.map((k) => [k, num(m[k])]));
+  // impressions_ctr is a ratio (0.05 = 5%); anything outside 0..1 is dropped to unknown.
+  const metrics = Object.fromEntries(COMPARED.map((k) => [k, k === "impressions_ctr" ? ratio(m[k]) : num(m[k])]));
   const history = Array.isArray(r.title_and_thumbnail?.title_history)
     ? r.title_and_thumbnail.title_history.slice(0, 10).map((h) => ({ title: str(h?.title, 100), first_seen: date(h?.first_seen) })) : [];
   return {
@@ -136,6 +138,8 @@ export function report(b) {
         segments_status: str(ret.segments_status, 200), biggest_drops: drops,
       },
       traffic_sources: sources,
+      // Old reports (built before the reach import) have no reach section: not read.
+      reach: { status: r.reach ? (REACH_STATUS.has(r.reach.status) ? r.reach.status : "unknown") : "not_read", reason: str(r.reach?.reason, 200) },
       baseline,
       unknown: [...new Set([...keys(r.unknown, 20), ...COMPARED.filter((k) => metrics[k] === null)])],
     },

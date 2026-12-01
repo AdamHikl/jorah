@@ -15,7 +15,10 @@ Issue #34, the private analytics store (--store, default ~/.local/share/jorah-yo
   report --video ID --milestone M the 48h, 7d or 28d report; --stored only reads the stored one
   due                             which reports are due and not built yet
   growth --month YYYY-MM          the monthly growth notes; --stored only reads the stored ones
-  daily                           what the daily timer runs: snapshot, due reports, last month's notes
+  daily                           what the daily timer runs: snapshot, reach import, due reports, last month's notes
+  reach-job status|create|delete  the Reporting API job for thumbnail impressions and CTR; create and delete
+                                  change Adam's channel, so they only act with --confirm (Adam runs them)
+  ctr-unit [--set percent|ratio]  how the reach report's CTR column is read (after a check against Studio)
 
 Every read prints one JSON object on stdout: {"v": 1, "status": ...}. Failures are classified
 (signed_out, not_set_up, quota, unavailable, refused, not_found); no traceback, Google error text,
@@ -29,7 +32,7 @@ import sys
 import datetime as dt
 from pathlib import Path
 
-from . import auth, growth, pack, reads, report, snapshot, store
+from . import auth, growth, pack, reach, reads, report, snapshot, store
 
 DEFAULT_TOKEN = os.path.expanduser("~/.config/jorah-youtube/token.json")
 SIGNED_OUT_HINT = "the YouTube sign-in needs renewing: Adam runs jorah-youtube sign-in"
@@ -128,6 +131,11 @@ def parser():
     g.add_argument("--month", required=True)
     g.add_argument("--stored", action="store_true", help="only read the stored notes")
     sub.add_parser("daily")
+    j = sub.add_parser("reach-job")
+    j.add_argument("action", choices=("status", "create", "delete"))
+    j.add_argument("--confirm", action="store_true", help="really create or delete the job on YouTube (Adam only)")
+    c = sub.add_parser("ctr-unit")
+    c.add_argument("--set", dest="unit", choices=("percent", "ratio"))
     return p
 
 
@@ -180,7 +188,7 @@ def main():
 
 # --- issue #34: snapshots, reports and growth notes ------------------------------------------------
 
-INSIGHTS = {"snapshot", "diff", "link", "report", "due", "growth", "daily"}
+INSIGHTS = {"snapshot", "diff", "link", "report", "due", "growth", "daily", "reach-job", "ctr-unit"}
 EDL_MAX = 5_000_000
 
 
@@ -211,7 +219,10 @@ def _due(st, now):
             # A partial report (built before Analytics caught up) is rebuilt once, when its window is complete.
             complete = rep is not None and rep.get("partial") and \
                 now.date() >= dt.date.fromisoformat(rep["window"]["end"]) + dt.timedelta(days=report.LAG_DAYS)
-            if rep is None or complete:
+            # A report built before its reach days were imported is rebuilt once they all are.
+            reach_now = rep is not None and not complete and (rep.get("reach") or {}).get("status") not in (None, "ok", "before_job") \
+                and reach.window_covered(st, rep["window"]["start"], rep["window"]["end"])
+            if rep is None or complete or reach_now:
                 out.append({"video_id": v["video_id"], "milestone": m, "title": v["title"], "rebuild": rep is not None})
     return out
 
@@ -229,11 +240,73 @@ def _report(st, services, video_id, milestone, now):
     snap = st.latest_video(vid) or {}
     link = st.edl(vid)
     body = report.fetch_and_build(yt, an, vid, milestone, link["segments"] if link else None, st.titles(vid),
-                                  st.reports(milestone), snap.get("thumbnail_url"), now.date())
+                                  st.reports(milestone), snap.get("thumbnail_url"), now.date(),
+                                  reach_lookup=lambda v, a, b, today: reach.window(st, v, a, b, today))
     if body.get("status") == "ok":
         st.save_report(body["report"], now)
         body["text"] = report.text(body["report"])
     return body
+
+
+def _reach_import(st, services, run_id, now):
+    """Downloads new reach reports. Never creates a job; a failure never fails the snapshot."""
+    try:
+        if "reporting" not in services:
+            raise auth.TokenProblem("not_set_up", "the Reporting API client isn't set up")
+        body = reach.import_reports(services["reporting"](), st, run_id, now, classify)
+    except reach.BadReport:
+        body = {"status": "bad_format", "reason": "a reach report couldn't be read", "imported": 0}
+    except Exception as e:  # noqa: BLE001 - classified, never printed
+        status, reason = classify(e)
+        body = {"status": status, "reason": reason, "imported": 0}
+    st.add_reach_run(run_id, body["status"], body.get("reason"), body.get("imported", 0), now)
+    return {**body, **st.reach_summary()}
+
+
+def _reach_job(st, services, action, confirm, now):
+    rep = services["reporting"]()
+    jobs = reach.list_jobs(rep)
+    st.set_reach_jobs(jobs, now)
+    shown = [{"id": j["id"], "name": j["name"], "create_time": j["create_time"]} for j in jobs]
+    base = {"report_type": reach.REPORT_TYPE, "jobs": shown, **st.reach_summary()}
+    if action == "status":
+        return {"status": "ok", **base, "coverage_from": reach.coverage_start(st), "last_import": st.last_reach_run()}
+    if action == "create":
+        if jobs:
+            return {"status": "refused", "reason": "a reach job already exists; nothing was created", **base}
+        if not confirm:
+            return {"status": "ok", "dry_run": True, **base,
+                    "would": f"create a Reporting API job for {reach.REPORT_TYPE} named {reach.JOB_NAME} on Adam's channel",
+                    "undo": "jorah-youtube reach-job delete --confirm"}
+        made = reach.create_job(rep)
+        jobs = reach.list_jobs(rep)
+        st.set_reach_jobs(jobs, now)
+        return {"status": "ok", "created": {"id": reads.clean((made or {}).get("id"), 128), "name": reach.JOB_NAME},
+                "jobs": [{"id": j["id"], "name": j["name"], "create_time": j["create_time"]} for j in jobs],
+                "note": "the first reports arrive within about 2 days, with about 30 days of history; daily imports them",
+                "undo": "jorah-youtube reach-job delete --confirm"}
+    ours = [j for j in jobs if j["name"] == reach.JOB_NAME]
+    if not ours:
+        return {"status": "not_found", "reason": f"no reach job named {reach.JOB_NAME}; jobs with other names are left alone", **base}
+    if not confirm:
+        return {"status": "ok", "dry_run": True, **base, "would": f"delete {len(ours)} job(s) named {reach.JOB_NAME}",
+                "keeps": "the reach days already in the store"}
+    for j in ours:
+        reach.delete_job(rep, j["id"])
+    jobs = reach.list_jobs(rep)
+    st.set_reach_jobs(jobs, now)
+    return {"status": "ok", "deleted": [j["id"] for j in ours], "jobs": [{"id": j["id"], "name": j["name"]} for j in jobs],
+            "keeps": "the reach days already in the store", "redo": "jorah-youtube reach-job create --confirm"}
+
+
+def _ctr_unit(st, unit):
+    if unit:
+        st.set_meta("ctr_unit", unit)
+    got, source = reach.ctr_unit(st)
+    top = st.reach_ctr_max()
+    return {"status": "ok", "ctr_unit": got, "source": source, "largest_raw_ctr": top,
+            "check": "compare one video's impressions click-through rate in YouTube Studio (Analytics > Reach) with "
+                     "jorah-youtube report for the same days, then set percent or ratio"}
 
 
 def _growth(st, month, now):
@@ -271,7 +344,11 @@ def _insights(st, args, services, now):
     cmd = args.cmd
     if cmd == "diff":
         cur, prev = st.latest_two_runs()
-        return snapshot.diff(prev, st.run_videos(prev["run_id"]) if prev else {}, cur, st.run_videos(cur["run_id"]) if cur else {})
+        body = snapshot.diff(prev, st.run_videos(prev["run_id"]) if prev else {}, cur, st.run_videos(cur["run_id"]) if cur else {})
+        body["reach"] = reach.diff_section(st, cur["run_id"] if cur else None)
+        return body
+    if cmd == "ctr-unit":
+        return _ctr_unit(st, args.unit)
     if cmd == "link":
         return _link(st, args, now)
     if cmd == "due":
@@ -292,11 +369,14 @@ def _insights(st, args, services, now):
     services = services or real_services(args.token)
     if cmd == "report":
         return _report(st, services, args.video, args.milestone, now)
+    if cmd == "reach-job":
+        return _reach_job(st, services, args.action, args.confirm, now)
     # snapshot and daily
     status, reason, rows = snapshot.take(services["youtube"](), services["analytics"](), classify, now)
     run_id = snapshot.save(st, status, reason, rows, now)
     body = {"status": "ok", "snapshot": {"run_id": run_id, "status": status, "reason": reason, "videos": len(rows),
                                          "analytics_unknown": sum(1 for r in rows if r["analytics_status"] != "ok")}}
+    body["reach"] = _reach_import(st, services, run_id, now)
     if cmd == "snapshot":
         return body if status == "ok" else {**body, "status": status, "reason": reason}
     built, failed = [], []

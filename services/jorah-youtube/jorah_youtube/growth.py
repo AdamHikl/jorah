@@ -104,6 +104,11 @@ def build(reports, month, today):
         vs = f", {ratio:.2f}× the channel median" if ratio is not None else ", channel median unknown"
         findings.append(claim(f"\"{title}\" at {r['milestone']}: {m['views'] if m['views'] is not None else 'unknown'} views{vs}; "
                               f"{m['avg_percentage_viewed'] if m['avg_percentage_viewed'] is not None else 'unknown'}% viewed on average.", DATA))
+        ctr, imp = m.get("impressions_ctr"), m.get("impressions")
+        if ctr is not None:
+            med = (b.get("impressions_ctr") or {}).get("channel_median")
+            findings.append(claim(f"\"{title}\" at {r['milestone']}: {imp:,} thumbnail impressions, {ctr * 100:.1f}% click-through rate"
+                                  + (f" (channel median {med * 100:.1f}%)." if med is not None else " (channel median unknown)."), DATA))
         ret = r["retention"]
         if ret["status"] == "ok":
             findings.append(claim(f"\"{title}\": {_pct(ret['at_30s'])} still watching at 0:30.", DATA))
@@ -158,9 +163,23 @@ def build(reports, month, today):
         docs.append(doc("titles"))
     if any(r.get("partial") for r in reps):
         docs.append(doc("lag"))
-    unknown.append("impressions and click-through rate (not read yet), so titles and thumbnails can't be compared by CTR")
+    ctrs = [r["metrics"].get("impressions_ctr") for r in reps]
+    known_ctrs = [c for c in ctrs if c is not None]
+    ctr_median = statistics.median(known_ctrs) if known_ctrs else None
+    if known_ctrs:
+        findings.append(claim(f"Median impressions click-through rate over {len(known_ctrs)} video(s): {ctr_median * 100:.1f}%.", DATA))
+    else:
+        unknown.append("impressions and click-through rate (no reach data for these videos yet), so titles and thumbnails can't be compared by CTR")
+    # A clearly low CTR with enough impressions to mean something (Google: judge CTR only after many impressions).
+    low_ctr = [r for r in reps if r["metrics"].get("impressions_ctr") is not None and (r["metrics"].get("impressions") or 0) >= 1000
+               and len(known_ctrs) >= 2 and ctr_median and r["metrics"]["impressions_ctr"] <= 0.8 * ctr_median]
 
     # Three things to try, most grounded first.
+    if low_ctr:
+        r = min(low_ctr, key=lambda r: r["metrics"]["impressions_ctr"] / ctr_median)
+        tries.append(claim(f"Rework the title or thumbnail of \"{r['video'].get('title') or r['video_id']}\": its click-through rate "
+                           f"({r['metrics']['impressions_ctr'] * 100:.1f}%) is well below the channel median ({ctr_median * 100:.1f}%) "
+                           f"over {r['metrics']['impressions']:,} impressions; traffic sources can explain part of it.", f"[inference] from {doc('ctr')['tag']}"))
     if early:
         tries.append(claim(f"Tighten the opening minute: in {len(early)} of {len(drops)} video(s) with a linked EDL, the biggest drop started before 1:00.", INFER))
     if drops:

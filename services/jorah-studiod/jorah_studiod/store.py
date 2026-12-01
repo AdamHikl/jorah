@@ -112,7 +112,7 @@ def worker_take(t):
         th = r.get("thumbnails") if isinstance(r.get("thumbnails"), dict) else {}
         out["render"] = {"folder": _s(r.get("folder"), 120),
                          "duration_s": r.get("duration_s") if isinstance(r.get("duration_s"), (int, float)) else None,
-                         "thumbnails": th.get("status") if th.get("status") in ("present", "missing") else "unknown",
+                         "thumbnails": th.get("status") if th.get("status") in ("present", "missing", "blocked") else "unknown",
                          "thumbnails_reason": _s(th.get("reason"), 200)}
     return out
 

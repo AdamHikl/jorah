@@ -95,7 +95,7 @@ public struct WorkerStatus: Equatable, Sendable {
     public let state: State
     public let message: String
     public let reviewReady: Bool
-    /// "present", "missing" or "unknown" once a render is ready; nil before.
+    /// "present", "missing", "blocked" (the leak gate stopped them) or "unknown" once a render is ready; nil before.
     public let thumbnails: String?
 
     static func parse(_ o: Any?) -> WorkerStatus? {

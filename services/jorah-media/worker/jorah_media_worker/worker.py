@@ -11,16 +11,18 @@ For each take in /srv/jorah-media/spool whose take.json says `ready`, oldest fir
    (a hit, or `unknown`, e.g. while the denylist is empty) stops the take here. Nothing works
    around it.
 5. publish: renders/<take>/ with master.mp4, master.srt, gates.json (the leak gate's record),
-   roughcut-gates.json, render.json and thumbnail-1..3 when a thumbnail command exists; built in a
-   hidden folder, checked with `jorah-leakgate cleared`, then renamed into place.
+   roughcut-gates.json, render.json, and thumbnail-1..3.jpg when edit/thumbnail.json exists, #28's
+   `jorah-graphics thumbnails` made them and the leak gate passed their check clip (otherwise the
+   render records them as missing or blocked); built in a hidden folder, checked with
+   `jorah-leakgate cleared`, then renamed into place.
 
 Every stage and every stop goes into state/worker.json (`jorah-media/worker@1`), which studiod
 serves to the HUD and Jorah's video_status tool reads. A stop shows as `stopped` with its reason,
 a failure as `failed`: never as ready.
 
 It resumes after a kill: roughcut caches each stage by input hash, half-built render folders are
-removed at start, and a take whose inputs (take, cut request, overrides, overlays, leak gate
-config) are unchanged since it finished is not run again."""
+removed at start, and a take whose inputs (take, cut request, overrides, overlays, thumbnail
+spec, leak gate config) are unchanged since it finished is not run again."""
 import errno
 import hashlib
 import json
@@ -36,6 +38,8 @@ from . import selection as sl
 SCHEMA = "jorah-media/worker@1"
 RENDER_SCHEMA = "jorah-media/render@1"
 LEAK_SCHEMA = "jorah-media/leak-gate@1"
+THUMB_SCHEMA = "jorah-video/thumbnail@1"
+THUMB_KEYS = {"schema", "text", "at", "highlight", "kicker", "focus"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 HISTORY = 20
 
@@ -45,7 +49,7 @@ DEFAULTS = {
     "roughcut_args": [],
     "roughcut_python": "/opt/jorah-tools/roughcut/bin/python",
     "leakgate": ["/usr/bin/python3", "-I", "/opt/jorah/services/jorah-leakgate/bin/jorah-leakgate"],
-    "graphics": ["/usr/bin/python3", "-I", "/opt/jorah/services/jorah-media/graphics/bin/jorah-graphics"],
+    "graphics": ["/opt/jorah-tools/graphics/bin/jorah-graphics"],   # #28's wrapper
     "ffmpeg": "/usr/bin/ffmpeg",
     "poll_s": 15,
     "auto_cut": True,
@@ -129,6 +133,29 @@ def read_request(path):
             return json.loads(f.read().decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             raise sl.SelectionError("the cut request is not JSON") from None
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def thumb_spec_problem(spec):
+    """None if edit/thumbnail.json is usable; jorah-graphics checks the words itself."""
+    if not isinstance(spec, dict) or spec.get("schema") != THUMB_SCHEMA:
+        return f"not {THUMB_SCHEMA}"
+    if set(spec) - THUMB_KEYS:
+        return "unknown keys"
+    if not isinstance(spec.get("text"), str) or not 0 < len(spec["text"]) <= 40:
+        return "text must be 1-40 characters"
+    if not _num(spec.get("at")) or spec["at"] < 0:
+        return "at must be seconds into the master"
+    for k in ("highlight", "kicker"):
+        if spec.get(k) is not None and (not isinstance(spec[k], str) or len(spec[k]) > 40):
+            return f"{k} must be a short string"
+    f = spec.get("focus")
+    if f is not None and not (isinstance(f, list) and len(f) == 2 and all(_num(v) and 0 <= v <= 1 for v in f)):
+        return "focus must be [x, y], each 0-1"
+    return None
 
 
 def clean_line(text, cap=300):
@@ -258,6 +285,7 @@ class Worker:
                 "request": sha_or_none(req / "selection.json"),
                 "overrides": sha_or_none(proj / "edit" / "overrides.json"),
                 "overlays": sha_or_none(proj / "edit" / "overlays.json"),
+                "thumbnail": sha_or_none(proj / "edit" / "thumbnail.json"),
                 "gate_watch": watch}
 
     def step(self, slug):
@@ -382,8 +410,8 @@ class Worker:
                 "phrases": sum(len(s["phrase_ids"]) for s in sel["segments"]),
                 "of_phrases": len(phrases), "seconds": sel["target_seconds"]}
 
-    def leak_gate(self, proj, final, srt):
-        out = proj / "evidence" / "leak-gate.json"
+    def leak_gate(self, proj, final, srt, name="leak-gate.json"):
+        out = proj / "evidence" / name
         out.parent.mkdir(parents=True, exist_ok=True)
         out.unlink(missing_ok=True)
         argv = list(self.cfg["leakgate"]) + ["render", str(final), "--transcript", str(srt),
@@ -397,27 +425,48 @@ class Worker:
             return {"status": "unknown", "problems": ["the leak gate checked a different file"]}
         return rec
 
-    def thumbnails(self, proj, folder):
+    def thumbnails(self, proj, folder, master):
+        """#28's `jorah-graphics thumbnails` from edit/thumbnail.json (the text and the frame), its
+        6 s check clip through the leak gate, and only on pass thumbnail-1..3 into the render
+        folder. Anything else is recorded as missing or blocked; the cut is published either way."""
         g = self.cfg["graphics"]
         if not g:
             return {"status": "missing", "reason": "no graphics command configured"}
-        code, _, _ = self.run_cmd(g + ["thumbnail", "--help"], 60, cwd=str(self.root / "state"))
-        if code != 0:
-            return {"status": "missing", "reason": "jorah-graphics has no thumbnail command yet (#28)"}
-        code, _, err = self.run_cmd(g + ["thumbnail", "--project", str(proj), "--out", str(folder)],
-                                    1800, cwd=str(self.root / "state"))
-        names = []
-        for i in (1, 2, 3):
-            hit = [p.name for ext in (".jpg", ".jpeg", ".png")
-                   for p in [folder / f"thumbnail-{i}{ext}"] if p.is_file() and not p.is_symlink()]
-            names += hit[:1]
-        if code != 0 or len(names) != 3:
-            for p in folder.glob("thumbnail-*"):
-                p.unlink()
+        spec = read_json(proj / "edit" / "thumbnail.json")
+        if spec is None:
+            return {"status": "missing", "reason": "no edit/thumbnail.json (the text and the frame) yet"}
+        bad = thumb_spec_problem(spec)
+        if bad:
+            return {"status": "missing", "reason": f"edit/thumbnail.json: {bad}"}
+        work = proj / "render" / "thumbnails"
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
+        argv = list(g) + ["thumbnails", "--frame", str(master), "--at", repr(float(spec["at"])),
+                          "--text", spec["text"]]
+        for k in ("highlight", "kicker"):
+            if spec.get(k):
+                argv += [f"--{k}", spec[k]]
+        if spec.get("focus") is not None:
+            argv += ["--focus", ",".join(repr(float(v)) for v in spec["focus"])]
+        argv += ["--ffmpeg", self.cfg["ffmpeg"], "--check-video", "-o", str(work)]
+        code, _, err = self.run_cmd(argv, 1800, cwd=str(self.root / "state"))
+        names = [f"thumbnail-{i}.jpg" for i in (1, 2, 3)]
+        check, check_srt = work / "thumbnails-check.mp4", work / "thumbnails-check.srt"
+        made = all((work / n).is_file() and not (work / n).is_symlink() for n in names)
+        if code != 0 or not made or not check.is_file() or not check_srt.is_file():
             return {"status": "missing", "reason": f"the thumbnail command failed: {clean_line(err, 160)}"}
+        rec = self.leak_gate(proj, check, check_srt, "thumbnails-leak-gate.json")
+        if rec.get("status") != "pass" or rec.get("hits"):
+            return {"status": "blocked", "leak_gate": rec.get("status") if rec.get("status") in
+                    ("fail", "unknown") else "unknown",
+                    "reason": "the leak gate did not pass the thumbnails' check clip"}
+        files = {}
         for n in names:
+            shutil.copyfile(work / n, folder / n)
             os.chmod(folder / n, 0o644)
-        return {"status": "present", "files": names}
+            files[n] = sha256_file(folder / n)
+        write_json(folder / "thumbnails-gates.json", rec)
+        return {"status": "present", "files": names, "sha256": files, "leak_gate": "pass"}
 
     def publish(self, slug, proj, final, srt, leak, cut):
         if not self.renders.is_dir():
@@ -441,7 +490,7 @@ class Worker:
             rg = read_json(proj / "evidence" / "gates.json")
             if rg is not None:
                 write_json(partial / "roughcut-gates.json", rg)
-            thumbs = self.thumbnails(proj, partial)
+            thumbs = self.thumbnails(proj, partial, master)
             edl = read_json(proj / "edit" / "edl.json") or {}
             overlays = {"file": "present" if (proj / "edit" / "overlays.json").is_file() else "absent",
                         "applied": len(edl.get("overlays") or [])}

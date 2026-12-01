@@ -92,7 +92,7 @@ export function shapeTake(t) {
   if (out.review_ready && r && typeof r === "object") {
     const th = r.thumbnails && typeof r.thumbnails === "object" ? r.thumbnails : {};
     out.render = { duration_s: num(r.duration_s),
-      thumbnails: ["present", "missing"].includes(th.status) ? th.status : "unknown" };
+      thumbnails: ["present", "missing", "blocked"].includes(th.status) ? th.status : "unknown" };
   }
   if (state === "stopped" || state === "failed" || state === "unknown")
     out.why = "Adam sees the reason in Studio; you see only the stage";

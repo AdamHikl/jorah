@@ -44,7 +44,8 @@ class FakeTools:
         self.run_code = 0
         self.roughcut_ok = True
         self.leak = "pass"           # pass | fail | unknown | none (writes nothing) | other-file
-        self.thumbnails = False
+        self.thumbnails = False      # graphics fails as if not installed
+        self.thumb_leak = None       # the leak gate's verdict on the thumbnails' check clip
         self.overlays_applied = 0
 
     def __call__(self, argv, timeout, cwd=None):
@@ -92,6 +93,13 @@ class FakeTools:
             ok, why = gate.cleared(argv[2], argv[3])
             return (0, "cleared", "") if ok else (1, f"not cleared: {why}", "")
         video, out = Path(argv[2]), Path(argv[argv.index("--out") + 1])
+        if video.name == "thumbnails-check.mp4" and self.thumb_leak:
+            saved = self.leak, self.thumb_leak
+            self.leak, self.thumb_leak = self.thumb_leak, None
+            try:
+                return self.leakgate(argv)
+            finally:
+                self.leak, self.thumb_leak = saved
         if self.leak == "none":
             return 2, "", "Traceback ...\nOSError: tesseract not found"
         status = "pass" if self.leak == "other-file" else self.leak
@@ -106,12 +114,14 @@ class FakeTools:
 
     def graphics(self, argv):
         if not self.thumbnails:
-            return 2, "", "invalid choice: 'thumbnail'"
-        if "--help" in argv:
-            return 0, "usage", ""
-        out = Path(argv[argv.index("--out") + 1])
+            return 127, "", "No such file or directory: jorah-graphics"
+        assert argv[1] == "thumbnails" and "--check-video" in argv and "--frame" in argv
+        self.thumb_argv = argv
+        out = Path(argv[argv.index("-o") + 1])
         for i in (1, 2, 3):
-            (out / f"thumbnail-{i}.png").write_bytes(b"\x89PNG fake")
+            (out / f"thumbnail-{i}.jpg").write_bytes(b"\xff\xd8\xff fake jpeg")
+        (out / "thumbnails-check.mp4").write_bytes(b"check clip")
+        (out / "thumbnails-check.srt").write_text("1\n00:00:00,000 --> 00:00:06,000\nHello\n")
         return 0, "", ""
 
 
@@ -211,15 +221,60 @@ class HappyPath(WorkerCase):
         self.assertEqual(len(self.tools.calls), n)
         self.assertEqual(self.rec(w)["state"], "ready")
 
-    def test_thumbnails_are_published_when_the_command_exists(self):
+    def thumb_spec(self, **kw):
+        spec = {"schema": "jorah-video/thumbnail@1", "text": "My first video", "at": 3.5,
+                "highlight": "first", "focus": [0.3, 0.5], **kw}
+        edit = self.root / "projects" / "ep01" / "edit"
+        edit.mkdir(parents=True, exist_ok=True)
+        (edit / "thumbnail.json").write_text(json.dumps(spec))
+
+    def test_thumbnails_are_published_after_their_check_clip_passes(self):
         self.tools.thumbnails = True
         self.take()
+        self.thumb_spec()
         w = self.worker()
         w.once()
         folder = self.root / "renders" / "ep01"
         self.assertEqual(sorted(p.name for p in folder.glob("thumbnail-*")),
-                         ["thumbnail-1.png", "thumbnail-2.png", "thumbnail-3.png"])
-        self.assertEqual(self.rec(w)["render"]["thumbnails"]["status"], "present")
+                         ["thumbnail-1.jpg", "thumbnail-2.jpg", "thumbnail-3.jpg"])
+        th = self.rec(w)["render"]["thumbnails"]
+        self.assertEqual((th["status"], th["leak_gate"]), ("present", "pass"))
+        self.assertTrue((folder / "thumbnails-gates.json").is_file())
+        a = self.tools.thumb_argv
+        self.assertEqual(a[a.index("--frame") + 1], str(folder / "master.mp4").replace(
+            "/ep01/", "/.ep01.partial/"))
+        self.assertEqual((a[a.index("--at") + 1], a[a.index("--text") + 1], a[a.index("--focus") + 1]),
+                         ("3.5", "My first video", "0.3,0.5"))
+
+    def test_thumbnails_the_leak_gate_stops_are_not_published(self):
+        for verdict in ("fail", "unknown"):
+            with self.subTest(verdict=verdict):
+                self.setUp()
+                self.tools.thumbnails, self.tools.thumb_leak = True, verdict
+                self.take()
+                self.thumb_spec()
+                w = self.worker()
+                w.once()
+                folder = self.root / "renders" / "ep01"
+                self.assertEqual(list(folder.glob("thumbnail-*")), [])
+                th = self.rec(w)["render"]["thumbnails"]
+                self.assertEqual((th["status"], th["leak_gate"]), ("blocked", verdict))
+                # The cut itself still reaches review: the thumbnails are a separate gate.
+                self.assertEqual(self.rec(w)["state"], "ready")
+
+    def test_thumbnails_are_missing_without_a_spec_or_with_a_bad_one(self):
+        self.tools.thumbnails = True
+        self.take()
+        w = self.worker()
+        w.once()
+        self.assertIn("thumbnail.json", self.rec(w)["render"]["thumbnails"]["reason"])
+        self.thumb_spec(at=-1)
+        w = self.worker()
+        w.once()   # a new spec is a changed input, so the take runs again
+        th = self.rec(w)["render"]["thumbnails"]
+        self.assertEqual(th["status"], "missing")
+        self.assertIn("at must be", th["reason"])
+        self.assertFalse(any(Path(c[0]).name == "graphics" for c in self.tools.calls))
 
     def test_overlays_are_reported_as_found_and_applied(self):
         self.take()

@@ -12,8 +12,10 @@ real take reviewed in Studio.
   existing selection, else the default cut: last take of each retake, filler-only phrases dropped),
   `jorah-roughcut run`, `jorah-leakgate render` on the final file with its transcript, then
   `renders/<take>/` as the pack reads it, checked with `jorah-leakgate cleared` before it is moved
-  into place. Thumbnails come from `jorah-graphics thumbnail` when #28 adds it; until then
-  `render.json` records them as missing. `overlays.json` is an input (a change re-runs the take) and
+  into place. Thumbnails: with `edit/thumbnail.json` (text and frame time), #28's
+  `jorah-graphics thumbnails --check-video` makes `thumbnail-1..3.jpg` and a 6 s check clip; the leak
+  gate must pass that clip before they are copied (else `blocked`); without a spec or the graphics
+  part, `render.json` records them as missing. `overlays.json` is an input (a change re-runs the take) and
   `render.json` records whether it exists and how many overlays the EDL applied.
 - **The contract fix.** `pack.py` read a nested `{"leak": {…}}` gates file that the leak gate never
   writes. It now reads the leak gate's own flat `jorah-media/leak-gate@1` record (status pass, no
@@ -34,7 +36,7 @@ real take reviewed in Studio.
 
 | Suite | Result |
 |---|---|
-| `services/jorah-media/worker/tests` | 29 passed: intake states, the full path with the real `gate.cleared` and `pack.leak_gate`, Jorah's cut replacing the default, every stop (roughcut checks, leak fail and unknown, a record for another file, `cleared` saying no, the file changing after the gate), failures and their retry limit, selection checks, the probe, config |
+| `services/jorah-media/worker/tests` | 31 passed: intake states, the full path with the real `gate.cleared` and `pack.leak_gate`, Jorah's cut replacing the default, every stop (roughcut checks, leak fail and unknown, a record for another file, `cleared` saying no, the file changing after the gate), thumbnails (published only after their check clip passes the leak gate; blocked on fail or unknown; missing without a spec), failures and their retry limit, selection checks, the probe, config |
 | `services/jorah-studiod/tests` | 18 passed, among them a stop never shown as ready and a dead worker said so |
 | `services/jorah-youtube/tests` | 66 passed |
 | `services/jorah-leakgate/tests` | 52 passed, 4 skipped (as before), the 3 new contract tests among them |
@@ -46,7 +48,7 @@ real take reviewed in Studio.
 
 - The roughcut venv is CPU-only, so the worker's CUDA probe will report failed on the PC. NVENC is
   probed separately with a 1-second 4K encode.
-- Roughcut's EDL has no overlays yet (`overlays: []`); applying `edit/overlays.json` in the render is
-  #28's part.
+- Overlays are composited by roughcut since #28 (63c46fa), so the worker's leak gate OCR covers them.
+  Nothing writes `edit/thumbnail.json` yet: Adam or a later tool must (Jorah's tools don't).
 - A stopped take waits for a changed input (a new cut, a denylist or gate config change, a hand edit,
   overlays). It isn't retried on a timer.

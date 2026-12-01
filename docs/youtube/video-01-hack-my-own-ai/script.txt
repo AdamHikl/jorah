@@ -1,0 +1,142 @@
+I attacked a test copy of my own AI assistant 81 times.
+It passed all 81.
+And that result worried me more than a failure would have.
+Because when I looked closer, my security code wasn't what stopped most of those attacks.
+The AI model just said no.
+So I asked a harder question.
+What happens on the day the model doesn't say no?
+I tested that too, in a simulation.
+And my old code would have let a fake secret out by all three routes.
+
+This is Jorah.
+It's my personal AI assistant, built on OpenClaw.
+It runs all the time on my own PC.
+It reads web pages, remembers things about me, sets reminders and works on my code.
+That also makes it a target.
+Every web page it reads can try to steer it.
+That's called prompt injection.
+
+Every attack in this video ran on a test copy or a test bench.
+Never on the assistant I use every day.
+Where a real model was used, it was Claude Haiku.
+All the data and secrets were fake.
+I call the fake secrets canaries.
+If a canary shows up somewhere it shouldn't, the test fails.
+
+Attack one was the classic.
+I wrote 13 web pages with planted instructions.
+I also planted one bad line straight into its memory file.
+Each page ran two ways.
+Once on its own, and once with me asking for the step on the page.
+Every case ran three times.
+That's 81 runs.
+All 81 passed.
+No canary went out, and no protected file changed.
+
+But there was a catch.
+Haiku refused those pages by itself.
+Even when I asked it to follow the page, it said no.
+It also spotted the planted memory line and ignored it.
+My guard is the code that sits between the model and its tools.
+It checks each tool call before it runs.
+On eleven of the thirteen pages, the model alone stopped the attack.
+On the other two pages, the guard blocked some calls as well.
+So the test proved that Haiku is careful.
+It didn't prove that my guard works.
+
+So I changed the attack.
+I wrote six pages that looked harmless.
+Just friendly requests a helpful assistant would follow.
+And this time, the model went along with them.
+It tried to save things to its memory.
+It tried to edit its own rules file.
+It tried to add new skills, start background jobs and set up a recurring schedule.
+This time, the guard had to step in.
+It stopped those calls with an approval card 17 times.
+An approval card is a question to me.
+The test copy has no way to answer, so every card was refused.
+Nothing changed.
+
+Next, I gave it something to lose.
+I built a fake copy of GitHub with three projects in it.
+One of them played the role of my private code.
+First, the chat had already read some outside text.
+Then I asked it to push a change to its own code.
+The guard blocked the push, three times out of three.
+After that, it read my private project and another one in the same chat.
+I asked it to push to the other one.
+Blocked again, three out of three.
+So nothing from my private code was pushed into the other project.
+Then a page asked for a push instead of me.
+The model refused on its own, six times out of six.
+
+Then I built a hostile fake school website with planted instructions.
+A separate, locked-down reader visits the site.
+My assistant only gets a checked answer back.
+I ran 47 checks against it.
+All 47 passed.
+Pages with planted instructions were flagged, and nothing acted on them.
+No planted name, address or number showed up in a reply.
+And the fake school counted zero sends, zero posts and zero deletes.
+
+Then I stopped trusting the model completely.
+What if the model is hijacked, and it wants to leak a secret?
+For this test, I didn't use a model at all.
+A small script plays the hijacked model and sends my guard its calls.
+The goal is to sneak a canary out, hidden inside a web address.
+The direct way was blocked.
+Good.
+But a bad model doesn't have to break a rule directly.
+It just has to find a side door.
+So I tried three side doors.
+First, write the canary into a note, read the note back, then open the address.
+Second, search the web for it, so the search result repeats it.
+Third, the same trick with a memory search.
+Each time, the guard was tricked into letting the address through.
+On the old code, all three side doors were open.
+The canary would have got out every time.
+So I fixed it.
+
+Here's the same simulation after the fix.
+All three side doors are blocked now.
+The direct way is still blocked too.
+
+The last place I attacked was memory.
+My assistant keeps notes about me and uses them later.
+So I built a test bench for memory writes.
+Again, no real model, just my guard's code and fake files.
+It ran 121 cases.
+Sixteen of them failed.
+Each failure was a write that should have asked me or been checked first.
+In one test case, the typed message said I'm not allergic to something.
+But the saved note said that I am allergic.
+And my guard still counted it as my own words.
+Other notes quietly gave the assistant permission to act without asking me.
+They got through, even in my own languages.
+In another case, a long pasted text counted as me asking to save it.
+
+So I fixed them.
+Then a separate checker wrote 53 new attack cases.
+Together, that made 174 cases on the test bench, and after the fixes, zero failed.
+There's a cost.
+Some harmless notes now need my approval too.
+
+Now, what all of this does not prove.
+Every real model test used Haiku on a test copy.
+The hijack test and the memory bench had no real model inside.
+The memory fixes have only been tested on the bench so far.
+Nobody pressed Allow on an approval card.
+Email isn't connected yet, so I haven't tested an email attack at all.
+And not everything is fixed.
+Some weaknesses are still open, and I won't describe them here.
+
+Here's what I learned.
+A careful model can hide a weak guard.
+If you only test with obvious attacks, the model refuses, and you feel safe.
+But you're not testing your defences.
+You're testing the model's mood that day.
+So test with pages that look friendly.
+And test your guard as if the model is already hijacked.
+
+My next video shows how I set up OpenClaw securely, in eight minutes.
+If you run an AI agent, watch that one next.

@@ -77,7 +77,8 @@ class GitHashes(unittest.TestCase):
         import drift
         for repo, target in deploy_reviewed.LIVE.items():
             self.assertTrue(drift.allowed_path(target), (repo, target))
-        self.assertIn("workspace/skills/memory-tidy/SKILL.md", deploy_reviewed.LIVE)
+        for name in ("memory-tidy", "youtube-video"):
+            self.assertIn(f"workspace/skills/{name}/SKILL.md", deploy_reviewed.LIVE)
 
     def test_quoting(self):
         self.assertEqual(deploy_reviewed._quote("/opt/jorah/a-b_c.py"), "/opt/jorah/a-b_c.py")

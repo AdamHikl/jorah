@@ -1,0 +1,54 @@
+{
+ "schema": "jorah-video/thumbnails@1",
+ "text": "I tried to hack my own AI",
+ "highlight": "hack",
+ "kicker": "81 runs",
+ "focus": [
+  0.5,
+  0.5
+ ],
+ "fonts": {
+  "regular": "OpenSans-Regular.ttf",
+  "semibold": "OpenSans-Semibold.ttf",
+  "bold": "OpenSans-Bold.ttf",
+  "black": "OpenSans-ExtraBold.ttf",
+  "mono": "UbuntuMono-R.ttf"
+ },
+ "files": [
+  {
+   "file": "thumbnail-1.jpg",
+   "layout": "bleed",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 122048,
+   "quality": 92,
+   "sha256": "243120504f0316b55f7a3f80c7391fb0b67e7860ebc3b6d82a192f89711f0bf5"
+  },
+  {
+   "file": "thumbnail-2.jpg",
+   "layout": "panel",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 102461,
+   "quality": 92,
+   "sha256": "0fc2791256b05ea3c51f913e79eb1167042a6bfd8a7770d5d8bbb3c56d5944c2"
+  },
+  {
+   "file": "thumbnail-3.jpg",
+   "layout": "zoom",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 117249,
+   "quality": 92,
+   "sha256": "81acaebf72a47832bd6efb1ba38ed1abd9db732ab2c074692d6dbcc259eca61b"
+  }
+ ],
+ "source": {
+  "frame": "final.mp4",
+  "at": 1.95
+ },
+ "check": {
+  "video": "thumbnails-check.mp4",
+  "transcript": "thumbnails-check.srt"
+ }
+}

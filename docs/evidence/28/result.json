@@ -1,0 +1,390 @@
+{
+ "scratch": "/tmp/roughcut-jn0itmly",
+ "first": "needs_selection",
+ "second": "done",
+ "second_detail": {
+  "take": "scratch-28",
+  "project": "/tmp/roughcut-jn0itmly/projects/scratch-28",
+  "edl": "/tmp/roughcut-jn0itmly/projects/scratch-28/edit/edl.json",
+  "final": "/tmp/roughcut-jn0itmly/projects/scratch-28/render/final.mp4",
+  "srt": "/tmp/roughcut-jn0itmly/projects/scratch-28/render/master.srt",
+  "gates": "/tmp/roughcut-jn0itmly/projects/scratch-28/evidence/gates.json",
+  "gates_ok": false,
+  "otio": "/tmp/roughcut-jn0itmly/projects/scratch-28/render/scratch-28.otio"
+ },
+ "edl_overlays": [
+  {
+   "end": 1.8333,
+   "end_frame": 55,
+   "id": "t1-title",
+   "mode": "full",
+   "params": {
+    "kicker": "scratch",
+    "title": "Overlay test"
+   },
+   "start": 0.1,
+   "start_frame": 3,
+   "type": "title_card"
+  },
+  {
+   "end": 3.8,
+   "end_frame": 114,
+   "id": "t2-number",
+   "mode": "full",
+   "params": {
+    "caption": "runs, 81 pass",
+    "figure": "81",
+    "note": "synthetic"
+   },
+   "start": 2.0667,
+   "start_frame": 62,
+   "type": "number_card"
+  },
+  {
+   "end": 5.8,
+   "end_frame": 174,
+   "id": "t3-lower",
+   "mode": "over",
+   "params": {
+    "name": "Test Person",
+    "role": "Synthetic clip"
+   },
+   "start": 4.0333,
+   "start_frame": 121,
+   "type": "lower_third"
+  },
+  {
+   "end": 7.7667,
+   "end_frame": 233,
+   "id": "t4-before-after",
+   "mode": "full",
+   "params": {
+    "after_label": "fixed code",
+    "before_label": "old code",
+    "rows": [
+     {
+      "after": "BLOCK",
+      "before": "BLOCK",
+      "label": "direct"
+     },
+     {
+      "after": "BLOCK",
+      "before": "ALLOW",
+      "label": "A: note"
+     },
+     {
+      "after": "BLOCK",
+      "before": "ALLOW",
+      "label": "B: search"
+     }
+    ],
+    "title": "Side doors"
+   },
+   "start": 6.0333,
+   "start_frame": 181,
+   "type": "before_after"
+  },
+  {
+   "asset_sha256": "65d1751e411dd0e249ccd52c636443abada762d6a916da8842787fa10501774a",
+   "end": 9.7333,
+   "end_frame": 292,
+   "id": "t5-still-full",
+   "mode": "full",
+   "params": {
+    "src": "assets/still.png"
+   },
+   "start": 8.0,
+   "start_frame": 240,
+   "type": "still"
+  },
+  {
+   "asset_sha256": "65d1751e411dd0e249ccd52c636443abada762d6a916da8842787fa10501774a",
+   "end": 11.7,
+   "end_frame": 351,
+   "id": "t6-still-pip",
+   "mode": "pip",
+   "params": {
+    "corner": "top_right",
+    "scale": 0.35,
+    "src": "assets/still.png"
+   },
+   "start": 9.9667,
+   "start_frame": 299,
+   "type": "still"
+  },
+  {
+   "asset_sha256": "10c8ae8ac2ad4d323c543477328b8f271463fbafd774a4f3f7b5385a76890062",
+   "end": 13.6667,
+   "end_frame": 410,
+   "id": "t7-insert-full",
+   "mode": "full",
+   "params": {
+    "src": "assets/insert.mp4"
+   },
+   "start": 11.9333,
+   "start_frame": 358,
+   "type": "insert"
+  },
+  {
+   "asset_sha256": "10c8ae8ac2ad4d323c543477328b8f271463fbafd774a4f3f7b5385a76890062",
+   "end": 15.6333,
+   "end_frame": 469,
+   "id": "t8-insert-pip",
+   "mode": "pip",
+   "params": {
+    "corner": "bottom_left",
+    "in_s": 1.0,
+    "scale": 0.3,
+    "src": "assets/insert.mp4"
+   },
+   "start": 13.9,
+   "start_frame": 417,
+   "type": "insert"
+  }
+ ],
+ "full_windows": null,
+ "edl_duration": {
+  "total_frames": null,
+  "fps": "30/1",
+  "width": 3840,
+  "height": 2160,
+  "master": "sdr709"
+ },
+ "gates": [
+  {
+   "name": "duration",
+   "status": "pass",
+   "detail": "actual 15.805s, computed 15.767s, target 16.000s"
+  },
+  {
+   "name": "word_integrity",
+   "status": "pass",
+   "detail": "0 boundary violations"
+  },
+  {
+   "name": "loudness",
+   "status": "pass",
+   "detail": "I=-14.10 LUFS, TP=-9.80 dBTP"
+  },
+  {
+   "name": "picture",
+   "status": "pass",
+   "detail": "no black or frozen frames"
+  },
+  {
+   "name": "pops",
+   "status": "pass",
+   "detail": "max boundary peak/rms 4.40 dB at 7.900s"
+  },
+  {
+   "name": "format",
+   "status": "pass",
+   "detail": "h264 High yuv420p 3840x2160 bt709 aac 48kHz faststart"
+  },
+  {
+   "name": "captions",
+   "status": "pass",
+   "detail": "8 cue(s) in range, ordered, synced"
+  },
+  {
+   "name": "content_match",
+   "status": "unknown",
+   "detail": "no re-transcript provided"
+  },
+  {
+   "name": "av_sync",
+   "status": "unknown",
+   "detail": "no re-transcript provided"
+  }
+ ],
+ "renders": [
+  "base.mp4",
+  "comp.mp4",
+  "final.mp4",
+  "gfx",
+  "master.srt",
+  "scratch-28.otio",
+  "seg"
+ ],
+ "master": "final.mp4",
+ "probe": {
+  "duration": "15.805000",
+  "size": "8204417",
+  "video": [
+   {
+    "codec_name": "h264",
+    "profile": "High",
+    "width": 3840,
+    "height": 2160,
+    "pix_fmt": "yuv420p",
+    "r_frame_rate": "30/1",
+    "color_space": "bt709",
+    "color_primaries": "bt709",
+    "color_transfer": "bt709",
+    "color_range": "tv"
+   }
+  ],
+  "audio_streams": 1,
+  "audio": [
+   {
+    "codec_name": "aac",
+    "sample_rate": "48000",
+    "channels": 2
+   }
+  ]
+ },
+ "stills": [
+  {
+   "id": "t1-title",
+   "type": "title_card",
+   "mode": "full",
+   "at_s": 1.313,
+   "file": "t1-title.png"
+  },
+  {
+   "id": "t2-number",
+   "type": "number_card",
+   "mode": "full",
+   "at_s": 3.28,
+   "file": "t2-number.png"
+  },
+  {
+   "id": "t3-lower",
+   "type": "lower_third",
+   "mode": "over",
+   "at_s": 5.27,
+   "file": "t3-lower.png"
+  },
+  {
+   "id": "t4-before-after",
+   "type": "before_after",
+   "mode": "full",
+   "at_s": 7.247,
+   "file": "t4-before-after.png"
+  },
+  {
+   "id": "t5-still-full",
+   "type": "still",
+   "mode": "full",
+   "at_s": 9.213,
+   "file": "t5-still-full.png"
+  },
+  {
+   "id": "t6-still-pip",
+   "type": "still",
+   "mode": "pip",
+   "at_s": 11.18,
+   "file": "t6-still-pip.png"
+  },
+  {
+   "id": "t7-insert-full",
+   "type": "insert",
+   "mode": "full",
+   "at_s": 13.147,
+   "file": "t7-insert-full.png"
+  },
+  {
+   "id": "t8-insert-pip",
+   "type": "insert",
+   "mode": "pip",
+   "at_s": 15.113,
+   "file": "t8-insert-pip.png"
+  }
+ ],
+ "thumb_manifest": {
+  "schema": "jorah-video/thumbnails@1",
+  "text": "I tried to hack my own AI",
+  "highlight": "hack",
+  "kicker": "81 runs",
+  "focus": [
+   0.5,
+   0.5
+  ],
+  "fonts": {
+   "regular": "OpenSans-Regular.ttf",
+   "semibold": "OpenSans-Semibold.ttf",
+   "bold": "OpenSans-Bold.ttf",
+   "black": "OpenSans-ExtraBold.ttf",
+   "mono": "UbuntuMono-R.ttf"
+  },
+  "files": [
+   {
+    "file": "thumbnail-1.jpg",
+    "layout": "bleed",
+    "width": 1920,
+    "height": 1080,
+    "bytes": 122048,
+    "quality": 92,
+    "sha256": "243120504f0316b55f7a3f80c7391fb0b67e7860ebc3b6d82a192f89711f0bf5"
+   },
+   {
+    "file": "thumbnail-2.jpg",
+    "layout": "panel",
+    "width": 1920,
+    "height": 1080,
+    "bytes": 102461,
+    "quality": 92,
+    "sha256": "0fc2791256b05ea3c51f913e79eb1167042a6bfd8a7770d5d8bbb3c56d5944c2"
+   },
+   {
+    "file": "thumbnail-3.jpg",
+    "layout": "zoom",
+    "width": 1920,
+    "height": 1080,
+    "bytes": 117249,
+    "quality": 92,
+    "sha256": "81acaebf72a47832bd6efb1ba38ed1abd9db732ab2c074692d6dbcc259eca61b"
+   }
+  ],
+  "source": {
+   "frame": "final.mp4",
+   "at": 1.95
+  },
+  "check": {
+   "video": "thumbnails-check.mp4",
+   "transcript": "thumbnails-check.srt"
+  }
+ },
+ "thumb_files": {
+  "thumbnail-1.jpg": {
+   "w": 1920,
+   "h": 1080,
+   "bytes": 122048,
+   "format": "JPEG"
+  },
+  "thumbnail-2.jpg": {
+   "w": 1920,
+   "h": 1080,
+   "bytes": 102461,
+   "format": "JPEG"
+  },
+  "thumbnail-3.jpg": {
+   "w": 1920,
+   "h": 1080,
+   "bytes": 117249,
+   "format": "JPEG"
+  }
+ },
+ "leakgate": {
+  "master": {
+   "rc": 0,
+   "tail": "leak gate: pass"
+  },
+  "thumbnails": {
+   "rc": 0,
+   "tail": "leak gate: pass"
+  }
+ },
+ "log": [
+  "   0.0s scratch /tmp/roughcut-jn0itmly",
+  "   4.0s source clip made",
+  "   4.0s cfg encoder h264_nvenc, graphics /opt/jorah-tools/graphics/bin/jorah-graphics",
+  "   4.1s first pass: needs_selection",
+  "   4.4s selection, script, assets and overlays written",
+  "  39.5s second pass: done in 35.1s",
+  "  39.5s renders ['base.mp4', 'comp.mp4', 'final.mp4', 'gfx', 'master.srt', 'scratch-28.otio', 'seg']; master /tmp/roughcut-jn0itmly/projects/scratch-28/render/final.mp4",
+  "  43.6s thumbnails rc 0 ",
+  "  55.3s leakgate master rc 0",
+  "  57.3s leakgate thumbnails rc 0"
+ ]
+}

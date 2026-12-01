@@ -1,0 +1,31 @@
+{
+ "checked_at": "2026-12-01T21:36:46Z",
+ "coverage": {
+  "frames_expected": 12,
+  "frames_read": 12,
+  "interval_s": 0.5,
+  "scene_frames": 1
+ },
+ "denylist": {
+  "entries": 6,
+  "path": "/etc/jorah-media/leak-denylist.txt"
+ },
+ "hits": [],
+ "problems": [],
+ "render": {
+  "duration_s": 6.0,
+  "path": "/tmp/roughcut-jn0itmly/out/thumbnails/thumbnails-check.mp4",
+  "sha256": "f46366673dab3f8b9854a675013ed0d301f81c21a31c7c5480edcc8214f71b33"
+ },
+ "schema": "jorah-media/leak-gate@1",
+ "status": "pass",
+ "tools": {
+  "gitleaks": "8.30.1",
+  "ocr": "tesseract 5.3.4"
+ },
+ "transcript": {
+  "path": "/tmp/roughcut-jn0itmly/out/thumbnails/thumbnails-check.srt",
+  "sha256": "9bfbbc060b0d61769418f59f2f5875108e62c4c9638b3a3458c1d68b3ae2f121",
+  "units": 1
+ }
+}

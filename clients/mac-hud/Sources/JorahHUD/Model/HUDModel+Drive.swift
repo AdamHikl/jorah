@@ -140,18 +140,14 @@ extension HUDModel {
         return ["ok": true, "result": "timeout"]
     }
 
-    /// History lines for messages sent through drive mode get their ⌨ mark back. Marked lines
-    /// get it in `line(from:)`; this catches the commands drive mode sends unmarked.
+    /// History lines for the commands drive mode sent unmarked get their ⌨ mark back. Marked
+    /// lines get it in `line(from:)`. Text alone isn't enough: `DriveRules.commandMarks`.
     func withDriveMarks(_ loaded: [ChatLine]) -> [ChatLine] {
         guard !driveSent.isEmpty else { return loaded }
         var out = loaded
-        var used = Set<Int>()
-        for index in out.indices.reversed() where out[index].role == .user && !out[index].viaDrive {
-            if let match = driveSent.indices.reversed().first(where: { !used.contains($0) && DriveRules.sameText(out[index].text, driveSent[$0]) }) {
-                used.insert(match)
-                out[index].viaDrive = true
-            }
-        }
+        let open = out.indices.filter { out[$0].role == .user && !out[$0].viaDrive }
+        let marks = DriveRules.commandMarks(lines: open.map { (text: out[$0].text, at: out[$0].at) }, sent: driveSent)
+        for position in marks { out[open[position]].viaDrive = true }
         return out
     }
 

@@ -125,6 +125,31 @@ final class DriveTests: XCTestCase {
         XCTAssertFalse(DriveRules.mayDeny(card: allowOnly, firstShownAt: shown, now: shown.addingTimeInterval(2)))
     }
 
+    /// 2026-12-02: Adam's own "forget the test coffee supply" showed as typed by Claude Code,
+    /// because drive mode had sent the same words ten minutes earlier.
+    func testOnlyUnmarkedCommandsNearTheirSendAreMarkedInHistory() {
+        let t0 = Date(timeIntervalSince1970: 1796245676)
+        XCTAssertTrue(DriveRules.sentUnmarked(DriveRules.wireText("/jorah-today")!))
+        XCTAssertFalse(DriveRules.sentUnmarked(DriveRules.wireText("forget the test coffee supply")!))
+
+        let sent = [DriveRules.SentCommand(text: "/jorah-today", at: t0)]
+        // Drive's command, then Adam typing the same command ten minutes later.
+        var lines: [(text: String, at: Date?)] = [("/jorah-today", t0.addingTimeInterval(-1)), ("/jorah-today", t0.addingTimeInterval(600))]
+        XCTAssertEqual(DriveRules.commandMarks(lines: lines, sent: sent), [0])
+        // Adam typed it 20 s after drive did: the nearer line is drive's, and one send marks one line.
+        lines = [("/jorah-today", t0.addingTimeInterval(20)), ("/jorah-today", t0.addingTimeInterval(1))]
+        XCTAssertEqual(DriveRules.commandMarks(lines: lines, sent: sent), [1])
+        // Two sends, two lines, plus one of Adam's between them in the text but far in time.
+        let two = sent + [DriveRules.SentCommand(text: "/jorah-today", at: t0.addingTimeInterval(180))]
+        lines = [("/jorah-today", t0), ("/jorah-today", t0.addingTimeInterval(181)), ("/jorah-today", t0.addingTimeInterval(900))]
+        XCTAssertEqual(DriveRules.commandMarks(lines: lines, sent: two), [0, 1])
+        // Another text, a line outside the window and a line with no time are never marked.
+        lines = [("/status", t0), ("/jorah-today", t0.addingTimeInterval(121)), ("/jorah-today", nil)]
+        XCTAssertEqual(DriveRules.commandMarks(lines: lines, sent: sent), [])
+        XCTAssertEqual(DriveRules.commandMarks(lines: [], sent: sent), [])
+        XCTAssertEqual(DriveRules.commandMarks(lines: [("/jorah-today", t0)], sent: []), [])
+    }
+
     func testSameText() {
         XCTAssertTrue(DriveRules.sameText("  /jorah-status\n", "/jorah-status"))
         XCTAssertTrue(DriveRules.sameText("[Mon 2026-11-25 21:30] save a note", "save a note"))

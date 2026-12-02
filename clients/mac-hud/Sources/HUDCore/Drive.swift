@@ -63,6 +63,38 @@ public enum DriveRules {
         return a == b || a.hasSuffix(b)
     }
 
+    /// A command drive mode sent as it is (no marker), and when.
+    public struct SentCommand: Sendable, Equatable {
+        public let text: String
+        public let at: Date
+        public init(text: String, at: Date) { self.text = text; self.at = at }
+    }
+
+    /// Whether `wire` (from `wireText`) went out without the marker, so history can't tell by
+    /// itself that drive mode sent it.
+    public static func sentUnmarked(_ wire: String) -> Bool { !wire.hasPrefix(markerStart) }
+
+    /// Which history lines are commands drive mode sent unmarked: indices into `lines` (the user
+    /// lines history didn't mark). A line counts only when it has the command's text and its
+    /// time is within `window` seconds of the send; each send marks one line at most, the
+    /// nearest in time. The same words typed by Adam at another time are Adam's (2026-12-02: his
+    /// own lines showed as Claude Code's because an earlier drive line had the same text). A
+    /// line with no time is never marked.
+    public static func commandMarks(lines: [(text: String, at: Date?)], sent: [SentCommand],
+                                    window: TimeInterval = 120) -> Set<Int> {
+        var marked = Set<Int>()
+        for command in sent {
+            var best: (index: Int, gap: TimeInterval)?
+            for (index, line) in lines.enumerated() where !marked.contains(index) {
+                guard let at = line.at, sameText(line.text, command.text) else { continue }
+                let gap = abs(at.timeIntervalSince(command.at))
+                if gap <= window, gap < (best?.gap ?? .infinity) { best = (index, gap) }
+            }
+            if let best { marked.insert(best.index) }
+        }
+        return marked
+    }
+
     /// Jorah has answered `sent` and stopped: nothing is running or streaming, and a reply or
     /// note follows the last line with that text. With no `sent`, only "nothing is running".
     public static func replyFinished(lines: [DriveLine], sent: String?, running: Bool) -> Bool {

@@ -381,8 +381,9 @@ final class HUDModel {
     /// every launch starts with it off.
     var driveSince: Date?
     var driveError: String?
-    /// Texts sent through drive mode, newest last, so a history reload keeps their ⌨ mark.
-    @ObservationIgnored var driveSent: [String] = []
+    /// Commands drive mode sent without the marker, newest last, so a history reload keeps
+    /// their ⌨ mark. Marked lines aren't kept here: history shows their marker.
+    @ObservationIgnored var driveSent: [DriveRules.SentCommand] = []
     @ObservationIgnored var driveServer: DriveServer?
 
     // Teleprompter takes (issue #35), see HUDModel+Studio.swift. The wake listener is off while
@@ -1349,8 +1350,10 @@ final class HUDModel {
         // idle: a line sent mid-run could join Adam's own run instead of starting a marked one.
         guard let wire = DriveRules.wireText(text) else { return (false, "Not sent: drive mode can't send that command.", nil) }
         guard activeRuns.isEmpty else { return (false, "Not sent: Jorah is still answering. Run wait, then send.", nil) }
-        driveSent.append(text)
-        if driveSent.count > 20 { driveSent.removeFirst(driveSent.count - 20) }
+        if DriveRules.sentUnmarked(wire) {
+            driveSent.append(DriveRules.SentCommand(text: wire, at: Date()))
+            if driveSent.count > 20 { driveSent.removeFirst(driveSent.count - 20) }
+        }
         do {
             let run = try await deliver(text: text, wire: wire, images: [], key: key, viaDrive: true)
             return (true, key, run)

@@ -16,10 +16,12 @@
 
 import { execFile } from "node:child_process";
 import { createSign, randomBytes } from "node:crypto";
-import { appendFileSync, closeSync, constants as fsc, lstatSync, openSync, readSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, closeSync, constants as fsc, lstatSync, openSync, readSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { shapeFiles } from "./shape.js";
+import { PASS, actionsCheck, branchCheck, cardlessRecord, collaboratorsCheck, decide, diffFacts, factsBlock, fail, frozenCheck, gitleaksCheck,
+  manifestKind, pathsCheck, plain, prBody, privateCheck, rulesCheck, scanChain, selfRepoCheck, sizesCheck, unknown } from "./private-push.js";
 
 const run = promisify(execFile);
 
@@ -36,6 +38,12 @@ export const DEFAULTS = Object.freeze({
   standingGrant: false,
   guardStateDir: "/home/jorah/.jorah-guard",
   selfRepos: ["jorah"],
+  // R3 of docs/plan/13-autonomy.md section 10.2: a push or draft pull request on a private repo
+  // goes without Adam's card when every check passes. Off until Adam's written yes after the
+  // install test (docs/evidence/exit-gate/private-push.md).
+  privatePush: false,
+  appLogin: "jorah-bot[bot]",
+  cardlessLog: "/home/jorah/.jorah-github/cardless.jsonl",
 });
 
 const BRANCH = /^jorah\/[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
@@ -63,6 +71,9 @@ export function settings(pluginConfig = {}) {
     standingGrant: pluginConfig.standingGrant === true,
     guardStateDir: pluginConfig.guardStateDir ?? DEFAULTS.guardStateDir,
     selfRepos: Array.isArray(pluginConfig.selfRepos) ? pluginConfig.selfRepos.map((r) => String(r).toLowerCase()) : DEFAULTS.selfRepos,
+    privatePush: pluginConfig.privatePush === true,
+    appLogin: typeof pluginConfig.appLogin === "string" && pluginConfig.appLogin ? pluginConfig.appLogin : DEFAULTS.appLogin,
+    cardlessLog: typeof pluginConfig.cardlessLog === "string" && pluginConfig.cardlessLog ? pluginConfig.cardlessLog : DEFAULTS.cardlessLog,
     owner,
     repos,
   };
@@ -185,7 +196,7 @@ function gitEnv(extra = {}) {
 const SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "protocol.file.allow=always"];
 
 async function git(args, opts = {}) {
-  const { stdout } = await run("git", [...SAFE, ...args], { env: gitEnv(opts.env), cwd: opts.cwd, timeout: opts.timeout ?? 120000, maxBuffer: 4 << 20 });
+  const { stdout } = await run("git", [...SAFE, ...args], { env: gitEnv(opts.env), cwd: opts.cwd, timeout: opts.timeout ?? 120000, maxBuffer: opts.maxBuffer ?? 4 << 20 });
   return stdout.trim();
 }
 
@@ -343,13 +354,14 @@ export async function checkRules(repo, token, { fetchImpl = fetch, branch } = {}
   return { defaultBranch: main, rules: [...onMain].sort() };
 }
 
-export async function openPullRequest(config, { repo, branch }, { title, body, base }, token, fetchImpl = fetch) {
+/** Opens a draft pull request. `full` is the whole body (prFlow's facts block and closing line); without it, the old closing. */
+export async function openPullRequest(config, { repo, branch }, { title, body, base }, token, fetchImpl = fetch, { full } = {}) {
   const headers = { ...API, Authorization: `Bearer ${token}` };
   const target = base || (await defaultBranch(repo, token, fetchImpl));
   const res = await fetchImpl(`https://api.github.com/repos/${repo}/pulls`, {
     method: "POST",
     headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({ title, body: `${body ?? ""}\n\nOpened by Jorah, approved by Adam.`.trim(), head: branch, base: target, draft: true }),
+    body: JSON.stringify({ title, body: full ?? `${body ?? ""}\n\nOpened by Jorah, approved by Adam.`.trim(), head: branch, base: target, draft: true }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`GitHub said ${res.status}: ${data.message ?? "no reason given"}`);
@@ -560,12 +572,257 @@ export async function pushFlow(config, p, { fetchImpl = fetch, gitImpl, remoteBa
   return { target, mirrored, result };
 }
 
-/** github_open_pr: name and folder checks, project mode's push block, live rule check, draft pull request. */
-export async function prFlow(config, p, { fetchImpl = fetch } = {}) {
+/**
+ * github_open_pr: name and folder checks, project mode's push block, live rule check, draft pull
+ * request whose body opens with R4's facts block. approvedHead: the commit the card or the
+ * private-repo rule checked; GitHub's copy of the branch must still be that commit. cardless: no
+ * card was shown, so the body says so and never "approved by Adam".
+ */
+export async function prFlow(config, p, { fetchImpl = fetch, gitImpl = git, approvedHead, cardless = false } = {}) {
   const target = checkPushable(config, p);
+  if (cardless && !approvedHead) throw new Error("a pull request without Adam's card needs the commit the private-repo rule checked; ask again");
   const token = await repoToken(config, target.repo, { fetchImpl });
-  await checkRules(target.repo, token, { fetchImpl });
-  return { target, pr: await openPullRequest(config, target, p, token, fetchImpl) };
+  const rules = await checkRules(target.repo, token, { fetchImpl });
+  const base = p.base || rules.defaultBranch;
+  const remote = await remoteHead(target.repo, target.branch, token, fetchImpl);
+  if (approvedHead && remote !== approvedHead) {
+    throw new Error(`${target.branch} on GitHub isn't the commit that was checked (checked ${approvedHead.slice(0, 7)}, GitHub has ${remote ? remote.slice(0, 7) : "nothing readable"}); ask again`);
+  }
+  const found = remote ? await prFacts(config, target, { base, head: remote, gitImpl }) : { facts: diffFacts({}), where: { unknown: "GitHub's copy of the branch can't be read" } };
+  const full = prBody({ facts: factsBlock(found.facts, found.where), body: p.body, cardless });
+  return { target, head: remote, pr: await openPullRequest(config, target, { ...p, base }, token, fetchImpl, { full }) };
+}
+
+/** The commit GitHub's copy of a branch points at, or null when it can't be read. */
+export async function remoteHead(repo, branch, token, fetchImpl = fetch) {
+  try {
+    const path = String(branch).split("/").map(encodeURIComponent).join("/");
+    const res = await fetchImpl(`https://api.github.com/repos/${repo}/git/ref/heads/${path}`, { headers: { ...API, Authorization: `Bearer ${token}` } });
+    if (res.status !== 200) return null;
+    const data = await res.json().catch(() => null);
+    const sha = data?.object?.sha;
+    return typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha) && data?.ref === `refs/heads/${branch}` ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---- R3: the private-repo rule (docs/plan/13-autonomy.md section 10.2) --------------------------
+
+const FACTS_MANIFEST_MAX = 1024 * 1024; // a bigger manifest isn't read: its dependencies stay unknown
+const FACTS_MANIFESTS = 20;
+const FACTS_DIFF_MAX = 32 << 20;
+
+// The runner's job records for a project, or null if any can't be read (a hidden failing scan must not pass).
+function readJobs(config, name) {
+  const dir = join(config.projectsStateDir, name, "jobs");
+  let names;
+  try {
+    names = readdirSync(dir).filter((n) => n.endsWith(".json"));
+  } catch (error) {
+    return error?.code === "ENOENT" ? [] : null;
+  }
+  const jobs = [];
+  for (const n of names) {
+    try {
+      jobs.push(JSON.parse(readFileSync(join(dir, n), "utf8")));
+    } catch {
+      return null;
+    }
+  }
+  return jobs;
+}
+
+// Level 2's "gitleaks clean", from the project runner's records: its clean head, or a chain of clean
+// job scans from this head back to a commit on the base branch, with no merge commit whose other
+// side the first-parent scans would miss.
+async function gitleaksFor(config, target, listing, gitImpl) {
+  const project = projectOf(config, target.source);
+  if (!project.entry) return gitleaksCheck({ project });
+  const head = listing.head;
+  if (project.state.cleanHead === head || project.state.pushBlocked !== false) return gitleaksCheck({ project, head });
+  const chain = scanChain(readJobs(config, project.name), target.branch, head);
+  if (chain.state !== PASS) return gitleaksCheck({ project, head, chain });
+  const mirror = join(config.mirrorDir, `${target.project}.git`);
+  const baseRef = `refs/remotes/github/${listing.base}`;
+  if (!BASE.test(String(listing.base)) || String(listing.base).includes("..")) return gitleaksCheck({ project, head, chain, covered: null });
+  let covered = false;
+  for (const start of chain.starts) {
+    try {
+      await gitImpl(["--git-dir", mirror, "merge-base", "--is-ancestor", start, baseRef]);
+      covered = true;
+      break;
+    } catch (error) {
+      if (error?.code !== 1) return gitleaksCheck({ project, head, chain, covered: null });
+    }
+  }
+  if (covered) {
+    try {
+      const merges = await gitImpl(["--git-dir", mirror, "rev-list", "--merges", "-n", "1", `${baseRef}..${head}`]);
+      if (String(merges ?? "").trim()) return unknown("gitleaks", "the branch has a merge commit; the first-parent scans don't cover its other side");
+    } catch {
+      return gitleaksCheck({ project, head, chain, covered: null });
+    }
+  }
+  return gitleaksCheck({ project, head, chain, covered });
+}
+
+/**
+ * R3: may this push or draft pull request go without Adam's card? Every check is read now; a
+ * lookup that fails or returns nothing is "unknown", and only all "pass" skips the card.
+ * listing: changedFiles()'s answer for the card ({head, base, files} or {error}). kind: "push" or
+ * "pr" (a pull request also needs GitHub's copy of the branch to be the checked head).
+ * Returns decide()'s {cardless, checks, reasons}.
+ */
+export async function privatePushDecision(config, target, listing, { fetchImpl = fetch, gitImpl = git, kind = "push" } = {}) {
+  if (config.privatePush !== true) return decide([fail("rule", "the private-repo rule is off")]);
+  const checks = [selfRepoCheck(target.repo, config.selfRepos)];
+  let frozen = null;
+  try { frozen = existsSync(join(config.guardStateDir, "FROZEN")); } catch { frozen = null; }
+  checks.push(frozenCheck(frozen), branchCheck(target.branch));
+  const listed = listing && !listing.error && typeof listing.head === "string" && /^[0-9a-f]{40}$/.test(listing.head) && Array.isArray(listing.files) && typeof listing.base === "string";
+  const mirror = join(config.mirrorDir, `${target.project}.git`);
+  if (!listed) {
+    const why = `the changed files can't be listed${listing?.error ? ` (${plain(listing.error, 60)})` : ""}`;
+    checks.push(unknown("paths", why), unknown("sizes", why), unknown("gitleaks", why));
+  } else {
+    checks.push(pathsCheck(listing.files, PLACEHOLDERS));
+    const sizes = new Map();
+    if (listing.files.length <= GRANT_MAX_FILES) {
+      for (const f of listing.files) {
+        if (f.status === "deleted") continue;
+        try { sizes.set(f.path, Number(await gitImpl(["--git-dir", mirror, "cat-file", "-s", `${listing.head}:${f.path}`]))); } catch { sizes.set(f.path, null); }
+      }
+    }
+    checks.push(sizesCheck(listing.files, sizes));
+    checks.push(await gitleaksFor(config, target, listing, gitImpl));
+  }
+
+  // GitHub, read now with the installation token the push or pull request will use.
+  const remoteChecks = ["private", "rulesets", "collaborators", "actions", ...(kind === "pr" ? ["pushed"] : [])];
+  let token;
+  try {
+    token = await repoToken(config, target.repo, { fetchImpl });
+  } catch (error) {
+    const why = `no GitHub token (${plain(String(error?.message ?? error).split("\n")[0], 60)})`;
+    for (const c of remoteChecks) checks.push(unknown(c, why));
+    return decide(checks);
+  }
+  const headers = { ...API, Authorization: `Bearer ${token}` };
+  const get = async (path) => {
+    try {
+      const res = await fetchImpl(`https://api.github.com/repos/${target.repo}${path}`, { headers });
+      return { status: res.status, data: await res.json().catch(() => null) };
+    } catch {
+      return { status: 0, data: null };
+    }
+  };
+  const repo = await get("");
+  checks.push(privateCheck(repo));
+  const name = repo.data?.default_branch;
+  const def = repo.status === 200 && typeof name === "string" && BASE.test(name) && !name.includes("..") ? name : null;
+  if (def) {
+    try { await checkRules(target.repo, token, { fetchImpl, branch: def }); checks.push(rulesCheck(null)); } catch (error) { checks.push(rulesCheck(error)); }
+  } else checks.push(unknown("rulesets", "the default branch can't be read"));
+  checks.push(collaboratorsCheck(await get("/collaborators?per_page=100"), { owner: config.owner, appLogin: config.appLogin }));
+
+  // Actions: workflow files on the default and base branches (pull_request runs) and in the head (push runs).
+  let headTree = { error: true };
+  if (listed) {
+    try { headTree = { names: String(await gitImpl(["--git-dir", mirror, "ls-tree", "--name-only", listing.head, ".github/workflows/"]) ?? "").split("\n").filter(Boolean) }; } catch { headTree = { error: true }; }
+  }
+  const refs = [...new Set([def, listed ? listing.base : null].filter(Boolean))];
+  if (!refs.length) checks.push(unknown("actions", "no branch to read workflows from"));
+  else {
+    let worst = null;
+    for (const ref of refs) {
+      const c = actionsCheck({ remote: await get(`/contents/.github/workflows?ref=${encodeURIComponent(ref)}`), head: headTree });
+      if (!worst || worst.state === "pass" || (worst.state === "unknown" && c.state === "fail")) worst = c;
+    }
+    checks.push(worst);
+  }
+  if (kind === "pr") {
+    const remote = await remoteHead(target.repo, target.branch, token, fetchImpl);
+    if (!listed) checks.push(unknown("pushed", "the checked commit isn't known"));
+    else if (!remote) checks.push(unknown("pushed", "GitHub's copy of the branch can't be read"));
+    else if (remote !== listing.head) checks.push(fail("pushed", "GitHub's copy of the branch isn't the mirror's"));
+    else checks.push({ check: "pushed", state: PASS, why: "GitHub has the checked commit" });
+  }
+  return decide(checks);
+}
+
+/**
+ * R4's facts, read in this plugin's own mirror: no code run, no model. Never throws: anything it
+ * can't read is "unknown" in the block. base: the branch name; head: the commit.
+ */
+export async function prFacts(config, target, { base, head, gitImpl = git }) {
+  const none = (why) => ({ facts: diffFacts({}), where: { unknown: why } });
+  if (typeof base !== "string" || !BASE.test(base) || base.includes("..")) return none("the base branch name looks wrong");
+  if (typeof head !== "string" || !/^[0-9a-f]{40}$/.test(head)) return none("no commit to compare");
+  const mirror = join(config.mirrorDir, `${target.project}.git`);
+  const g = (args, opts) => gitImpl(["--git-dir", mirror, "-c", "core.quotePath=false", ...args], opts);
+  let mb;
+  try {
+    await g(["cat-file", "-e", `${head}^{commit}`]);
+    mb = String(await g(["merge-base", `refs/remotes/github/${base}`, head])).trim();
+    if (!/^[0-9a-f]{40}$/.test(mb)) throw new Error("no merge base");
+  } catch {
+    return none(`the mirror has no common commit of ${base} and the branch; github_sync first`);
+  }
+  let files = null;
+  try {
+    const parts = String(await g(["diff", "--name-status", "-z", "--no-renames", mb, head])).split("\0").filter((x) => x !== "");
+    files = [];
+    for (let i = 0; i + 1 < parts.length; i += 2) files.push({ status: { A: "added", M: "changed", D: "deleted", T: "type changed" }[parts[i][0]] ?? parts[i], path: parts[i + 1] });
+  } catch { files = null; }
+  let binary = null;
+  try {
+    binary = new Set();
+    for (const rec of String(await g(["diff", "--numstat", "-z", "--no-renames", mb, head])).split("\0")) {
+      const m = rec.match(/^(-|\d+)\t(-|\d+)\t(.+)$/s);
+      if (m && m[1] === "-") binary.add(m[3]);
+    }
+  } catch { binary = null; }
+  let added = null;
+  let removed = null;
+  try {
+    const out = String(await g(["diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", mb, head], { maxBuffer: FACTS_DIFF_MAX }));
+    added = [];
+    removed = [];
+    let inHunk = false;
+    for (const line of out.split("\n")) {
+      if (line.startsWith("diff --git ")) inHunk = false;
+      else if (line.startsWith("@@")) inHunk = true;
+      else if (inHunk && line.startsWith("+")) added.push(line.slice(1));
+      else if (inHunk && line.startsWith("-")) removed.push(line.slice(1));
+    }
+  } catch { added = null; removed = null; }
+  const manifests = new Map();
+  for (const f of (files ?? []).filter((x) => manifestKind(x.path)).slice(0, FACTS_MANIFESTS)) {
+    const read = async (rev) => {
+      try {
+        const size = Number(await g(["cat-file", "-s", `${rev}:${f.path}`]));
+        if (!Number.isFinite(size) || size > FACTS_MANIFEST_MAX) return undefined;
+        return await g(["cat-file", "blob", `${rev}:${f.path}`]);
+      } catch {
+        return undefined;
+      }
+    };
+    manifests.set(f.path, { before: f.status === "added" ? null : await read(mb), after: f.status === "deleted" ? null : await read(head) });
+  }
+  return { facts: diffFacts({ files, binary, added, removed, manifests, placeholders: PLACEHOLDERS }), where: { head, base, baseSha: mb } };
+}
+
+/**
+ * Every push and pull request that went without a card, one JSON line each in config.cardlessLog
+ * (jorah-guard's /jorah-today counts them). Returns the record written.
+ */
+export function logCardless(config, target, { kind, head, base, files, pr, at = new Date() }) {
+  const p = projectOf(config, target.source);
+  const record = cardlessRecord({ kind, repo: target.repo, branch: target.branch, project: p.entry ? p.name : null, head, base, files, pr, at });
+  mkdirSync(dirname(config.cardlessLog), { recursive: true, mode: 0o700 });
+  appendFileSync(config.cardlessLog, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+  return record;
 }
 
 /**

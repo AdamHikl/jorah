@@ -2,13 +2,15 @@
 // clone only read. Plain object entry, the same shape definePluginEntry returns, so it needs no
 // build or install.
 
-import { branchReport, changedFiles, check, cloneFlow, describe, describeWithFiles, listRepos, logProjectPush, prFlow, projectPushBlock, pushFlow, settings, standingGrant, syncFlow } from "./github.js";
+import { branchReport, changedFiles, check, cloneFlow, describe, describeWithFiles, listRepos, logCardless, logProjectPush, prFlow, privatePushDecision, projectPushBlock, pushFlow, settings, standingGrant, syncFlow } from "./github.js";
+import { reasonLine } from "./private-push.js";
 import { cloneResult, errorResult, reportResult, syncResult } from "./shape.js";
 
 const TOOLS = new Set(["github_push_branch", "github_open_pr"]);
 const text = (t, details = {}) => ({ content: [{ type: "text", text: t }], details });
 const firstLine = (error) => String(error?.message ?? error).split("\n")[0];
 const LIST_MS = 20000;
+const FREE_MS = 10 * 60 * 1000; // a cardless decision is good for as long as a card would wait
 
 // Only an exact call to one of these tools. A call through the tool-search wrapper (tool_call in
 // OpenClaw 2026.10.9, dispatch_action from 2026.10.33) runs this hook again on the inner tool with
@@ -25,7 +27,7 @@ function complete(params) {
 export default {
   id: "jorah-github",
   name: "Jorah GitHub",
-  description: "Clone and sync Adam's repos; push jorah/* branches and open draft pull requests, on Adam's approval.",
+  description: "Clone and sync Adam's repos; push jorah/* branches and open draft pull requests, on Adam's approval (or, with privatePush on, under the private-repo rule R3).",
   register(api) {
     const config = () => settings(api.pluginConfig ?? {});
 
@@ -34,6 +36,25 @@ export default {
     // Pushes let through by level 2's standing grant (project + branch -> files), for the digest.
     const granted = new Map();
     const listed = new Map(); // project + branch -> the card's file list, for the push log
+    // Pushes and pull requests let through by the private-repo rule (R3), project + branch ->
+    // {kind, head, base, files, at}: the push or pull request uses exactly the head checked.
+    const free = new Map();
+    const takeFree = (key, kind) => {
+      const entry = free.get(key);
+      free.delete(key);
+      return entry && entry.kind === kind && Date.now() - entry.at < FREE_MS ? entry : null;
+    };
+
+    // R3's checks, never longer than LIST_MS. Anything that goes wrong keeps the card.
+    async function privateRule(name, p, cfg, files) {
+      try {
+        const work = privatePushDecision(cfg, check(cfg, p), files, { kind: name === "github_open_pr" ? "pr" : "push" });
+        const late = new Promise((_, reject) => setTimeout(() => reject(new Error("took too long")), LIST_MS).unref?.());
+        return await Promise.race([work, late]);
+      } catch (error) {
+        return { cardless: false, reasons: [`checks unknown: ${firstLine(error)}`] };
+      }
+    }
 
     // The card lists the files the branch changes. Listing is best effort: if it fails, the card
     // says why and still asks. Never longer than LIST_MS, so a slow disk can't stall the turn.
@@ -80,7 +101,20 @@ export default {
         }
         granted.delete(key);
       }
-      const base = describeWithFiles(describe(hit.name, hit.params, cfg), files);
+      // R3 (docs/plan/13-autonomy.md 10.2): a private repo where every check passes goes without a
+      // card. Otherwise the card says which check didn't pass.
+      let first = describe(hit.name, hit.params, cfg);
+      free.delete(key);
+      if (cfg.privatePush) {
+        const decision = await privateRule(hit.name, hit.params, cfg, files);
+        if (decision.cardless && typeof files.head === "string") {
+          free.set(key, { kind: hit.name === "github_open_pr" ? "pr" : "push", head: files.head, base: files.base, files: files.files, at: Date.now() });
+          api.logger.info(`jorah-github: ${hit.params.project} ${hit.name === "github_open_pr" ? "opens a pull request from" : "pushes"} ${hit.params.branch} under the private-repo rule`);
+          return undefined;
+        }
+        first = `${first}\n${reasonLine(decision.reasons, 160)}`;
+      }
+      const base = describeWithFiles(first, files);
       let description = ctx?.requester?.channel === "voice"
         ? `Say 'yes, go ahead' or tap here.\n${base}`
         : base;
@@ -167,13 +201,21 @@ export default {
           granted.delete(key);
           const files = listed.get(key);
           listed.delete(key);
+          const byRule = takeFree(key, "push");
           const cfg = config();
-          const { target, mirrored, result } = await pushFlow(cfg, p, { approvedHead });
+          const { target, mirrored, result } = await pushFlow(cfg, p, { approvedHead: byRule ? byRule.head : approvedHead });
           api.logger.info(`jorah-github: pushed ${result.pushed} at ${mirrored.head.slice(0, 7)}`);
           try {
-            logProjectPush(cfg, target, { head: mirrored.head, base: files?.base, files: files?.files ?? [], by: byGrant ? "standing grant" : "Adam's card" });
+            logProjectPush(cfg, target, { head: mirrored.head, base: files?.base, files: files?.files ?? [], by: byRule ? "private-repo rule (R3)" : byGrant ? "standing grant" : "Adam's card" });
           } catch (error) {
             api.logger.warn(`jorah-github: push log not written: ${firstLine(error)}`);
+          }
+          if (byRule) {
+            try {
+              logCardless(cfg, target, { kind: "push", head: mirrored.head, base: byRule.base, files: byRule.files });
+            } catch (error) {
+              api.logger.warn(`jorah-github: cardless log not written: ${firstLine(error)}`);
+            }
           }
           return text(`Pushed ${target.branch} to ${target.repo} (${mirrored.head.slice(0, 7)}). Commits:\n${mirrored.log}`, { ok: true, ...result });
         } catch (error) {
@@ -241,8 +283,17 @@ export default {
       },
       async execute(_id, p) {
         try {
-          const { target, pr } = await prFlow(config(), p);
+          const cfg = config();
+          const byRule = takeFree(`${p?.project}\0${p?.branch}`, "pr");
+          const { target, head, pr } = await prFlow(cfg, p, byRule ? { approvedHead: byRule.head, cardless: true } : {});
           api.logger.info(`jorah-github: opened PR #${pr.number} on ${target.repo}`);
+          if (byRule) {
+            try {
+              logCardless(cfg, target, { kind: "pr", head, base: pr.base, files: byRule.files, pr });
+            } catch (error) {
+              api.logger.warn(`jorah-github: cardless log not written: ${firstLine(error)}`);
+            }
+          }
           return text(`Opened draft pull request #${pr.number} on ${target.repo} into ${pr.base}: ${pr.url}`, { ok: true, ...pr });
         } catch (error) {
           api.logger.warn(`jorah-github: pull request refused or failed: ${firstLine(error)}`);

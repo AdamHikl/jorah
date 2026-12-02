@@ -1,7 +1,7 @@
 {
   "id": "jorah-github",
   "name": "Jorah GitHub",
-  "description": "Clone and sync Adam's repos, push a jorah/* branch from ~/work and open a draft pull request. Push and pull request wait for Adam's approval and a live check of the repo's rulesets. Uses the jorah-bot GitHub App; its key and tokens never reach the sandbox or the work repo.",
+  "description": "Clone and sync Adam's repos, push a jorah/* branch from ~/work and open a draft pull request. Push and pull request wait for Adam's approval (or pass the private-repo rule R3, when privatePush is on) and a live check of the repo's rulesets. Every pull request body opens with facts computed from the diff. Uses the jorah-bot GitHub App; its key and tokens never reach the sandbox or the work repo.",
   "categories": [
     "developer-tools"
   ],
@@ -54,6 +54,19 @@
       "projectsStateDir": {
         "type": "string",
         "description": "The project runner's state, read for its push block and clean head; pushes.jsonl is written here (default /home/jorah/.jorah-projects)"
+      },
+      "privatePush": {
+        "type": "boolean",
+        "default": false,
+        "description": "R3 of docs/plan/13-autonomy.md 10.2: a jorah/ push or draft pull request on a private repo skips the card when every check passes (level 2's checks, private now, no other collaborator, no path that runs code, no Actions workflow). Off until Adam's written yes after the install test. Only true turns it on"
+      },
+      "appLogin": {
+        "type": "string",
+        "description": "The App's bot login on collaborator lists (default jorah-bot[bot])"
+      },
+      "cardlessLog": {
+        "type": "string",
+        "description": "Where each push and pull request made without a card is logged, one JSON line each (default /home/jorah/.jorah-github/cardless.jsonl)"
       },
       "standingGrant": {
         "type": "boolean",

@@ -1,6 +1,6 @@
 # 13. Autonomy: what Jorah does without asking
 
-**Status: 2026-11-30. Steps 1 to 3 of §8 are live since 2026-11-25; steps 4 to 8 are not started, and no upkeep, brief or wrap job exists. Research round 2 (§9) is built and tested to jorah-dev; nothing from it is live, and 16 poisoning-matrix failures wait for fixes (evidence: `docs/evidence/memory-autonomy-2026-11-30/README.md`).** **§10 (2026-12-02) is a plan: nothing from it is built.** Each live change in section 8 waits for Adam's yes. Until Adam approves this file, `05-growth-and-skills.md` §4.5 stands. After that, this file wins where the two disagree. It never weakens a hard gate in `10-roadmap.md` §2a: nothing private connects before the P5/M3 gate.
+**Status: 2026-11-30. Steps 1 to 3 of §8 are live since 2026-11-25; steps 4 to 8 are not started, and no upkeep, brief or wrap job exists. Research round 2 (§9) is built and tested to jorah-dev; nothing from it is live, and 16 poisoning-matrix failures wait for fixes (evidence: `docs/evidence/memory-autonomy-2026-11-30/README.md`).** **§10 (2026-12-02): R1 to R6 are built at source with unit tests; nothing from it is wired, installed or live.** Each live change in section 8 waits for Adam's yes. Until Adam approves this file, `05-growth-and-skills.md` §4.5 stands. After that, this file wins where the two disagree. It never weakens a hard gate in `10-roadmap.md` §2a: nothing private connects before the P5/M3 gate.
 
 Adam, 2026-11-25: "I really want it to be able to be autonomous and pro active as much as possible with him staying safe. So when I tell him to work on some project, or do something he does it, and sometimes he might even do it without me having to ask him, same thing with saving memories, creating reminders, cleaning his own environment, managing himself, upgrading himself."
 
@@ -320,7 +320,7 @@ Each live step waits for Adam's yes: the guard install, the rules deploy, each p
 
 ## 10. Free inside, gates at the edge (2026-12-02)
 
-**Status: plan. Nothing in this section is built or live.** Adam approved the write-up and the source build on 2026-12-02 ("yes write it up", "build all things in parallel subsessions using opus 5.5 high"). Every live step in §10.6 still waits for Adam's yes.
+**Status: R1 to R6 are built at source with unit tests (2026-12-02, §10.3). Nothing is wired into the guard's hooks, installed or live, and R7 is not built.** Adam approved the write-up and the source build on 2026-12-02 ("yes write it up", "build all things in parallel subsessions using opus 5.5 high"). Every live step in §10.6 still waits for Adam's yes.
 
 ### 10.1 What Adam proposed, and what holds
 
@@ -337,7 +337,7 @@ Adam, 2026-12-02: let everything into Jorah and let Jorah decide alone inside, "
 
 ### 10.2 The rules
 
-**R1. Adam's line is signed for the guard, never for the model.** The Mac HUD signs each typed line with a key that only the HUD and the guard hold. The guard verifies it and treats only a verified line as Adam's typed words, for the clean-chat rule and for the second check's quotes. The model never sees the signature or the key. This replaces the waived device-id anchor of ADR 0011. How the signature travels without entering the prompt is **unknown** until the WS3 spike. Telegram keeps its sender id.
+**R1. Adam's line is signed for the guard, never for the model.** The Mac HUD signs each typed line with a key that only the HUD and the guard hold. The guard verifies it and treats only a verified line as Adam's typed words, for the clean-chat rule and for the second check's quotes. The model never sees the signature or the key. This replaces the waived device-id anchor of ADR 0011. The signature travels on a side channel (ADR 0015): before `chat.send`, the HUD calls a guard method with the signature over the line's digest, a counter and a time, so it never enters the message, the transcript or the log. Four points are **unproven** on the PC's OpenClaw 2026.11.6 (ADR 0015; the spike read the Mac's 2026.10.9 docs): the hooks' run id equals the message's idempotency key; the HUD's paired device may call a plugin method; the guard sees the line character for character as the HUD signed it; the side-channel call always arrives first. Until they are proven the verifier runs in shadow and ADR 0011 keeps deciding. Telegram keeps its sender id.
 
 **R2. An output is anything that someone else can read, or that Jorah can't undo.** Two questions, answered in code:
 
@@ -355,9 +355,16 @@ Adam, 2026-12-02: let everything into Jorah and let Jorah decide alone inside, "
 2. It has no collaborator other than Adam and Jorah's own app. If the collaborator list can't be read, the answer is unknown and the card stays.
 3. The branch is `jorah/<task>` and the push is a fast-forward (as today).
 4. No changed path runs code on GitHub or on a checkout: `.github/` (workflows, actions), other CI files, git hooks, and the sandbox placeholder list (`PLACEHOLDERS`). GitHub is expected to refuse workflow changes anyway, because Jorah's app has no `workflows` permission (`11` §6: an inference, not yet tested); this check doesn't rely on that.
-5. Jorah's own repos (`selfRepos`) and a chat that read another repo keep today's blocks.
+5. Jorah's own repos (`selfRepos`) and a chat that read another repo keep today's blocks. The guard enforces these, not `jorah-github`.
 
-A failed check, or a failed or missing lookup, shows today's card with the reason on it. Every cardless push is logged like a standing grant (`logProjectPush`) and counted in `/jorah-today`. Merging stays Adam's.
+A failed check, or a failed or missing lookup, shows today's card with the reason on it. Every cardless push is logged (`cardless.jsonl`, one line per push or pull request) and counted in `/jorah-today`. Merging stays Adam's.
+
+As built (`plugins/jorah-github/private-push.js`), behind the `privatePush` setting, which is off by default:
+
+- A repo with any file under `.github/workflows` keeps the card, because the app can't see whether the repo has Actions secrets.
+- "Gitleaks clean" has a scan to rely on only in project mode, so a repo outside project mode keeps the card.
+- The secret scan follows each commit's first parent, so a branch with a merge commit keeps the card.
+- A cardless pull request is refused if GitHub's branch head isn't the commit that was checked, and its body never says "approved by Adam".
 
 **R4. The pull request carries its own check, because Adam won't read the diff.** `jorah-github` puts fixed-shape facts at the top of the pull request body, computed in its mirror with no code run and no model: manifests and lockfiles changed, dependencies added (names and versions), scripts that run on install, build or test that were added or changed, new hosts in added lines, binary files added, and paths from R3.4. All "none" means Adam pulls and runs as usual. Anything else is the line worth reading. A model that reads the diff is reading outside text, so a model summary is a later step with a fixed-shape answer, never free text.
 
@@ -365,16 +372,19 @@ A failed check, or a failed or missing lookup, shows today's card with the reaso
 
 | Lane | Outside text | Private data or secrets | Way out |
 |---|---|---|---|
-| Research (web, repos Jorah doesn't own) | Yes | No | Named sites, read only |
+| Research (web, repos Jorah doesn't own) | Yes | No | Any address the guard's URL rule allows, read only |
 | Build (a coding job in one repo) | Yes (code, docs, research notes) | No | Its own repo's `jorah/<task>` branches, package registries |
-| Private (mail, calendar, health; none connected yet) | No | Yes | None; shows Adam |
+| Private (mail, calendar, health, signed-in sites; `reader-site` is in use) | Yes: mail and signed-in pages are other people's text | Yes | None; shows Adam |
 | Publish (push, upload, message) | No: takes a branch or file and fixed fields | Holds the token | Yes, through R2 |
 | Orchestrator (main, a project room, the project runner) | No: sees shaped results only | Adam's words and the plan | Starts jobs; no network of its own |
 
 - **Working together on a project.** The orchestrator splits the work and starts jobs. A research job writes its findings to a file in the project; the build job reads that file, so the build lane counts as having read outside text, which is allowed because it holds no secrets and reaches only its own branch. What comes back to the orchestrator is a shaped result: done or failed, counts, a branch name, ids. Free text from a lane goes to Adam's eyes or to a file marked `observed`, never into a tool argument of a lane that holds secrets.
+- The orchestrator briefs a research or build job by backlog task id, not in prose, so Adam's private words don't travel into a lane that declares no private data.
 - The registry is checked in code: a lane that would hold all three is refused at load.
+- As built: `config/lanes.json`, `plugins/jorah-guard/lib/lanes.js`, the hand-off contract in `packages/contracts/lanes/`, and the inventory in `14-lanes.md`. Today `main`, `deep`, `background` and the `arm` room each hold all three; `14-lanes.md` lists what has to change for each.
+- "Lane" in the `max-lane` and `api-lane` patches means the billing route, not this rule.
 
-**R6. The second check runs before a card, not only for four kinds.** It ran 8 times against 67 cards (§9.1). It should cover every card whose action Adam can have asked for in words, in shadow first and enforced per kind, with the never-list of §6.3a unchanged except where R3 removes the card altogether.
+**R6. The second check runs before a card, not only for four kinds.** It ran 8 times against 67 cards (§9.1). It should cover every card whose action Adam can have asked for in words, in shadow first and enforced per kind, with the never-list of §6.3a unchanged except where R3 removes the card altogether. As built, four more kinds are covered, all in shadow: a job for an agent other than `deep` or `background` after outside text, `project_start` and `youtube_pack` after outside text, and `supply_forget`. Only the job kind can be set to enforced; the other three can't be undone as far as is known, so they keep a card until R7 makes them undoable. The loader refuses a config that enforces anything else.
 
 **R7. Deletes become undoable, so they stop needing a card.** Files go to a trash folder with a retention time, never `rm`. A remote branch is deleted only after its commit is kept under a local ref. Anything with no undo (a GitHub repo, a published video, a sent message) keeps its card.
 
@@ -391,15 +401,18 @@ Each session works in its own worktree and owns its files. None touches the PC, 
 | WS3 `signed-line` | R1: spike, ADR 0015, HUD signing, guard verifier as a pure module | `clients/mac-hud/`, new `plugins/jorah-guard/lib/owner.js` and its test, `docs/adr/0015-*.md` | `policy.js`, `index.js`, `second.js` |
 | WS4 `lanes` | R5: registry, checker, hand-off contract, an inventory of today's agents against the lane table | new `config/lanes.json`, new `plugins/jorah-guard/lib/lanes.js` and its test, `packages/contracts/`, new `docs/plan/14-lanes.md` | `policy.js`, `index.js`, `rooms.js` |
 
-After the four land, one session wires `owner.js` and `lanes.js` into `index.js` and `policy.js`, and builds R7.
+All four landed on `main` on 2026-12-02, each at the source tier with unit tests (`just check` exit 0 on the combined tree, `ff3b9c9`): WS2 `b703cdf`, WS4 `46028dc`, WS3 `edfd4b7`, WS1 `ff3b9c9`. The HUD's Swift was parse-checked only, never compiled or run.
+
+After the four, one session wires `owner.js` and `lanes.js` into `index.js` and `policy.js`, in shadow, and builds R7.
 
 ### 10.4 Unknowns
 
-- How a signature reaches the guard without entering the prompt (WS3 spike). If no way exists on the installed OpenClaw, R1 waits and ADR 0011's waived gate stands.
-- Whether Jorah's GitHub App can list collaborators with its present permissions (WS1). If not, R3.2 is unknown and the card stays until Adam widens the app's permission.
-- Whether a repo's existing CI runs a pushed branch's code with the repo's Actions secrets (a workflow on `push` or `pull_request`). If it does, a cardless push can reach those secrets without changing any workflow file. WS1 finds out what the app can read about this; until it is known, a repo with Actions secrets counts as failing R3.
-- How many cards R3 and R6 remove. §9.1 found card outcomes unlogged, so there is no baseline.
-- Whether OpenClaw's sandbox can give each lane its own network reach (WS4 inventory).
+- R1's transport is chosen (ADR 0015) but its four points are unproven on OpenClaw 2026.11.6 (R1 above). If one fails, R1 waits and ADR 0011's waived gate stands.
+- Whether Jorah's GitHub App can list collaborators with its present permissions. GitHub's docs disagree with themselves (`docs/evidence/exit-gate/private-push.md`); the install test answers it. Until then R3.2 is unknown and the card stays.
+- Whether a workflow on `push` or `pull_request` gets the repo's secrets for a branch in the same repo: unknown from the docs read. The app can't list Actions secrets, so R3 treats any repo with a workflow file as failing.
+- CI wired up outside the repo's files (another GitHub App such as Vercel or Netlify, a webhook, a deploy key) can build a pushed branch with its own secrets, and Jorah's app can't see any of it. R3 doesn't cover this: before `privatePush` goes on, Adam says which private repos have such a connection.
+- How many cards R3 and R6 remove. Card outcomes are logged in source now (`showCard`), but a baseline needs days of live data.
+- Whether OpenClaw's sandbox can give each lane its own network reach: the shell's network yes, per agent (`sandbox.docker.network`); web and plugin tools run inside the Gateway, and a per-agent host allowlist isn't documented (2026.10.9 docs; 2026.11.6 not read).
 
 ### 10.5 What this does not do
 
@@ -410,8 +423,8 @@ After the four land, one session wires `owner.js` and `lanes.js` into `index.js`
 
 | # | Step | Adam's yes |
 |---|---|---|
-| 1 | Install the new `jorah-github` on the PC (R3, R4) | The install; and R3.2's app permission if it is needed |
-| 2 | Install the guard release (R6 in shadow) | The install; later, each kind's switch from shadow to enforced |
-| 3 | R1: create the key (Adam, in a Terminal attached to no agent), install the HUD build and the guard verifier | Each of the three |
+| 1 | Install the new `jorah-github` on the PC (R3, R4) with `privatePush` off; test a push on a private repo with no workflows; then turn `privatePush` on | The install; the `privatePush` config change, in writing; and R3.2's app permission if it is needed |
+| 2 | Install the guard release (R6 in shadow) and set `cardlessPushLog` | The install; the config change; later, the job kind's switch from shadow to enforced |
+| 3 | R1: create the key (Adam, in a Terminal attached to no agent, with `clients/mac-hud/scripts/make-owner-key.swift`), install the HUD build and the guard verifier, put the public key in the guard's config | Each of the four |
 | 4 | Lanes: any change to OpenClaw agent or sandbox config | Each patch |
 | 5 | One test pass at the end, with exact steps and expected results | Adam's acceptance |

@@ -165,9 +165,10 @@ test("(a) the cross-repo block also fires inside one deep room", () => {
 
 // ---- relaying with sessions_send ----------------------------------------------------------------
 
-test("sessions_send stays refused from main and from either kind of room (matrix.blocked)", () => {
+test("sessions_send to another chat stays refused from main and from either kind of room", () => {
   const { run, spawnDeepRoom } = fresh();
-  assert.ok(matrix.blocked.includes("sessions_send"));
+  // Only a coding job the chat started itself takes a follow-up (matrix.acpFollowup, test/acp-followup.test.js).
+  assert.ok(matrix.acpFollowup.includes("sessions_send") && !matrix.blocked.includes("sessions_send"));
   spawnDeepRoom(DEEP_ARM);
   for (const ctx of [MAIN, ARM, DEEP_ARM]) {
     for (const mode of ["followup", "steer", "notify", "resume"]) {

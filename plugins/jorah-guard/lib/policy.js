@@ -37,7 +37,7 @@ const actsAsMain = (matrix, agent, sessionKey, settings) => agent === "main" || 
 
 export function classify(matrix, tool) {
   for (const cls of ["read", "taintRead", "viewRead", "shapedRead", "search", "url", "fileWrite", "memoryWrite", "skill", "schedule", "spawn",
-    "github", "message", "sandboxShell", "blocked", "proactiveSend", "localWrite", "ownWordsWrite", "confirmAlways", "cronOnly"]) {
+    "github", "message", "sandboxShell", "acpFollowup", "blocked", "proactiveSend", "localWrite", "ownWordsWrite", "confirmAlways", "cronOnly"]) {
     if ((matrix[cls] ?? []).includes(tool)) return cls;
   }
   return null;
@@ -592,7 +592,7 @@ export function realTargets(tool, params, derived, ws, settings = {}) {
 // Careful mode (docs/plan/13-autonomy.md 6.6): while Adam's /jorah-careful is on, every write the
 // guard would let main or deep make alone becomes a card. Reading, searching and asking deep stay
 // free; blocks and cards stay as they are. view.careful() returns the ISO time it ends, or null.
-const CAREFUL_CLASSES = new Set(["fileWrite", "memoryWrite", "skill", "schedule", "localWrite", "ownWordsWrite", "spawn"]);
+const CAREFUL_CLASSES = new Set(["fileWrite", "memoryWrite", "skill", "schedule", "localWrite", "ownWordsWrite", "spawn", "acpFollowup"]);
 
 // "Thu 14:05" in Adam's time zone; the raw value if it isn't a date.
 export function localTime(iso, timeZone = "Europe/Bratislava") {
@@ -610,6 +610,51 @@ const secondTools = (matrix, which) => {
   const v = matrix?.secondCheck?.[which];
   return Array.isArray(v) ? v : SECOND_TOOL_DEFAULTS[which];
 };
+// Follow-ups to a coding job this chat started (Adam, 2026-12-02: "Make (a)": Jorah asked for a
+// card each time it sent something to its own Claude Code job). Only an ACP job whose spawn this
+// same chat made in its current session (state.ownAcpChild, recorded from the spawn's result), named
+// by its exact session key: never main, a room, deep, another chat's job or a native child, and no
+// label or agentId lookup. The same checks as starting a job: the URL rule, a card with the second
+// check after outside text, a card in a scheduled or background run and past the hourly brake.
+const FOLLOWUP_KEYS = new Set(["sessionKey", "message", "timeoutSeconds", "mode"]);
+const FOLLOWUP_MODES = new Set(["followup", "steer"]);
+const ACP_KEY = /^agent:[a-z0-9_-]+:acp:[a-z0-9_-]+$/i;
+function acpFollowup({ tool, params, state, view, key, matrix, cardOpts, ctx, run, settings }) {
+  const cfg = matrix.acpFollowups;
+  if (!cfg || typeof cfg !== "object" || cfg.enabled !== true) return { verdict: "block", reason: `${tool} is not allowed` };
+  const no = (why) => ({ verdict: "block", reason: `${tool} goes only to a coding job this chat started${why ? ` (${why})` : ""}. Start a new job instead.` });
+  const extra = Object.keys(params).filter((k) => !FOLLOWUP_KEYS.has(k));
+  if (extra.length > 0) return no(`it can't take ${short(extra.join(", "), 40)}`);
+  if (params.mode !== undefined && !FOLLOWUP_MODES.has(params.mode)) return no(`mode ${short(String(params.mode), 20)}`);
+  const t = params.timeoutSeconds;
+  if (t !== undefined && !(typeof t === "number" && Number.isFinite(t) && t >= 0 && t <= 3600)) return no("timeoutSeconds must be 0 to 3600");
+  const target = params.sessionKey;
+  if (typeof target !== "string" || !ACP_KEY.test(target)) return no("not a coding job's session key");
+  const job = view.ownAcpChild?.(target, key) ?? null;
+  if (!job) return no("not one this chat started in this session");
+  const text = params.message;
+  if (typeof text !== "string" || text.trim().length === 0) return { verdict: "block", reason: "Follow-up refused: no message." };
+  if (text.length > (cfg.maxChars ?? 8000)) return { verdict: "block", reason: "Follow-up refused: the message is too long." };
+  const bad = checkUrls(text, state, view, key, matrix);
+  if (bad) return { verdict: "block", reason: `Follow-up refused: ${bad}.` };
+  const pro = proactiveRun({ ctx, run, matrix, parentOf: (k) => view.parentOf?.(k) ?? null, settings });
+  const limit = cfg.perHourWithoutConfirm ?? 10;
+  const over = (view.countAcpFollowups?.(key) ?? Infinity) > limit;
+  if (!state.tainted && !over && !pro.proactive) return { verdict: "allow", taint: "worker result" };
+  const c = {
+    ...card("Jorah wants to send a follow-up to its coding job", [
+      over ? `More than ${limit} follow-ups this hour.` : "",
+      pro.proactive ? `This is ${pro.why}.` : "",
+      state.tainted ? why(state) : "",
+      `Who: Claude Code in ${short(job.cwd ?? "?", 60)}`,
+      `Message: ${short(text, 330)}`,
+    ], cardOpts),
+    taint: "worker result",
+  };
+  // The hourly brake and scheduled runs keep the card; after outside text the second check may pass it.
+  return over || pro.proactive ? c : withSecond(c, state, "coding job", { Folder: job.cwd, Agent: "claude", Brief: text }, text, job.cwd);
+}
+
 function withSecond(c, state, kind, fields, text, cwd) {
   if (!state.tainted || !state.cleanEligible || state.voice || state.drive) return c;
   return { ...c, second: { kind, fields, text, cwd } };
@@ -1192,6 +1237,9 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
     case "sandboxShell":
       if (room) return { verdict: "block", reason: `the ${room.id} room has no shell; a coding job in ${room.workDir} does that work` };
       return mainRules ? { verdict: "block", reason: `${agent} has no shell; background does shell work` } : { verdict: "allow" };
+
+    case "acpFollowup":
+      return acpFollowup({ tool, params, state, view, key, matrix, cardOpts, ctx, run, settings });
 
     case "blocked":
       return { verdict: "block", reason: `${tool} is not allowed` };

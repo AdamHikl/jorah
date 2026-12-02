@@ -70,6 +70,16 @@ struct SessionRow: Identifiable, Equatable {
     var status: String? = nil
     var startedAt: Date? = nil
     var endedAt: Date? = nil
+    /// The session's runtime ("acpx" for an ACP coding job), from agentRuntime.id.
+    var runtime: String? = nil
+
+    /// The model line for the sub-agents panel. An ACP coding job runs in Claude Code, whose own
+    /// settings on the PC pick its model; the Gateway's row only repeats the parent's model there,
+    /// so the panel says "Claude Code" rather than a model it can't know (2026-12-02).
+    var displayModel: String? {
+        if runtime == "acpx" || key.contains(":acp:") { return "Claude Code" }
+        return model
+    }
 
     var isRunning: Bool {
         if let status { return status == "running" || status == "queued" }
@@ -1847,6 +1857,7 @@ final class HUDModel {
         session.status = row["status"].string
         session.startedAt = row["startedAt"].dateFromMs
         session.endedAt = row["endedAt"].dateFromMs
+        session.runtime = row["agentRuntime"]["id"].string
         return session
     }
 

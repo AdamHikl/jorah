@@ -224,6 +224,8 @@ export default {
       typedOf: (k) => state.typedOf(k),
       readRepos: (k) => state.readRepos(k),
       countAcp: (k) => state.countAcp(k),
+      countAcpFollowups: (k) => state.countAcpFollowups(k),
+      ownAcpChild: (child, parent) => state.ownAcpChild(child, parent),
       frozen: () => state.frozen(),
       careful: () => state.careful(),
       parentOf: (k) => state.parentOf(k),
@@ -565,6 +567,7 @@ export default {
         const child = event?.result?.details?.childSessionKey;
         if (event?.toolName === "sessions_spawn" && typeof child === "string") {
           state.linkChild(child, key);
+          if (event?.params?.runtime === "acp") state.linkAcpChild(child, key, event?.params?.cwd);
           const asked = typeof callId === "string" ? extensionSpawns.get(callId) : undefined;
           if (asked) {
             extensionSpawns.delete(callId);

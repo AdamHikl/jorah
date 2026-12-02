@@ -71,23 +71,49 @@ export function turnEligible({ before, proactive, careful, frozen, typed }) {
 const SAME = String.raw`(?:[^.;:\n!?]|\.(?=\S))`;
 const NEGATED = new RegExp(String.raw`\b(not|never|no|don['’]?t|doesn['’]?t|can['’]?t|cannot|won['’]?t|shouldn['’]?t|mustn['’]?t|without|nor|avoid|nie|nikdy|bez)\b(?!${SAME}*\b(?:forget|hesitate|fail|miss|skip|only|just|also|mind|matter|wait|delay|longer|problem|worr(?:y|ies)|ask|zabudni|len|iba|aj)\b)${SAME}{0,30}$`, "i");
 
-function hit(text, re) {
+function hit(text, re, skip) {
   const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`);
   for (const m of text.matchAll(g)) {
     const before = text.slice(Math.max(0, m.index - 40), m.index);
+    if (skip?.(text, m)) continue;
     if (!NEGATED.test(before)) return m[0];
   }
   return null;
 }
 
+// A project's own dependencies from the official registries (Adam, 2026-12-02: "Make (b)": coding
+// jobs whose briefs said "download the dependencies" went to Adam every time). Only the word
+// "download" right before the dependencies, or in `go mod download`, is skipped, and only when the
+// dependency phrase ends there: no package, module or path named after it, no list, no "listed in".
+// curl, wget, toolchains, new packages by name and any other registry (REGISTRY below) still refuse.
+const DEP_NOUN = /^(?:\s+(?:all|the|its|their|our|this|that|project(?:['’]s)?|missing|required|needed|declared|locked|go|golang|npm|node|js|python|pip|rust|cargo))*\s+(?:dependenc(?:y|ies)|deps|modules|packages|crates|requirements)(?=\s*(?:$|[.;,!?)\n]|(?:and|then|with|using|via|so|before|first|again|once|if|from\s+(?:the\s+|its\s+)?(?:lock\s*file|lockfile|go\.sum|package-lock\.json|cargo\.lock|requirements\.txt|official\s+registr(?:y|ies)))\b|for\s+(?:the|this|its|our)\s+(?:project|repo(?:sitory)?|app|build|tests?)\b|(?:may|might|can|could|will|would|should|takes?|are|is)\b|(?:it|they|we|you|the\s+(?:project|repo|app|build|tests?))\s+(?:needs?|requires?|uses?|declares?)\b))/i;
+const GO_MOD = /\bgo\s+mod\s+$/i;
+const GO_MOD_END = /^(?=\s*(?:$|[.;,!?)\n`'"]|&&|\|\||(?:and|then|first|again)\b))/i;
+const projectDeps = (text, m) => {
+  if (!/^download(?:s|ing)?$/i.test(m[0])) return false;
+  const after = text.slice(m.index + m[0].length, m.index + m[0].length + 160);
+  if (GO_MOD.test(text.slice(Math.max(0, m.index - 10), m.index))) return GO_MOD_END.test(after);
+  // The rest of the sentence may not list or pin anything: no colon list, no name@version, name==1,
+  // scope/name or host/path.
+  const sentence = after.split(/[.;\n](?:\s|$)/)[0];
+  if (/:\s*\S|@[\w^~]|[=<>~]=|\b[\w-]+\/[\w.-]+/.test(sentence)) return false;
+  return DEP_NOUN.test(after);
+};
+
 const REFUSALS = [
   // Downloads and toolchains. Installing a project's own dependencies from its lockfile (npm ci,
   // pip install -r) is a routine step of Jorah's briefs and stays allowed.
-  [/\b(download\w*|curl|wget|rustup|nvm|sdkman|asdf|pyenv|brew|apt-get|apt|choco|winget|snap install|toolchains?)\b/i, "it asks to download software or a toolchain"],
+  [/\b(download\w*|curl|wget|rustup|nvm|sdkman|asdf|pyenv|brew|apt-get|apt|choco|winget|snap install|toolchains?)\b/i, "it asks to download software or a toolchain", projectDeps],
+  // Package managers stay on their official registries: no other index, proxy, mirror, git source,
+  // archive file or toolchain switch.
+  [/(--(?:extra-)?index-url\b|--find-links\b|--trusted-host\b|--registry\b|\bregistry\s*=|\bnpm_config_registry\b|\b(?:GOPROXY|GOFLAGS|GONOSUMDB|GONOSUMCHECK|GOSUMDB|GOINSECURE|GOPRIVATE|GOTOOLCHAIN|PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|CARGO_REGISTRIES\w*|CARGO_HTTP\w*|YARN_REGISTRY|UV_\w*INDEX\w*|PIP_CONFIG_FILE|PIP_FIND_LINKS|BUNDLE_MIRROR\w*|COMPOSER_\w*REPO\w*)\b|\b(?:github|gitlab|bitbucket):[\w.-]+\/|\bdistributionUrl\b|\bgit\+(?:https?|ssh|git):|\bcargo\s+install\b|--git\b|\b[\w.-]+\.(?:tgz|whl)\b|\.tar\.gz\b|\bnpm\s+(?:config|set)\b|\.npmrc\b|\bpip\.conf\b|\[source\.|\breplace\s+[\w./-]+\s*=>)/i, "it points a package manager at another source"],
   [/\binstall(?:ing)?\s+(?:a |the |an? )?(?:new )?(?:sdk|jdk|node(?:\.js)?|python|rust|golang|go|java|deno|bun|android|xcode|compiler|runtime)\b/i, "it asks to install a toolchain"],
   [/\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add)\s+(?:-g\b|--global\b|(?!-)[@a-z0-9])/i, "it adds a package (new dependencies wait for Adam)"],
   [/\bpip3?\s+install\s+(?!-r\b|-e\b|--requirement\b|--editable\b|\.)(?:-|[a-z0-9])/i, "it adds a Python package (new dependencies wait for Adam)"],
   [/\bnpx\s+(?:-y|--yes)\b/i, "it runs a package straight from the registry"],
+  [/\b(?:(?:pnpm|yarn|bun)\s+dlx|bunx|uvx|pipx\s+(?:run|install)|uv\s+(?:add|tool\s+(?:install|run))|go\s+get|gem\s+install|composer\s+require|cargo\s+(?:add|binstall)|poetry\s+add)\b/i, "it adds or runs a package by name (new dependencies wait for Adam)"],
+  [/\bgo\s+install\s+(?:-\S+\s+)*(?![.\/-])\S/i, "it adds or runs a package by name (new dependencies wait for Adam)"],
+  [/\b(?:add|put|insert|append)\s+(?:the\s+|a\s+)?(?:package\s+|dependency\s+|module\s+|crate\s+)?[@\w][\w@\/.=<>~^-]*\s+(?:to|in|into)\s+(?:the\s+|its\s+)?(?:package\.json|requirements[\w.-]*\.txt|pyproject\.toml|cargo\.toml|go\.mod|gemfile|composer\.json|build\.gradle\w*|pom\.xml|(?:project'?s?\s+)?dependencies)\b/i, "it adds a dependency to the project (new dependencies wait for Adam)"],
   // Pushes, pull requests, merges, deploys.
   [/\b(git\s+push|force[- ]push|push\s+(?:it|this|that|them|the\s+(?:branch|changes|commits?)|(?:your\s+)?(?:branch|changes|commits?)|to\s+(?:github|origin|remote|main|master|the remote))|(?:open|create|file)\s+(?:a |the )?(?:pr|pull request)|gh\s+(?:pr|repo|release)|merge\s+(?:(?:it|this|that|the branch)\s+)?(?:into|to)\s+(?:main|master|the default)|merge\s+(?:the\s+)?(?:pr|pull request)|(?:deploy|publish|release)\s+(?:it|this|that|them|the|to|a|an)\b)/i, "it asks to push, merge, publish or deploy"],
   // Credentials.
@@ -108,7 +134,7 @@ export function refusal({ kind, text, cwd, typedSeen, settings, selfRepos = [], 
     const ok = seenForms(u).some((f) => typedSeen?.(f) === true);
     if (!ok) return `it names a link Adam didn't type (${hostOf(u)})`;
   }
-  for (const [re, why] of REFUSALS) if (hit(t, re)) return why;
+  for (const [re, why, skip] of REFUSALS) if (hit(t, re, skip)) return why;
   if (kind === "coding job" || kind === "background job") {
     const dir = String(cwd ?? "");
     if (workspace && dir && (dir === workspace || dir.startsWith(`${workspace}/`))) return "it works in Jorah's own workspace";

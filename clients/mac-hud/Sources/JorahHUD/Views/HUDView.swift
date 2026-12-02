@@ -956,7 +956,7 @@ struct SubagentsPanel: View {
 
     private func detail(_ row: SessionRow) -> String {
         var parts = [row.status ?? (row.active ? "running" : "state unknown")]
-        if let model = row.model { parts.append(model) }
+        if let model = row.displayModel { parts.append(model) }
         if let started = row.startedAt {
             let end = row.endedAt ?? Date()
             parts.append(row.endedAt == nil ? "since " + started.hudTime : String(format: "%.0fs", end.timeIntervalSince(started)))

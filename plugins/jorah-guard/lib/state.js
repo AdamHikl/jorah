@@ -24,6 +24,7 @@ export class GuardState {
     this.words = new Map(); // sessionKey -> { text, at }
     this.typed = new Map(); // sessionKey -> Adam's own typed messages in this session, newest last
     this.acp = new Map(); // sessionKey -> [timestamps]
+    this.acpSends = new Map(); // sessionKey -> [timestamps] of follow-ups to its own coding jobs
     this.current = new Map(); // sessionKey -> sessionId last seen in a hook
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -117,10 +118,18 @@ export class GuardState {
     this.words.delete(sessionKey);
     this.typed.delete(sessionKey);
     this.acp.delete(sessionKey);
+    this.acpSends.delete(sessionKey);
+    // /new and /reset keep the sessionId (before_reset), so the chat's coding jobs are dropped
+    // here too: a follow-up after a reset goes to a new job, never to one from before it.
+    let dropped = false;
+    for (const [child, rec] of Object.entries(this.data.acpChildren ?? {})) {
+      if (rec?.parent === sessionKey) { delete this.data.acpChildren[child]; dropped = true; }
+    }
     if (this.data.sessions[sessionKey]) {
       delete this.data.sessions[sessionKey];
-      this.persist();
+      dropped = true;
     }
+    if (dropped) this.persist();
   }
 
   currentSession(sessionKey) {
@@ -186,6 +195,43 @@ export class GuardState {
 
   parentOf(childKey) {
     return this.data.parents[childKey] ?? null;
+  }
+
+  // A coding job (an ACP spawn) this chat started, with the folder it works in and the chat's
+  // session at the time (Adam, 2026-12-02: "make (a)": follow-ups to its own coding job). Recorded
+  // only from the spawn's own result in after_tool_call, never from a tool's arguments.
+  linkAcpChild(childKey, parentKey, cwd) {
+    if (!childKey || !parentKey) return;
+    const jobs = (this.data.acpChildren ??= {});
+    jobs[childKey] = {
+      parent: parentKey,
+      parentSession: this.current.get(parentKey) ?? this.data.sessions[parentKey]?.sessionId ?? null,
+      cwd: typeof cwd === "string" ? cwd : null,
+      at: this.now(),
+    };
+    const keys = Object.keys(jobs);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 500))) delete jobs[k];
+    this.persist();
+  }
+
+  // The job's record if parentKey started it in the session it is in now, else null. A chat Adam
+  // reset with /new, a job another chat started, or a record without a session never matches.
+  ownAcpChild(childKey, parentKey) {
+    if (this.broken || typeof childKey !== "string" || typeof parentKey !== "string") return null;
+    const rec = this.data.acpChildren?.[childKey];
+    if (!rec || rec.parent !== parentKey || this.data.parents[childKey] !== parentKey) return null;
+    const now = this.current.get(parentKey) ?? this.data.sessions[parentKey]?.sessionId ?? null;
+    if (typeof rec.parentSession !== "string" || rec.parentSession !== now) return null;
+    return { cwd: rec.cwd, at: rec.at };
+  }
+
+  // Counts follow-ups to this chat's own coding jobs in the last hour, including this one.
+  countAcpFollowups(sessionKey) {
+    const hourAgo = this.now() - 3600_000;
+    const list = (this.acpSends.get(sessionKey) ?? []).filter((t) => t > hourAgo);
+    list.push(this.now());
+    this.acpSends.set(sessionKey, list);
+    return list.length;
   }
 
   // source "adam": in Adam's own typed words; "outside": in an outside reader's result.

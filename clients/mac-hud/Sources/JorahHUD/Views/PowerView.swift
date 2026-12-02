@@ -63,7 +63,7 @@ struct PowerView: View {
             Text("This frees the PC's GPU, memory and CPU by stopping Jorah there. In order:")
                 .font(.system(size: 12)).foregroundStyle(Theme.text)
             step("1", backupFirst ? "Save: make a verified backup of Jorah's state (a few minutes)" : "Save: skipped")
-            step("2", "Stop the Gateway, both voice services and agentmemory cleanly")
+            step("2", "Stop the Gateway and both voice services cleanly")
             step("3", "Stop the jorah WSL distro and turn off the task that restarts it")
             step("4", "End Ollama's processes on Windows")
             Toggle("Make the verified backup first", isOn: $backupFirst)

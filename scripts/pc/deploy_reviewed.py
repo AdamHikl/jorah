@@ -115,6 +115,37 @@ def record(commit, files):
         raise SystemExit("the PC refused to record (see above): nothing was recorded")
 
 
+# What the live Gateway needs after a deploy, so restarts get batched (December 2026: deploys were
+# 24 of 87 Gateway stops in 12 days, often several restarts for one change). OpenClaw loads plugin code
+# when the Gateway starts, and the guard reads config/permission-matrix.json then too. Rules files in
+# /opt/jorah/workspace are never live: they take effect after a copy into a live workspace, in the next
+# session (/new). Everything else (scripts, units, services, docs, tests) needs nothing from the Gateway.
+NOT_CODE = ("/test/", "/tests/", "/docs/")
+
+
+def gateway_advice(paths):
+    """One line: "gateway: none", "gateway: new session (/new) after copying ...", or
+    "gateway: restart (once, after the last deploy of this change) for ..."."""
+    restart, session = set(), set()
+    for path in paths:
+        parts = path.strip("/").split("/")
+        if parts[0] == "plugins" and len(parts) > 2:
+            if not any(n in "/" + path + "/" for n in NOT_CODE) and not path.endswith(".md"):
+                restart.add(f"plugin {parts[1]}")
+        elif path.startswith("config/permission-matrix"):
+            restart.add("plugin jorah-guard (matrix)")
+        elif parts[0] == "workspace":
+            session.add(path)
+    if restart:
+        line = f"gateway: restart (once, after the last deploy of this change) for {', '.join(sorted(restart))}"
+        if session:
+            line += f"; then a new session (/new) after copying {', '.join(sorted(session))}"
+        return line
+    if session:
+        return f"gateway: new session (/new) after copying {', '.join(sorted(session))} into the live workspace"
+    return "gateway: none"
+
+
 def deploy(paths):
     head = require_main()
     files = blobs(head, paths)
@@ -129,6 +160,7 @@ def deploy(paths):
     print(f"deployed {len(files)} file(s) from {head[:12]}")
     record(head, entries(head, {p: f"{TREE}/{p}" for p in files}))
     on_pc(["sync"])
+    print(gateway_advice(files))
 
 
 def record_live(pairs):

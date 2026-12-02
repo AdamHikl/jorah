@@ -425,6 +425,30 @@ class RestartCause(unittest.TestCase):
         self.check()
         self.assertEqual(self.starts()[0]["cause"], "unknown")
 
+    def test_the_timer_only_recycle_unit(self):
+        # Since December 2026 the timer starts jorah-gateway-recycle-auto.service, which restarts only
+        # when needed; jorah-gateway-recycle.service is the by-hand restart.
+        self.check()
+        trigger = self.mono + 60 * SEC
+        self.systemd.units[watchdog.RECYCLE_TIMER]["LastTriggerUSecMonotonic"] = str(trigger)
+        self.systemd.units[watchdog.RECYCLE_AUTO_UNIT] = {
+            "LoadState": "loaded", "ExecMainStartTimestampMonotonic": str(trigger + SEC),
+            "ExecMainExitTimestampMonotonic": str(trigger + 90 * SEC)}
+        self.gateway_run("inv-1", started=trigger + 20 * SEC)
+        self.check()
+        self.assertEqual(self.starts()[-1]["cause"], "recycle-timer")
+        # The same unit started by hand, far from the timer's trigger.
+        start = self.mono + 60 * SEC
+        self.systemd.units[watchdog.RECYCLE_AUTO_UNIT].update(
+            ExecMainStartTimestampMonotonic=str(start), ExecMainExitTimestampMonotonic=str(start + 90 * SEC))
+        self.gateway_run("inv-2", started=start + 20 * SEC)
+        self.check()
+        self.assertEqual(self.starts()[-1]["cause"], "recycle-manual")
+        # A skipped auto run (nothing needed) and a deploy after it: manual.
+        self.gateway_run("inv-3", started=self.mono + 60 * SEC)
+        self.check()
+        self.assertEqual(self.starts()[-1]["cause"], "manual")
+
     def test_no_recycle_installed_still_tells_manual_from_crash(self):
         del self.systemd.units[watchdog.RECYCLE_UNIT]
         self.systemd.units[watchdog.RECYCLE_UNIT] = {"LoadState": "not-found"}

@@ -85,5 +85,27 @@ class GitHashes(unittest.TestCase):
         self.assertEqual(deploy_reviewed._quote("a b'c"), "'a b'\\''c'")
 
 
+
+class GatewayAdvice(unittest.TestCase):
+    def test_plugin_code_and_the_matrix_need_one_restart(self):
+        line = deploy_reviewed.gateway_advice(
+            ["plugins/jorah-guard/index.js", "plugins/jorah-guard/lib/second.js", "config/permission-matrix.json"])
+        self.assertTrue(line.startswith("gateway: restart (once"))
+        self.assertIn("plugin jorah-guard", line)
+        self.assertIn("jorah-guard (matrix)", line)
+
+    def test_plugin_tests_and_docs_need_nothing(self):
+        for paths in (["plugins/jorah-guard/test/second.test.js"], ["plugins/jorah-guard/README.md"],
+                      ["scripts/pc/gateway-recycle.sh", "deploy/jorah-backup.service", "docs/runbooks/x.md"],
+                      ["services/jorah-watchdog/watchdog.py"]):
+            self.assertEqual(deploy_reviewed.gateway_advice(paths), "gateway: none", paths)
+
+    def test_rules_files_need_a_new_session(self):
+        line = deploy_reviewed.gateway_advice(["workspace/AGENTS.md"])
+        self.assertEqual(line, "gateway: new session (/new) after copying workspace/AGENTS.md into the live workspace")
+        both = deploy_reviewed.gateway_advice(["workspace/AGENTS.md", "plugins/jorah-projects/index.js"])
+        self.assertIn("restart", both)
+        self.assertIn("new session (/new) after copying workspace/AGENTS.md", both)
+
 if __name__ == "__main__":
     unittest.main()

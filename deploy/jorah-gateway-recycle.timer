@@ -1,11 +1,13 @@
 # Every 6 hours at :20, clear of the hourly heartbeats at :55, Dreaming at 03:00 and the backup at 04:30.
 # No catch-up after the PC was off: a fresh boot starts with nothing leaked.
+# Since December 2026 it starts the -auto unit, which restarts only when needed.
 [Unit]
-Description=Jorah: restart the Gateway every 6 hours when idle
+Description=Jorah: every 6 hours, restart the Gateway when needed and idle
 
 [Timer]
 OnCalendar=*-*-* 02,08,14,20:20:00
 Persistent=false
+Unit=jorah-gateway-recycle-auto.service
 
 [Install]
 WantedBy=timers.target

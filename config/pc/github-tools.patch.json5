@@ -1,3 +1,6 @@
+// SUPERSEDED: its list is main's whole allow list from before agentmemory was retired (December
+// 2026), so applying it again would bring agentmemory__* back. Start from the live list instead and
+// check it with scripts/pc/allowlist-check.py.
 // Makes Jorah's GitHub tools reach main. OpenClaw offers a plugin's tools only when the agent's tool
 // allow list permits them (resolvePluginToolPluginIds in 2026.10.9), and main has an explicit list
 // from tools.patch.json5, so the plugin's tools were silently left out (2026-11-10). Only these

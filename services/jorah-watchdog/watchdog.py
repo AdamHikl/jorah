@@ -139,7 +139,8 @@ def cron_problem(show, report, only_if_installed, now):
 
 
 GATEWAY_UNIT = "openclaw-gateway.service"
-RECYCLE_UNIT = "jorah-gateway-recycle.service"
+RECYCLE_UNIT = "jorah-gateway-recycle.service"  # by hand: always restarts
+RECYCLE_AUTO_UNIT = "jorah-gateway-recycle-auto.service"  # the timer's, since 2026-12: restarts only when needed
 RECYCLE_TIMER = "jorah-gateway-recycle.timer"
 MANAGER = ""  # `systemctl show` with no unit: systemd itself
 GATEWAY_PROPS = ["InvocationID", "ExecMainStartTimestampMonotonic", "NRestarts", "ActiveState", "SubState",
@@ -177,13 +178,15 @@ def _usec(props, key):
     return round(total * 1_000_000) or None
 
 
-def start_cause(gateway, recycle, timer, mono_now, last_exit=None, manager=None):
+def start_cause(gateway, recycle, timer, mono_now, last_exit=None, manager=None, auto=None):
     """Why the Gateway's current run started: (cause, detail). It reads only systemd, as the watchdog
     may not read the journal. The watchdog itself never restarts the Gateway, so a failed health check
     is never a cause.
 
-    recycle-timer   inside a run of jorah-gateway-recycle.service that its timer started
-    recycle-manual  inside a run of that service started by hand (systemctl start), not by the timer
+    recycle-timer   inside a run of jorah-gateway-recycle-auto.service (the timer's unit since December
+                    2026, `auto`) or of jorah-gateway-recycle.service (the timer's unit before) that
+                    the timer started
+    recycle-manual  inside a run of either started by hand (systemctl start), not by the timer
                     A recycle run stays active through all its tries (up to about an hour while Jorah
                     is busy), so a start more than FIRST_TRY after the run began may be a later try or
                     a deploy that happened during the window; its detail says so.
@@ -205,8 +208,10 @@ def start_cause(gateway, recycle, timer, mono_now, last_exit=None, manager=None)
         exit_text = (f"the run before ended with {last_exit}" if last_exit
                      else "exit code unknown: not seen by a check; see the Gateway's journal")
         return "crash", f"systemd restart {restarts} after a failure; {exit_text}"
-    if recycle is not None:
-        r_start, r_exit = _usec(recycle, "ExecMainStartTimestampMonotonic"), _usec(recycle, "ExecMainExitTimestampMonotonic")
+    for run in (auto, recycle):
+        if run is None:
+            continue
+        r_start, r_exit = _usec(run, "ExecMainStartTimestampMonotonic"), _usec(run, "ExecMainExitTimestampMonotonic")
         r_end = r_exit if r_exit is not None and r_start is not None and r_exit >= r_start else mono_now
         if r_start is not None and r_start <= started <= r_end:
             trigger = _usec(timer, "LastTriggerUSecMonotonic")
@@ -242,12 +247,14 @@ def track_start(state, show, now, mono_now):
     started = _usec(gateway, "ExecMainStartTimestampMonotonic")
     if first:
         return None  # a baseline, not a start this watchdog saw happen
-    recycle = show(RECYCLE_UNIT, ["LoadState", "ExecMainStartTimestampMonotonic", "ExecMainExitTimestampMonotonic"])
-    if recycle is not None and recycle.get("LoadState") == "not-found":
-        recycle = None
-    timer = show(RECYCLE_TIMER, ["LastTriggerUSecMonotonic"]) if recycle is not None else None
+    runs = []
+    for unit in (RECYCLE_UNIT, RECYCLE_AUTO_UNIT):
+        run = show(unit, ["LoadState", "ExecMainStartTimestampMonotonic", "ExecMainExitTimestampMonotonic"])
+        runs.append(None if run is not None and run.get("LoadState") == "not-found" else run)
+    recycle, auto = runs
+    timer = show(RECYCLE_TIMER, ["LastTriggerUSecMonotonic"]) if recycle is not None or auto is not None else None
     manager = show(MANAGER, ["UserspaceTimestampMonotonic"])
-    cause, detail = start_cause(gateway, recycle, timer, mono_now, track.get("last_exit"), manager)
+    cause, detail = start_cause(gateway, recycle, timer, mono_now, track.get("last_exit"), manager, auto)
     at = now - (mono_now - started) / 1_000_000 if started is not None and started <= mono_now else now
     entry = {"at": round(at), "cause": cause, "detail": detail}
     track["starts"] = (track.get("starts") or [])[-(STARTS_KEPT - 1):] + [entry]

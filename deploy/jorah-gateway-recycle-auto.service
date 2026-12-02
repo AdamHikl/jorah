@@ -1,0 +1,14 @@
+# The timer's unit since December 2026: restarts the live Gateway only when leftover MCP child groups
+# or its memory pass a threshold (scripts/pc/gateway-recycle.sh --if-needed says which), and then only
+# when Jorah is idle. jorah-gateway-recycle.service stays the by-hand restart and always restarts.
+[Unit]
+Description=Jorah: restart the Gateway when idle, if leftovers or memory call for it
+After=openclaw-gateway.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/jorah/scripts/pc/gateway-recycle.sh --if-needed
+# Up to seven checks 10 minutes apart, then the restart and up to 5 minutes for readiness.
+TimeoutStartSec=80min
+InaccessiblePaths=/run/WSL
+Nice=5

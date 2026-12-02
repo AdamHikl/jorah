@@ -1,3 +1,6 @@
+// SUPERSEDED: its list is main's whole allow list from before agentmemory was retired (December
+// 2026), so applying it again would bring agentmemory__* back. Start from the live list instead and
+// check it with scripts/pc/allowlist-check.py.
 // Applied live 2026-11-27 about 22:07 on Adam's yes (docs/evidence/second-check-2026-11-27). Lets main call github_branch_report (plugins/jorah-github, 2026-11-27),
 // which reports what a Claude Code job left on a jorah/<task> branch: head, ahead/behind, files,
 // pushed or not. OpenClaw offers a plugin's tool only when main's explicit allow list names it.

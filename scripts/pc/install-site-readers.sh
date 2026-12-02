@@ -73,8 +73,10 @@ system_steps() {
   # 3. Firewall (the old file is kept for undo).
   [ -f /etc/nftables.conf.pre-sites ] || cp -p /etc/nftables.conf /etc/nftables.conf.pre-sites
   cp "$SRC/deploy/jorah-firewall.nft" /etc/nftables.conf
-  systemctl restart nftables
-  echo "firewall: $(nft list chain inet jorah_out output | grep -cE 'skuid (1101|1102)') site-reader rules loaded; undo: cp /etc/nftables.conf.pre-sites /etc/nftables.conf && systemctl restart nftables"
+  # Not `systemctl restart nftables`: the Gateway Requires= it, so that restarts the Gateway too.
+  nft -f /etc/nftables.conf
+  systemctl restart jorah-firewall-ports.service
+  echo "firewall: $(nft list chain inet jorah_out output | grep -cE 'skuid (1101|1102)') site-reader rules loaded; undo: cp /etc/nftables.conf.pre-sites /etc/nftables.conf && nft -f /etc/nftables.conf && systemctl restart jorah-firewall-ports.service"
   # 4. Unit files.
   install -m 644 "$SRC/deploy/jorah-site-proxy.service" "$SRC/deploy/jorah-site-browser@.service" /etc/systemd/system/
   systemctl daemon-reload

@@ -1,3 +1,5 @@
+// RETIRED (roadmap P5b.5, December 2026): agentmemory is off (agentmemory-off.patch.json5, applied
+// 2026-12-01) and retired by scripts/pc/agentmemory-retire.sh. Kept as the record; do not apply.
 // Makes agentmemory's tools reach main. Found 2026-11-10: the MCP server ran and `mcp probe` saw
 // its 8 tools, but main's explicit tool allow list (tools.patch.json5) left them out, so Jorah
 // never saw them and the two-week trial (roadmap P5b.4) wasn't really running. OpenClaw exposes

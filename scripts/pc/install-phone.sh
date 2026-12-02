@@ -98,8 +98,10 @@ if [ "$STAGE" = service ]; then
   chmod 700 /home/jorah/.config/jorah-phone /home/jorah/.local/share/jorah-phone
   [ -f /etc/nftables.conf.pre-phone ] || cp -p /etc/nftables.conf /etc/nftables.conf.pre-phone
   cp "$SRC/deploy/jorah-firewall.nft" /etc/nftables.conf
-  systemctl restart nftables
-  echo "firewall: jorah may reach 127.0.0.1:43212 ($(nft list chain inet jorah_out output | grep -c 43212) rule); undo: cp /etc/nftables.conf.pre-phone /etc/nftables.conf && systemctl restart nftables"
+  # Not `systemctl restart nftables`: the Gateway Requires= it, so that restarts the Gateway too.
+  nft -f /etc/nftables.conf
+  systemctl restart jorah-firewall-ports.service
+  echo "firewall: jorah may reach 127.0.0.1:43212 ($(nft list chain inet jorah_out output | grep -c 43212) rule); undo: cp /etc/nftables.conf.pre-phone /etc/nftables.conf && nft -f /etc/nftables.conf && systemctl restart jorah-firewall-ports.service"
   [ -f "$ENVF" ] || set_switches off off
   install -m 644 "$SRC/deploy/jorah-phone.service" /etc/systemd/system/
   systemctl daemon-reload

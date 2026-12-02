@@ -17,7 +17,7 @@ set -euo pipefail
 
 PC_HOST="${JORAH_PC_HOST:-adamh@100.115.240.14}"
 PC_KEY="${JORAH_PC_KEY:-$HOME/.ssh/jorah-pc-setup}"
-UNITS="openclaw-gateway.service jorah-voice.service jorah-voice-qwen.service jorah-agentmemory.service"
+UNITS="openclaw-gateway.service jorah-voice.service jorah-voice-qwen.service"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'FAILED: %s\n' "$*" >&2; exit 1; }

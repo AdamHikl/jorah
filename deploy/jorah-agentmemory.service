@@ -1,3 +1,4 @@
+# RETIRED (roadmap P5b.5, December 2026): disabled by scripts/pc/agentmemory-retire.sh. Kept as the record.
 # agentmemory (rohitg00/agentmemory v0.9.31) for Jorah, next to OpenClaw's memory-core. Roadmap P5b,
 # started early on Adam's choice of 2026-11-08. Local only: no LLM provider, local embeddings,
 # REST 127.0.0.1:47300, viewer :47302, iii engine :47304 (inside the firewall's open loopback range).

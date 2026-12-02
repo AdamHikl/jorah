@@ -203,7 +203,7 @@ On Adam's request ("make it that it doesn't need to ask my permission, just make
 
 ## agentmemory, two-week trial from 2026-11-08
 
-**Measured 2026-11-30; retirement recommended** (see "Memory: what Jorah keeps and what forget covers" below). Not retired yet: the service, its MCP server and `agentmemory__*` in main's allow list are still live.
+**Measured 2026-11-30; retirement recommended** (see "Memory: what Jorah keeps and what forget covers" below). Its MCP server and `agentmemory__*` left the live config on 2026-12-01; the service itself is retired by the steps under "Retiring agentmemory" below.
 
 Roadmap P5b step 1, started before P5 on Adam's choice ("let's make it two steps"). Next to `memory-core`, not the memory slot. Evaluation: `docs/plan/research/agentmemory.md`.
 
@@ -226,7 +226,14 @@ Source on `claude/rules-memory-docs`, 2026-11-30; nothing here is live until Ada
 - **What forget does not erase.** Forget removes the line from the memory file only. Copies stay in: session transcripts and their index, the `memory-wiki` vault, Dreaming's staging and light/REM files, `DREAMS.md`, memory-core rewrite pre-images, the daily backups and archives (the agentmemory tar included), and the write log (hashes only). Removing those is a separate step, previewed first (`openclaw memory forget --dry-run` for sessions).
 - **Applying, in order, each on Adam's yes:** (1) Adam reviews agentmemory's 2 memories; (2) the guard release and the new `AGENTS.md`, `SOUL.md`, `templates/MEMORY.md` and `skills/memory-tidy`: `deploy_reviewed.py deploy` puts them in `/opt/jorah` (the template stays there: it is never live). Then copy each live file with a backup, as for any rules file (`/opt/jorah/workspace/skills/memory-tidy/SKILL.md` to `/home/jorah/workspace/skills/memory-tidy/SKILL.md`, owner `jorah`, mode 644), and record it: `deploy_reviewed.py record-live workspace/AGENTS.md=/home/jorah/workspace/AGENTS.md workspace/SOUL.md=/home/jorah/workspace/SOUL.md workspace/skills/memory-tidy/SKILL.md=/home/jorah/workspace/skills/memory-tidy/SKILL.md`. Recording the skill needs the `drift.py` that allows main's `workspace/skills/<name>/SKILL.md` (deploy `services/jorah-watchdog/drift.py` first). `MEMORY.md` is never recorded: it changes every day. Then create `/home/jorah/workspace/MEMORY.md` from the template (its comment block removed) with the seed facts Adam keeps. The new `AGENTS.md` names `jorah_recent`, so it goes live with or after the guard release that adds that tool, and before step 3: the old one tells Jorah to call `memory_save` and `memory_smart_search`, which fail once agentmemory is gone; (3) `config/pc/agentmemory-off.patch.json5`: first `scripts/pc/allowlist-check.py` against the live list (stops if the patch would drop any tool other than `agentmemory__*`), then dry run, backup, restart, `mcp probe`; (4) `scripts/pc/agentmemory-retire.sh` (preview, then `--apply` as root; archives settings and data to `~/backups`, deletes nothing); (5) `config/pc/memory-policy.patch.json5`; (6) `config/pc/dreaming-safe.patch.json5` only if Adam takes that proposal (13-autonomy §9.2; it departs from "keep Dreaming"). Each patch file holds its dry run, expected result and undo.
 - **Applied 2026-12-01** (steps 1-6 above, plus the live `MEMORY.md` with one seed line): see `docs/evidence/memory-autonomy-2026-11-30/README.md`, "Applied live". `mcp probe` needs the Gateway stopped; on live, `openclaw --profile jorah mcp list` and `mcp status` show "No MCP servers configured". Left: Adam's `agentmemory-retire.sh --apply` and dreaming-safe.
-- **Still open:** `jorah-backup.service` still writes the daily agentmemory tar; after retirement it should drop that step (a unit change, its own yes). **Drop that `ExecStartPost` line (the `tar … agentmemory` one, line 22 of the live unit) before or together with deleting `~/.local/share/agentmemory`:** the tar has no `--ignore-failed-read`, so with the folder gone it fails, the unit fails and the later `ExecStartPost` lines (the plugin-state backup and the 14-day pruning) never run. The retire archive is kept 30 days; deleting it is a separate yes.
+- **Retiring agentmemory (P5b.5, December 2026).** Source: `scripts/pc/agentmemory-retire.sh`, `deploy/jorah-backup.service` without the agentmemory tar, `scripts/pc/jorah-power.sh` and the HUD's Power view without `jorah-agentmemory.service`, and `deploy/jorah-firewall.nft` without 47300-47304. Each step is its own yes, in this order:
+  1. Adam runs `agentmemory-retire.sh` (preview) as root, then `--apply`. It refuses while the Gateway config still has the MCP server, stops and disables the unit, ends leftover shims, refuses if anything still listens on 47300-47304, and writes `~/backups/<time>-agentmemory-retired.tar.gz` (settings and data, mode 600, compared file by file). It deletes nothing and never touches the jorah-dev instance in `~/scratch-dev/am-home`.
+  2. Install the new `jorah-backup.service` (two `ExecStartPost` lines: plugin state, pruning). This comes before deleting the data folder: the old unit's agentmemory tar has no `--ignore-failed-read`, so without the folder it fails, the unit fails, the plugin-state backup and the pruning never run, and the HUD's Pause (which runs the backup first) stops too. The pruning still matches `*agentmemory-backup*`, so the old daily tars expire within 14 days; the retire archive is not matched.
+  3. Deploy `jorah-power.sh` and rebuild the HUD (it bundles the script), so Pause and Resume stop naming the retired unit.
+  4. Firewall: install the new `jorah-firewall.nft` and reload it with `nft -f /etc/nftables.conf` and `systemctl restart jorah-firewall-ports.service` (not `systemctl restart nftables`, which restarts the Gateway through its `Requires=`).
+  5. Delete `/home/jorah/apps/agentmemory` (about 900 MB), `~/.agentmemory` and `~/.local/share/agentmemory`, then remove `/etc/systemd/system/jorah-agentmemory.service` and `daemon-reload`. After this, undo means restoring the archive and reinstalling 0.9.31.
+  6. After 30 days, delete the retire archive.
+  `config/pc/agentmemory.patch.json5` and `agentmemory-tools.patch.json5` are marked RETIRED; `github-tools`, `projects-tools`, `ios-tools` and `branch-report-tools` are marked SUPERSEDED, because each holds a whole allow list that still names `agentmemory__*`.
 
 ## Daily backup, installed 2026-11-08
 
@@ -768,10 +775,21 @@ Adam's steps, the design and the full record are in `docs/runbooks/toolbox.md`.
   - main's four `toolbox_*` tools, and the `jorah-projects` capabilities accepted [measured].
 - **Two Gateway restarts:**
   - 11:27:44, by accident: `systemctl restart nftables` restarts the Gateway (`Requires=nftables`).
-    The script now uses `nft -f`. `install-site-readers.sh` and `install-phone.sh` still do the
-    same, and that is with Adam.
+    The script now uses `nft -f`, and since December 2026 so do `install-site-readers.sh` and
+    `install-phone.sh`.
   - 11:52:24, planned, with 16 plugins back.
 - **Open:** the end-to-end check, then Adam's slicer test.
+
+## Fewer Gateway restarts, December 2026
+
+**Measured 2026-12-02** (systemd journal, 2026-11-20 to 12-02, 11.9 days): 87 Gateway stops plus 5 boots, about 54 starts a week. By cause: the 6-hourly recycle 48, deploys 24, config applies 10, ssh by hand 3, reboots 2 (+5 boots), unknown 0. Every config apply had already hot-reloaded 4-78 s before its restart. With agentmemory gone from `mcp.servers`, the leak the recycle was for is mostly gone; the Gateway's memory sat at 2.0-2.8 GB (peak about 3.5 GB).
+
+Source changes (each install is its own yes):
+
+- **Recycle only when needed.** The timer now starts `jorah-gateway-recycle-auto.service`, which runs `gateway-recycle.sh --if-needed`: it restarts (when idle, as before) only if more than 6 MCP child groups are left over, the Gateway's cgroup uses more than 4500 MB, or either can't be read. Otherwise the journal says `below threshold (groups=N, mem=M MB): skipping`. `jorah-gateway-recycle.service` stays the by-hand restart and always restarts. Install: `install-gateway-recycle.sh --dry-run`, then without it (it restarts the timer so it picks up the new unit). The watchdog counts a restart inside either unit's run as a recycle.
+- **Batch deploys.** `deploy_reviewed.py deploy` ends with a `gateway:` line: `none` (scripts, units, services, docs, tests), `new session (/new)` (rules files copied into a live workspace) or `restart (once, after the last deploy of this change)` (plugin code, the permission matrix). Deploy every file of a change first, then restart once.
+- **No restart after a config apply that hot-reloaded.** `openclaw config` applies most paths live; restart only when the patch file says the path needs it, or when a check after the apply shows the old value.
+- **Firewall reloads don't restart the Gateway.** `install-site-readers.sh` and `install-phone.sh` now reload with `nft -f /etc/nftables.conf` and `systemctl restart jorah-firewall-ports.service` instead of `systemctl restart nftables` (the Gateway `Requires=` nftables).
 
 ## Watchdog: alerts when Jorah or the runner is down, 2026-11-18
 

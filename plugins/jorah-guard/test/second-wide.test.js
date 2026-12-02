@@ -8,11 +8,12 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ALWAYS_CARD, COVER, PLACES, SHADOW_KINDS, checkSecondConfig, decide, enforceable, placeAction, secondMode } from "../lib/policy.js";
+import { ALWAYS_CARD, COVER, PLACES, SHADOW_KINDS, checkSecondConfig, coverSpec, decide, enforceable, placeAction, secondMode } from "../lib/policy.js";
 import { GuardState } from "../lib/state.js";
 import { SECOND_DEFAULTS, eligible, refusal } from "../lib/second.js";
 import { cardLines, pushLine, summarizeDay } from "../lib/today.js";
 import { loadMatrix } from "../index.js";
+import { cardlessRecord } from "../../jorah-github/private-push.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const matrixFile = join(here, "..", "..", "..", "config", "permission-matrix.json");
@@ -112,6 +113,42 @@ test("config: enforcing a kind R2 doesn't free is refused; job may be enforced",
     assert.match(errs[0], /can't be enforced/, name);
   }
   assert.deepEqual(checkSecondConfig(withModes({ job: "enforced" })), []);
+});
+
+test("R7: supply_forget is undoable only when the matrix lists it; then it may be enforced", () => {
+  assert.equal(placeAction(coverSpec(matrix, "supply_forget")), PLACES.UNDOABLE);
+  const listed = { ...withModes({ supply_forget: "enforced" }), undoable: ["supply_forget"] };
+  assert.equal(placeAction(coverSpec(listed, "supply_forget")), PLACES.FREE);
+  assert.deepEqual(checkSecondConfig(listed), []);
+  assert.equal(secondMode(listed, "supply_forget"), "enforced");
+  // Listed but left in shadow: still a shadow card, so the list alone frees nothing.
+  const shadowOnly = { ...structuredClone(matrix), undoable: ["supply_forget"] };
+  assert.equal(secondMode(shadowOnly, "supply_forget"), "shadow");
+  const d = fresh(shadowOnly).run("supply_forget", { id: "coffee" });
+  assert.equal(d.verdict, "confirm");
+  assert.equal(d.second?.shadow, "supply_forget");
+  // Enforced: the card goes to the check (no shadow tag); the delete is still a card until it passes.
+  const e = fresh(listed).run("supply_forget", { id: "coffee" });
+  assert.equal(e.verdict, "confirm");
+  assert.equal(e.second?.shadow, undefined);
+  assert.equal(e.second?.cover, "supply_forget");
+  // COVER itself is unchanged.
+  assert.equal(COVER.supply_forget.undo, false);
+});
+
+test("R7: the undoable list refuses kinds with no undo, unknown names and bad shapes", () => {
+  for (const name of ["project_start", "youtube_pack", "toolbox_install", "message"]) {
+    const errs = checkSecondConfig({ ...structuredClone(matrix), undoable: [name] });
+    assert.equal(errs.length, 1, name);
+    assert.match(errs[0], /has no undo/, name);
+    assert.equal(placeAction(coverSpec({ undoable: [name] }, name)), placeAction(COVER[name]), name);
+  }
+  assert.match(checkSecondConfig({ ...structuredClone(matrix), undoable: ["teleport"] })[0], /isn't a card kind/);
+  assert.match(checkSecondConfig({ ...structuredClone(matrix), undoable: [7] })[0], /isn't a card kind/);
+  assert.match(checkSecondConfig({ ...structuredClone(matrix), undoable: "supply_forget" })[0], /isn't a list/);
+  assert.deepEqual(checkSecondConfig({ undoable: "x", secondCheck: 5 }), ["undoable isn't a list", "secondCheck isn't an object"]);
+  // Not listed: enforcing it is still refused (the test above), and COVER's toString is no kind.
+  assert.equal(coverSpec(matrix, "toString"), undefined);
 });
 
 test("config: unknown kinds, bad values and bad shapes are refused", () => {
@@ -292,9 +329,12 @@ test("today: the cardless-push log is read only if there, and counts only today'
   const today = "2026-12-02";
   assert.equal(pushLine(undefined, { today }), "Pushes without a card: unknown (no push log configured).");
   assert.equal(pushLine({ missing: true }, { today }), "Pushes without a card: unknown (no push log yet).");
-  const rows = [{ at: "2026-12-02T09:00:00Z", by: "R3" }, { at: "2026-12-02T11:00:00Z", by: "standing grant" }, { at: "2026-12-02T12:00:00Z", by: "Adam's card" }, { at: "2026-12-01T09:00:00Z", by: "R3" }];
+  // The shape jorah-github really writes (private-push.js cardlessRecord).
+  const rec = (at, kind) => cardlessRecord({ kind, repo: "AdamHikl/arm", branch: "jorah/fix", project: "arm", head: "a".repeat(40), base: "b".repeat(40), files: ["x"], pr: kind === "pr" ? { number: 3, url: "https://github.com/AdamHikl/arm/pull/3" } : null, at: new Date(at) });
+  const rows = [rec("2026-12-02T09:00:00Z", "push"), rec("2026-12-02T11:00:00Z", "pr"), rec("2026-12-02T12:00:00Z", "push"), rec("2026-12-01T09:00:00Z", "push"),
+    { at: "2026-12-02T12:30:00Z", by: "Adam's card" }];
   const text = `${rows.map((r) => JSON.stringify(r)).join("\n")}\nnot json\n`;
-  assert.equal(pushLine({ text }, { today }), "Pushes without a card: 2 (1 line unreadable).");
+  assert.equal(pushLine({ text }, { today }), "Pushes without a card: 3 (2 pushes; 1 pull request; 2 lines unreadable).");
   assert.equal(pushLine({ text: "" }, { today }), "Pushes without a card: 0.");
   // A missing file through the plugin's own reader.
   const dir = mkdtempSync(join(tmpdir(), "jorah-guard-wide-push-"));

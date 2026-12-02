@@ -31,8 +31,8 @@
     "branch": {
       "type": "string",
       "maxLength": 100,
-      "pattern": "^jorah/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
-      "description": "The work line; always under jorah/, the only branches the GitHub App may write"
+      "pattern": "^jorah/(?!.*\\.\\.)(?!.*\\.lock$)[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$",
+      "description": "The work line; always under jorah/, the only branches the GitHub App may write. The same rule as plugins/jorah-github (private-push.js BRANCH plus github.js's .. and .lock checks): each part starts with a letter or digit, no .., no .lock at the end"
     },
     "stateDir": {
       "type": "string",

@@ -1,7 +1,7 @@
 {
   "id": "jorah-errands",
   "name": "Jorah errands",
-  "description": "Exact one-shot reminder jobs in Adam's time zone (reminder_job), price maths for any shopping comparison (price_compare), and a private record of things Adam buys again with run-out and reorder dates worked out in code (supply_list, supply_plan, supply_save, supply_forget). It sends nothing, schedules nothing itself and uses no network; its state stays on the PC, mode 700.",
+  "description": "Exact one-shot reminder jobs in Adam's time zone (reminder_job), price maths for any shopping comparison (price_compare), and a private record of things Adam buys again with run-out and reorder dates worked out in code (supply_list, supply_plan, supply_save, supply_forget, supply_restore). It sends nothing, schedules nothing itself and uses no network; its state stays on the PC, mode 700.",
   "categories": [
     "other"
   ],
@@ -12,7 +12,8 @@
       "supply_list",
       "supply_plan",
       "supply_save",
-      "supply_forget"
+      "supply_forget",
+      "supply_restore"
     ]
   },
   "activation": {
@@ -33,6 +34,12 @@
       "remindTime": {
         "type": "string",
         "description": "Default time of day for date reminders, HH:MM (09:00)"
+      },
+      "trashDays": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 90,
+        "description": "R7: days a forgotten supply stays in the trash (trash.json, mode 600) and supply_restore can put it back. Unset: supply_forget deletes for good, as before. Nothing purges the trash on a timer"
       }
     }
   }

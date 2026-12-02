@@ -7,7 +7,8 @@
 //
 // Pure, no dependencies, so a plugin can copy it into its own lib (plugins deploy as one folder and
 // can't import packages/). A copy must keep test/handoff.test.mjs passing against it.
-// NOT WIRED YET: 14-lanes.md section 7 says where the guard and the project runner call it.
+// jorah-guard keeps a byte-for-byte copy in plugins/jorah-guard/lib/handoff.js (its lanes test
+// checks the two match) and runs it in shadow on the cross-lane results (14-lanes.md section 7).
 
 export const CONTRACT = "jorah-handoff-v1";
 export const MAX_BYTES = 4096;

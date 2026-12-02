@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { MATRIX_TOOL_LISTS as SHADOW_TOOL_LISTS } from "../lib/lane-shadow.js";
 import {
   TRAITS, parseLanes, laneForJob, mayUseTool, laneHolds, freeTextMayEnter, isObservedPath, mayReadObserved, describeLane,
 } from "../lib/lanes.js";
@@ -26,7 +27,7 @@ const MATRIX_TOOL_LISTS = [
 ];
 const MATRIX_OTHER_LISTS = [
   "readActions", "memoryFiles", "rulesFiles", "selfFiles", "redLineFiles", "selfRepos", "siteAllowlist", "urlSources",
-  "consultTools", "consultBrowserActions", "urlCredentialParams", "consultAgents", "extensionAgents",
+  "consultTools", "consultBrowserActions", "urlCredentialParams", "consultAgents", "extensionAgents", "undoable",
 ];
 
 function knownTools() {
@@ -47,6 +48,16 @@ test("every list in the permission matrix is sorted into tools or other", () => 
   const lists = Object.entries(matrix).filter(([, v]) => Array.isArray(v)).map(([k]) => k);
   const unsorted = lists.filter((k) => !MATRIX_TOOL_LISTS.includes(k) && !MATRIX_OTHER_LISTS.includes(k));
   assert.deepEqual(unsorted, [], "a new list in config/permission-matrix.json: add it to MATRIX_TOOL_LISTS or MATRIX_OTHER_LISTS");
+});
+
+test("the guard's lane shadow knows the same matrix tool lists as this test", () => {
+  assert.deepEqual([...SHADOW_TOOL_LISTS].sort(), [...MATRIX_TOOL_LISTS].sort());
+});
+
+test("the guard's copy of the hand-off contract is byte for byte packages/contracts/lanes/handoff.mjs", () => {
+  const a = readFileSync(join(root, "packages", "contracts", "lanes", "handoff.mjs"));
+  const b = readFileSync(join(root, "plugins", "jorah-guard", "lib", "handoff.js"));
+  assert.ok(a.equals(b), "copy packages/contracts/lanes/handoff.mjs to plugins/jorah-guard/lib/handoff.js");
 });
 
 test("the checked-in registry loads, with every known tool in a lane or in noLane", () => {

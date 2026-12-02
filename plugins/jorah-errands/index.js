@@ -7,7 +7,8 @@
 //   supply_list    things Adam buys again (lenses, vitamins, filters, coffee...) and when each runs out
 //   supply_plan    what-if: "if I buy 2 boxes, when do I run out?", saved nothing
 //   supply_save    a new supply, a change, a purchase or a count; returns the reminder to (re)set
-//   supply_forget  deletes one supply's record
+//   supply_forget  deletes one supply's record (with trashDays set: moves it to the trash, R7)
+//   supply_restore puts a supply back from the trash (only with trashDays set)
 //
 // Guard rules (config/permission-matrix.json): the four reads are free; supply_save is free in Adam's
 // clean typed chat and a card with the exact fields after outside text or by voice; supply_forget is
@@ -21,8 +22,9 @@ import { compare, PriceError } from "./lib/prices.js";
 import { buildReminder, ReminderError, slug } from "./lib/reminder.js";
 import { Store, StoreError } from "./lib/store.js";
 import { applySave, plan, status, SupplyError } from "./lib/supplies.js";
+import { TrashError, trashDays, trashList, trashPut, trashTake, until } from "./lib/trash.js";
 
-export const TOOLS = ["reminder_job", "price_compare", "supply_list", "supply_plan", "supply_save", "supply_forget"];
+export const TOOLS = ["reminder_job", "price_compare", "supply_list", "supply_plan", "supply_save", "supply_forget", "supply_restore"];
 const EMPTY = { supplies: {} };
 const ID = { type: "string", maxLength: 40, description: "The supply's id as supply_list gives it, e.g. contact-lenses" };
 
@@ -30,7 +32,7 @@ const reply = (body) => ({ content: [{ type: "text", text: JSON.stringify(body) 
 const refuse = (reason) => reply({ status: "refused", reason });
 const unavailable = (reason) => reply({ status: "unavailable", reason });
 const firstLine = (e) => String(e?.message ?? e).split("\n")[0].slice(0, 200);
-const known = (e) => e instanceof SupplyError || e instanceof ReminderError || e instanceof PriceError;
+const known = (e) => e instanceof SupplyError || e instanceof ReminderError || e instanceof PriceError || e instanceof TrashError;
 
 /** Settings from plugins.entries.jorah-errands.config. */
 export function settings(cfg = {}) {
@@ -38,6 +40,9 @@ export function settings(cfg = {}) {
     stateDir: typeof cfg.stateDir === "string" && cfg.stateDir.startsWith("/") ? cfg.stateDir : "/home/jorah/.jorah-errands",
     timeZone: isTimeZone(cfg.timeZone) ? cfg.timeZone : "Europe/Bratislava",
     remindTime: isTime(cfg.remindTime) ? cfg.remindTime : "09:00",
+    // R7: days a forgotten supply stays restorable. Unset (the default): supply_forget deletes for
+    // good, as before, and supply_restore refuses.
+    trashDays: trashDays(cfg.trashDays),
   };
 }
 
@@ -250,20 +255,58 @@ export function register(api, { now = () => new Date() } = {}) {
     name: "supply_forget",
     label: "Forget a supply",
     catalogMode: "direct-only",
-    description: "Deletes one supply's record for good (Adam asked). Its reorder reminder, if one is waiting, stays in automations: remove it there with the key this returns.",
+    description: s.trashDays
+      ? `Removes one supply's record (Adam asked). It goes to the trash for ${s.trashDays} days first: supply_restore puts it back. Its reorder reminder, if one is waiting, stays in automations: remove it there with the key this returns.`
+      : "Deletes one supply's record for good (Adam asked). Its reorder reminder, if one is waiting, stays in automations: remove it there with the key this returns.",
     parameters: { type: "object", additionalProperties: false, required: ["id"], properties: { id: ID } },
     async execute(_id, p = {}) {
       try {
+        const sup = read().supplies[p.id];
+        if (!sup) throw new SupplyError(`no supply ${String(p.id).slice(0, 40)}`);
+        // The trash copy is written before the live record changes: a failure in between leaves the
+        // supply in both places, never in neither.
+        const kept = s.trashDays ? trashPut(store, { kind: "supply", id: sup.id, record: sup, now: now() }) : null;
         const gone = store.update("supplies", EMPTY, (data) => {
-          const sup = data.supplies[p.id];
-          if (!sup) throw new SupplyError(`no supply ${String(p.id).slice(0, 40)}`);
+          const cur = data.supplies[p.id];
+          if (!cur) throw new SupplyError(`no supply ${String(p.id).slice(0, 40)}`);
           delete data.supplies[p.id];
-          return sup;
+          return cur;
         });
-        api.logger.info(`jorah-errands: supply ${gone.id} forgotten`);
-        return reply({ status: "forgotten", id: gone.id, reminder_key: `jorah:restock:${gone.id}`, note: "if a reorder reminder is waiting, remove it with automations (list, then remove the job with this key)" });
+        api.logger.info(`jorah-errands: supply ${gone.id} ${kept ? "moved to the trash" : "forgotten"}`);
+        const undo = kept ? { trash: { n: kept.n, until: until(kept.at, s.trashDays) }, undo: "supply_restore with this id puts it back" } : {};
+        return reply({ status: "forgotten", id: gone.id, ...undo, reminder_key: `jorah:restock:${gone.id}`, note: "if a reorder reminder is waiting, remove it with automations (list, then remove the job with this key)" });
       } catch (e) {
         return failed(e, "supply_forget");
+      }
+    },
+  });
+
+  api.registerTool({
+    name: "supply_restore",
+    label: "Restore a supply",
+    catalogMode: "direct-only",
+    description: "Puts a forgotten supply back from the trash (R7 undo), by its id; with no id, lists what the trash holds. Only when the errands trash is on (trashDays). It doesn't bring back a reorder reminder: set one again with supply_save's answer.",
+    parameters: { type: "object", additionalProperties: false, properties: { id: ID } },
+    async execute(_id, p = {}) {
+      try {
+        if (!s.trashDays) return refuse("the trash is off (trashDays unset), so a forgotten supply can't be restored");
+        if (p.id === undefined) return reply({ status: "trash", days: s.trashDays, supplies: trashList(store, { kind: "supply", days: s.trashDays }) });
+        const id = String(p.id).slice(0, 40);
+        if (read().supplies[id]) throw new SupplyError(`a supply ${id} exists already; nothing restored`);
+        const listed = trashList(store, { kind: "supply", days: s.trashDays }).find((e) => e.id === id);
+        if (!listed) throw new TrashError(`nothing in the trash for ${id}`);
+        const full = store.read("trash", { entries: [] }).entries.find((e) => e?.n === listed.n);
+        // Back into the live record first, then out of the trash: a failure in between leaves it in
+        // both places.
+        store.update("supplies", EMPTY, (data) => {
+          if (data.supplies[id]) throw new SupplyError(`a supply ${id} exists already; nothing restored`);
+          data.supplies[id] = full.record;
+        });
+        trashTake(store, { kind: "supply", n: listed.n });
+        api.logger.info(`jorah-errands: supply ${id} restored from the trash`);
+        return reply({ status: "restored", id, supply: status(full.record, ctx()), note: "a reorder reminder isn't restored: set it again if Adam wants one" });
+      } catch (e) {
+        return failed(e, "supply_restore");
       }
     },
   });

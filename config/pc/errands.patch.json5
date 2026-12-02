@@ -1,5 +1,5 @@
 // Errands (docs/runbooks/errands.md): plugins/jorah-errands. DRAFT: not applied.
-// scripts/pc/install-errands.sh applies it, after linking the plugin, adding its six tools to main's
+// scripts/pc/install-errands.sh applies it, after linking the plugin, adding its seven tools to main's
 // live tool list and price_compare to deep's (never a fixed copy of either list here), and adding
 // the plugin to plugins.allow. The guard needs this commit's permission-matrix.json (it reads it at
 // start, so the script restarts the Gateway).

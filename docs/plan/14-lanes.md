@@ -144,7 +144,7 @@ What changes for the room to work this way (none of it done, each a patch for Ad
 
 ## 6. Corrections to `13-autonomy.md` §10.2 R5
 
-For the parent session to apply. This session doesn't edit 13.
+For the parent session to apply. This session doesn't edit 13. **Applied:** all four are in `13-autonomy.md` §10.2 R5 (2026-12-02).
 
 1. **The Private row says outside text "No".** Mail, calendar invites, contacts, signed-in sites and video transcripts are other people's text. Private holds **outside text and private data, no way out**. That is still two, and the registry declares it that way. The row's "none connected yet" is also stale for sites: `reader-site` is in use (`site-reader.patch.json5`).
 2. **The Research row's way out is "Named sites, read only".** Today's web tools aren't limited to named sites: `web_fetch` takes any public URL under the guard's URL rule, and `web_search` takes any query under `searchQueryMaxChars`. Say "web requests under the URL rule and the search length cap", or make named sites a goal with its own wiring.
@@ -179,6 +179,15 @@ Calls, in order:
 5. **Hand-offs.** On the tool results that cross lanes (`coding_job_status`, `project_status`, `project_task_result`, and a future publish tool's input), run `validateHandoff`. Refuse a result that fails it: the orchestrator shows "unknown" instead. That is in `after_tool_call` for results and `before_tool_call` for publish inputs.
 6. **Observed files.** On `read` (and `edit` and `apply_patch`) of a path where `isObservedPath` is true, block unless `mayReadObserved(registry, lane)`. A read the guard allows from such a path also marks the session tainted (`state.markTainted`), as a web read does.
 7. **`/jorah-today`.** `describeLane` gives the one-line lane label for a session, for `today.js` (WS2).
+
+**As wired (2026-12-02, `plugins/jorah-guard/lib/lane-shadow.js`, shadow only, source and unit tests):**
+
+- `lanesFile` has no default: unset, nothing runs and nothing is logged, so today's behaviour is unchanged. Set, it is read once at start.
+- A refused file logs one warning and no per-call rows; `/jorah-today` says the lane rule would block every call. In shadow that is said, not done.
+- Steps 3 to 6 run as checks that add a log row (`verdict: "lane"`) beside the guard's own verdict, which is decided as before. `/jorah-today` counts them by rule: `tool`, `brief`, `observed`, `handoff`, `unknown-lane`.
+- The job kind comes from `jobKind()` in `policy.js`, which reads a cron or heartbeat trigger from `run`, not `ctx`.
+- Not done in shadow: step 6's taint on an observed read (it would change the verdict), and publish inputs in step 5 (no publish tool exists yet).
+- `lib/handoff.js` is a byte-for-byte copy of `packages/contracts/lanes/handoff.mjs`; `lanes.test.js` fails if they differ.
 
 ## 8. Can OpenClaw's sandbox give each lane its own network reach?
 

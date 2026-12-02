@@ -5,6 +5,8 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { classify } from "./policy.js";
 import { locate } from "./memory.js";
+import { ownerLine } from "./owner-book.js";
+import { laneLines } from "./lane-shadow.js";
 
 const TAIL_BYTES = 4 * 1024 * 1024;
 
@@ -56,6 +58,7 @@ const REVERSAL = {
   project_task_result: "ask Jorah to correct the task's result",
   project_start: "ask Jorah to pause the project",
   supply_save: "ask Jorah to remove or correct the supply record",
+  supply_restore: "ask Jorah to delete the supply record again (supply_forget)",
   youtube_pack: "ask Jorah to delete the pack it saved",
 };
 const LEDGER_CLASSES = ["schedule", "ownWordsWrite", "localWrite"];
@@ -117,6 +120,8 @@ export function dayEntries(tail, { now = Date.now(), timeZone = "Europe/Bratisla
   const refs = new Map();
   const outcomes = new Map();
   const shadows = new Map();
+  const owners = [];
+  const lanes = [];
   for (const line of String(tail?.text ?? "").split("\n")) {
     if (!line.trim()) continue;
     let e;
@@ -126,10 +131,12 @@ export function dayEntries(tail, { now = Date.now(), timeZone = "Europe/Bratisla
     if (e.verdict === "ref" && typeof e.call === "string") { refs.set(e.call, e.ref); continue; }
     if (e.verdict === "outcome" && typeof e.cardId === "string") { outcomes.set(e.cardId, e.outcome); continue; }
     if (e.verdict === "shadow" && typeof e.cardId === "string") { shadows.set(e.cardId, e); continue; }
+    if (e.verdict === "owner") { owners.push(e); continue; }
+    if (e.verdict === "lane") { lanes.push(e); continue; }
     if (!["allow", "confirm", "block"].includes(e.verdict)) continue;
     entries.push(e);
   }
-  return { today, entries, refs, unreadable, outcomes, shadows };
+  return { today, entries, refs, unreadable, outcomes, shadows, owners, lanes };
 }
 
 // Cards and the second check beside Adam (R6). cards: today's confirm rows. A count with no source
@@ -175,36 +182,44 @@ export function cardLines(cards, { outcomes = new Map(), shadows = new Map() } =
   return lines;
 }
 
-// Pushes jorah-github made with no card (R3), from its push log: JSON lines with an ISO "at" (or
-// "ts"). pushes: readTail() of that file, { missing: true }, or undefined when none is configured.
-// A row whose "by" is "Adam's card" was a card, so it isn't counted.
+// Pushes and pull requests jorah-github made with no card (R3), from its cardless log
+// (plugins/jorah-github private-push.js cardlessRecord): one JSON line each,
+// { v: 1, at: ISO, kind: "push" | "pr", rule: "R3", repo, branch, project, head, base, files, pr }.
+// pushes: readTail() of that file, { missing: true }, or undefined when none is configured. A line
+// of any other shape is counted as unreadable, never as a push.
 export function pushLine(pushes, { today, timeZone = "Europe/Bratislava" }) {
   if (pushes === undefined || pushes === null) return "Pushes without a card: unknown (no push log configured).";
   if (pushes.missing) return "Pushes without a card: unknown (no push log yet).";
-  let n = 0;
+  let push = 0;
+  let pr = 0;
   let bad = 0;
   for (const line of String(pushes.text ?? "").split("\n")) {
     if (!line.trim()) continue;
     let r;
     try { r = JSON.parse(line); } catch { bad++; continue; }
-    const at = Date.parse(r?.at ?? r?.ts);
-    if (Number.isNaN(at)) { bad++; continue; }
-    if (localDate(at, timeZone) !== today || r.by === "Adam's card") continue;
-    n++;
+    const at = Date.parse(r?.at);
+    if (r?.v !== 1 || r.rule !== "R3" || (r.kind !== "push" && r.kind !== "pr") || Number.isNaN(at)) { bad++; continue; }
+    if (localDate(at, timeZone) !== today) continue;
+    if (r.kind === "pr") pr++;
+    else push++;
   }
-  const notes = [pushes.cut ? "only the end of the log was read" : "", bad ? `${bad} line${bad === 1 ? "" : "s"} unreadable` : ""].filter(Boolean);
+  const n = push + pr;
+  const split = n ? [`${push} push${push === 1 ? "" : "es"}`, `${pr} pull request${pr === 1 ? "" : "s"}`] : [];
+  const notes = [...split, pushes.cut ? "only the end of the log was read" : "", bad ? `${bad} line${bad === 1 ? "" : "s"} unreadable` : ""].filter(Boolean);
   return `Pushes without a card: ${n}${notes.length ? ` (${notes.join("; ")})` : ""}.`;
 }
 
-export function summarizeDay(tail, { matrix, now = Date.now(), timeZone = "Europe/Bratislava", memory, readFile, pushes } = {}) {
+export function summarizeDay(tail, { matrix, now = Date.now(), timeZone = "Europe/Bratislava", memory, readFile, pushes, owner, lanes: laneStatus } = {}) {
   if (!tail || tail.missing) return "No decision log yet, so what Jorah did today is unknown.";
   if (!matrix) return "The permission list is unreadable, so today's log can't be sorted.";
-  const { today, entries, refs, unreadable, outcomes, shadows } = dayEntries(tail, { now, timeZone });
+  const { today, entries, refs, unreadable, outcomes, shadows, owners, lanes } = dayEntries(tail, { now, timeZone });
+  // R1 and R5 in shadow: nothing printed while they are off, so the summary reads as before.
+  const shadowLines = [...ownerLine(owners, owner), ...laneLines(lanes, laneStatus)];
   const head = `Today (${today}), from the guard's log:`;
   const notes = [];
   if (tail.cut && entries.length > 0) notes.push("Only the last 4 MB of the log were read, so earlier calls today may be missing.");
   if (unreadable > 0) notes.push(`${unreadable} log line${unreadable === 1 ? "" : "s"} couldn't be read.`);
-  if (entries.length === 0) return [head, "Nothing logged today.", pushLine(pushes, { today, timeZone }), ...notes].join("\n");
+  if (entries.length === 0) return [head, "Nothing logged today.", pushLine(pushes, { today, timeZone }), ...shadowLines, ...notes].join("\n");
 
   const allowed = entries.filter((e) => e.verdict === "allow");
   const alone = allowed.filter((e) => e.readAction !== true && WRITES.some(([c]) => classify(matrix, e.tool) === c));
@@ -226,6 +241,7 @@ export function summarizeDay(tail, { matrix, now = Date.now(), timeZone = "Europ
   lines.push(cards.length ? `Cards shown: ${cards.length} (${listed(countBy(cards, (e) => e.tool))}).` : "Cards shown: 0.");
   lines.push(...cardLines(cards, { outcomes, shadows }));
   lines.push(pushLine(pushes, { today, timeZone }));
+  lines.push(...shadowLines);
   const blocks = entries.filter((e) => e.verdict === "block");
   lines.push(blocks.length ? `Blocked: ${blocks.length} (${listed(countBy(blocks, (e) => e.tool))}).` : "Blocked: 0.");
   lines.push(`By agent: ${listed(countBy(entries, (e) => e.agent ?? "unknown"), 5)}.`);

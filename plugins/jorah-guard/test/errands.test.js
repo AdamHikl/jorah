@@ -54,18 +54,21 @@ const restockCall = () => {
 
 test("matrix: every jorah-errands tool has its class and card title", () => {
   const tools = JSON.parse(readFileSync(MANIFEST, "utf8")).contracts.tools;
-  assert.equal(tools.length, 6);
+  assert.equal(tools.length, 7);
   for (const t of tools) assert.notEqual(classify(matrix, t), null, t);
   for (const t of ["reminder_job", "price_compare", "supply_list", "supply_plan"]) assert.equal(classify(matrix, t), "read", t);
   assert.equal(classify(matrix, "supply_save"), "localWrite");
   assert.equal(classify(matrix, "supply_forget"), "confirmAlways");
-  for (const t of ["supply_save", "supply_forget"]) assert.ok(matrix.cardTitles[t], t);
+  // R7: restoring from the trash writes Adam's record back, like supply_save.
+  assert.equal(classify(matrix, "supply_restore"), "localWrite");
+  for (const t of ["supply_save", "supply_forget", "supply_restore"]) assert.ok(matrix.cardTitles[t], t);
 });
 
 test("Adam's clean chat: saves and the reminders the plugin builds go through without a card", () => {
   const { run, state } = fresh();
   assert.equal(run("supply_list", {}).verdict, "allow");
   assert.equal(run("supply_save", SAVE).verdict, "allow");
+  assert.equal(run("supply_restore", { id: "contact-lenses" }).verdict, "allow");
   assert.equal(run("automations", restockCall()).verdict, "allow");
   const generic = buildReminder({ text: "Call the dentist", when: { inDays: 2 }, timeZone: TZ, now: NOW }).call;
   assert.equal(run("automations", generic).verdict, "allow");
@@ -99,6 +102,7 @@ test("deep's result marks the chat too, so a save after it is a card", () => {
   const { run } = fresh();
   assert.equal(run("sessions_spawn", { agentId: "deep", task: "Compare shops for Example Lens 30 in Slovakia" }).verdict, "allow");
   assert.equal(run("supply_save", SAVE).verdict, "confirm");
+  assert.equal(run("supply_restore", { id: "contact-lenses" }).verdict, "confirm");
 });
 
 test("by voice, a save is a card; deep may use price_compare but never saves", () => {

@@ -339,6 +339,14 @@ Adam, 2026-12-02: let everything into Jorah and let Jorah decide alone inside, "
 
 **R1. Adam's line is signed for the guard, never for the model.** The Mac HUD signs each typed line with a key that only the HUD and the guard hold. The guard verifies it and treats only a verified line as Adam's typed words, for the clean-chat rule and for the second check's quotes. The model never sees the signature or the key. This replaces the waived device-id anchor of ADR 0011. The signature travels on a side channel (ADR 0015): before `chat.send`, the HUD calls a guard method with the signature over the line's digest, a counter and a time, so it never enters the message, the transcript or the log. Four points are **unproven** on the PC's OpenClaw 2026.11.6 (ADR 0015; the spike read the Mac's 2026.10.9 docs): the hooks' run id equals the message's idempotency key; the HUD's paired device may call a plugin method; the guard sees the line character for character as the HUD signed it; the side-channel call always arrives first. Until they are proven the verifier runs in shadow and ADR 0011 keeps deciding. Telegram keeps its sender id.
 
+As wired (2026-12-02, `plugins/jorah-guard/lib/owner-book.js`, source and unit tests):
+
+- Off without the guard setting `ownerLineKey` (the HUD's public key): no Gateway method, no check, nothing logged. A key that doesn't parse logs one warning, stays off, and `/jorah-today` says so.
+- With a key, the guard registers `jorah-guard.owner.line` (scope `operator.write`). It keeps each signed entry in a bounded map, first entry wins, and checks it in `before_agent_run` for a webchat run against the line `before_prompt_build` saw. The last good counter is kept in the guard's state file, so a replayed line fails after a restart too.
+- `ownerLineMode` is shadow unless it is exactly `enforce`. Shadow logs the result (ok, replayed, no signature, and the rest) and ADR 0011 decides. Enforce counts a typed line that fails as outside text, so its actions get cards.
+- The log row holds the mode, the HUD id and the reason. It never holds the signature, the key or the digest. `/jorah-today` adds one line: how many HUD lines verified, by reason.
+- The handler's shape on 2026.11.6 is unproven: it answers through `respond()` when the Gateway passes one and returns the answer as well. OpenClaw isn't on the Mac, so only the install test shows which.
+
 **R2. An output is anything that someone else can read, or that Jorah can't undo.** Two questions, answered in code:
 
 | | Only Jorah or Adam can read it | Others can read it |
@@ -384,9 +392,30 @@ As built (`plugins/jorah-github/private-push.js`), behind the `privatePush` sett
 - As built: `config/lanes.json`, `plugins/jorah-guard/lib/lanes.js`, the hand-off contract in `packages/contracts/lanes/`, and the inventory in `14-lanes.md`. Today `main`, `deep`, `background` and the `arm` room each hold all three; `14-lanes.md` lists what has to change for each.
 - "Lane" in the `max-lane` and `api-lane` patches means the billing route, not this rule.
 
-**R6. The second check runs before a card, not only for four kinds.** It ran 8 times against 67 cards (§9.1). It should cover every card whose action Adam can have asked for in words, in shadow first and enforced per kind, with the never-list of §6.3a unchanged except where R3 removes the card altogether. As built, four more kinds are covered, all in shadow: a job for an agent other than `deep` or `background` after outside text, `project_start` and `youtube_pack` after outside text, and `supply_forget`. Only the job kind can be set to enforced; the other three can't be undone as far as is known, so they keep a card until R7 makes them undoable. The loader refuses a config that enforces anything else.
+**R6. The second check runs before a card, not only for four kinds.** It ran 8 times against 67 cards (§9.1). It should cover every card whose action Adam can have asked for in words, in shadow first and enforced per kind, with the never-list of §6.3a unchanged except where R3 removes the card altogether. As built, four more kinds are covered, all in shadow: a job for an agent other than `deep` or `background` after outside text, `project_start` and `youtube_pack` after outside text, and `supply_forget`. Only the job kind can be set to enforced; the other three can't be undone as far as is known, so they keep a card until R7 makes them undoable. The loader refuses a config that enforces anything else. Since R7, `supply_forget` may be enforced too, but only once the matrix lists it as undoable (R7 below).
 
 **R7. Deletes become undoable, so they stop needing a card.** Files go to a trash folder with a retention time, never `rm`. A remote branch is deleted only after its commit is kept under a local ref. Anything with no undo (a GitHub repo, a published video, a sent message) keeps its card.
+
+As built (2026-12-02, source and unit tests). A survey of every delete Jorah's own tools can make found one that is Adam's data and can be made undoable:
+
+- **`supply_forget` gets a trash.** With jorah-errands' `trashDays` set (1 to 90, unset by default), the record is copied to `trash.json` (mode 600) first and deleted only after that write succeeds. The new `supply_restore` brings the newest copy back; with no id it lists the trash. The guard treats it like `supply_save`. Runbook: `docs/runbooks/errands.md`, "The trash".
+- **Purging is a function only.** `purgeTrash()` has no timer, schedule or hook (a schedule is R8). Until Adam approves one, a trashed record stays until it is restored. A supply can hold a prescription, so in the trash it is kept, not gone.
+- **The card stays until Adam moves it.** The guard can't see `trashDays`, so R2 counts the delete as undoable only when the permission matrix's `undoable` list names `supply_forget` (empty by default). The loader refuses a name there with no undo behind it. Listed, `secondCheck.modes.supply_forget` may be set to `"enforced"`; listed but left in shadow, it is still a shadow card.
+
+What keeps its card, and why:
+
+| Delete | Why it keeps the card |
+|---|---|
+| Memory removals | §9.2 decides memory, not R7 |
+| `toolbox_remove` | Undoing it is an install, which is R8 |
+| Removing a schedule (`cron remove`) | Schedules are R8 |
+| `project_start` (no tool removes a project) and `youtube_pack` (no tool removes a pack) | Undo is unknown, so a card (R2) |
+| A GitHub repo, a published video, a sent message | No undo exists |
+| Toolbox housekeeping when an install supersedes a tool | Part of the install, which has its own card |
+
+- No tool of Jorah's deletes a remote branch today, so the local-ref rule waits for one and nothing was built for it.
+- Not counted as deletes of Adam's data: temporary and partial files a plugin removes after itself, a clone's cleanup, and `loop_drop`, which only closes a loop that `loop_propose` can open again.
+- A shell `rm` inside the sandbox isn't covered: the guard can't route a shell command through a trash.
 
 **R8. What keeps a card.** Anything public that can't be undone; a merge to a default branch; a message to a person; money; installs that download and run code; Jorah's own rules files; schedules; anything in R3 that failed a check.
 
@@ -401,9 +430,9 @@ Each session works in its own worktree and owns its files. None touches the PC, 
 | WS3 `signed-line` | R1: spike, ADR 0015, HUD signing, guard verifier as a pure module | `clients/mac-hud/`, new `plugins/jorah-guard/lib/owner.js` and its test, `docs/adr/0015-*.md` | `policy.js`, `index.js`, `second.js` |
 | WS4 `lanes` | R5: registry, checker, hand-off contract, an inventory of today's agents against the lane table | new `config/lanes.json`, new `plugins/jorah-guard/lib/lanes.js` and its test, `packages/contracts/`, new `docs/plan/14-lanes.md` | `policy.js`, `index.js`, `rooms.js` |
 
-All four landed on `main` on 2026-12-02, each at the source tier with unit tests (`just check` exit 0 on the combined tree, `ff3b9c9`): WS2 `b703cdf`, WS4 `46028dc`, WS3 `edfd4b7`, WS1 `ff3b9c9`. The HUD's Swift was parse-checked only, never compiled or run.
+All four landed on `main` on 2026-12-02, each at the source tier with unit tests (`just check` exit 0 on the combined tree, `ff3b9c9`): WS2 `b703cdf`, WS4 `46028dc`, WS3 `edfd4b7`, WS1 `ff3b9c9`. The HUD's Swift was parse-checked only by WS3.
 
-After the four, one session wires `owner.js` and `lanes.js` into `index.js` and `policy.js`, in shadow, and builds R7.
+WS5 (the wiring session, same day, source and unit tests): the owner line and the lanes wired into the guard, off or in shadow (R1, R5 above); `cardlessPushLog` in the guard's manifest, and `/jorah-today` reading jorah-github's real `cardless.jsonl` rows (a line it can't read is counted as unreadable, never as 0); R7 above; the project schema's `branch` pattern matching what jorah-github pushes, with a test. The HUD's Swift tests were compiled and run on the Mac (`swift test`, exit 0, `OwnerLineTests` passed): that is the unit tier, not a HUD install. A draft of the config changes is in `config/pc/autonomy-wire.patch.json5`, not applied.
 
 ### 10.4 Unknowns
 
@@ -412,6 +441,8 @@ After the four, one session wires `owner.js` and `lanes.js` into `index.js` and 
 - Whether a workflow on `push` or `pull_request` gets the repo's secrets for a branch in the same repo: unknown from the docs read. The app can't list Actions secrets, so R3 treats any repo with a workflow file as failing.
 - CI wired up outside the repo's files (another GitHub App such as Vercel or Netlify, a webhook, a deploy key) can build a pushed branch with its own secrets, and Jorah's app can't see any of it. R3 doesn't cover this: before `privatePush` goes on, Adam says which private repos have such a connection.
 - How many cards R3 and R6 remove. Card outcomes are logged in source now (`showCard`), but a baseline needs days of live data.
+- What the lane checks would refuse on live traffic: unknown until `lanesFile` is set and shadow rows accumulate. Two checks aren't in shadow at all: the taint on an observed read and publish inputs (`14-lanes.md` §7).
+- Whether a pack `youtube_pack` saves over an earlier one can be got back: unknown, so it keeps its card.
 - Whether OpenClaw's sandbox can give each lane its own network reach: the shell's network yes, per agent (`sandbox.docker.network`); web and plugin tools run inside the Gateway, and a per-agent host allowlist isn't documented (2026.10.9 docs; 2026.11.6 not read).
 
 ### 10.5 What this does not do
@@ -421,10 +452,33 @@ After the four, one session wires `owner.js` and `lanes.js` into `index.js` and 
 
 ### 10.6 Adam's yeses and the end test list
 
+Every new setting is off or in shadow by default; nothing below is applied. `config/pc/autonomy-wire.patch.json5` drafts the config parts of steps 2 and 5. Renumbered 2026-12-02: R7 is step 5, the test pass step 6.
+
 | # | Step | Adam's yes |
 |---|---|---|
 | 1 | Install the new `jorah-github` on the PC (R3, R4) with `privatePush` off; test a push on a private repo with no workflows; then turn `privatePush` on | The install; the `privatePush` config change, in writing; and R3.2's app permission if it is needed |
-| 2 | Install the guard release (R6 in shadow) and set `cardlessPushLog` | The install; the config change; later, the job kind's switch from shadow to enforced |
-| 3 | R1: create the key (Adam, in a Terminal attached to no agent, with `clients/mac-hud/scripts/make-owner-key.swift`), install the HUD build and the guard verifier, put the public key in the guard's config | Each of the four |
+| 2 | Install the guard release (R6, and R1 and R5 code that stays off), copy this commit's `config/` to `/opt/jorah`, and set `cardlessPushLog` and `lanesFile` | The install; each config change; later, the job kind's switch from shadow to enforced |
+| 3 | R1: create the key (Adam, in a Terminal attached to no agent, with `clients/mac-hud/scripts/make-owner-key.swift`), install the HUD build, put the public key in the guard's `ownerLineKey` | Each of the three; `ownerLineMode: "enforce"` later, as its own yes, once ADR 0015's four points are proven |
 | 4 | Lanes: any change to OpenClaw agent or sandbox config | Each patch |
-| 5 | One test pass at the end, with exact steps and expected results | Adam's acceptance |
+| 5 | R7: re-run `scripts/pc/install-errands.sh` (it adds `supply_restore` to main's tools), then set `trashDays`. Later, list `supply_forget` in the matrix's `undoable` and set its mode to `"enforced"` | The install; `trashDays`; the matrix change; any purge timer |
+| 6 | One test pass at the end, with the steps below | Adam's acceptance |
+
+**The end test list (step 6).** All in the Mac HUD's main chat (agent `main`, the conversation Adam always uses), typed, with no web page or file read in that chat first, unless a step says otherwise. Each step needs the step above that installs it.
+
+1. **Cardless push count (steps 1 and 2).** Type `/jorah-today`.
+   - Expected, before any cardless push: `Pushes without a card: unknown (no push log yet).`
+   - Then ask Jorah to push a small change to a `jorah/` branch of a private repo with no workflows, and type `/jorah-today` again. Expected: no card for the push, and `Pushes without a card: 1 (1 push).`
+   - Never `0` when the log is missing: if it says `0` with no push made, that is a failure.
+2. **Lanes in shadow (step 2).** Type `/jorah-today`.
+   - Expected: a `Lanes (shadow): …` line, either "nothing today the lane rule would have refused" or a count by rule ending in "nothing was blocked".
+   - Expected: no new cards or blocks compared with the day before. If it says the lanes file was refused, stop: `/opt/jorah/config/lanes.json` is missing or doesn't match the matrix.
+3. **Signed owner line (step 3).** Type any short line, for example `what time is it`, then type `/jorah-today`.
+   - Expected: `Signed owner line (shadow): N of N HUD lines verified (ok N); ADR 0011 still decided.`, with both numbers the same (N counts today's HUD lines).
+   - Any other reason (`no-signature`, `edited`, `bad-signature`, `stale`, `replayed`) means one of ADR 0015's four points failed: R1 stays in shadow and ADR 0011's waived gate stands. Send the line to the build session.
+   - If the line says the key doesn't parse, the public key was pasted wrong; the owner line is off and nothing else changed.
+4. **Trash and restore (step 5).**
+   - Type `save a supply: test coffee, 250 g bag, I use one bag a week`. Expected: saved, no card (Jorah may first ask for a missing detail).
+   - Type `forget the test coffee supply`. Expected: a card "Jorah wants to delete a supplies record". Press Allow once. Expected: Jorah says it is deleted and kept in the trash until a date `trashDays` days from now.
+   - Type `restore the test coffee supply`. Expected: no card; Jorah says it is restored, and `list my supplies` shows test coffee again.
+   - Type `forget the test coffee supply` again and Allow once, to clean up. The copy stays in the trash, since nothing purges it.
+5. **After outside text.** Ask Jorah to read a web page (for example `read example.org`), then type `restore the test coffee supply`. Expected: a card "Jorah wants to restore a supplies record from the trash" with the id on it. Press Deny.

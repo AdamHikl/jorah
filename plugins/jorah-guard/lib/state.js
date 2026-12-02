@@ -197,6 +197,23 @@ export class GuardState {
     return this.data.parents[childKey] ?? null;
   }
 
+  // The signed owner line's counter (R1, ADR 0015): the highest the guard has accepted, kept in
+  // taint.json so a Gateway restart can't let an old line be replayed. Undefined before the first.
+  // Throws when the state is unreadable: then a replay can't be ruled out.
+  ownerCounter() {
+    if (this.broken) throw new Error(this.broken);
+    const n = this.data.owner?.counter;
+    return Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+  }
+
+  setOwnerCounter(n) {
+    if (!Number.isSafeInteger(n) || n < 0) throw new Error("bad owner counter");
+    const cur = this.ownerCounter();
+    if (cur !== undefined && n <= cur) return;
+    this.data.owner = { counter: n };
+    this.persist();
+  }
+
   // A coding job (an ACP spawn) this chat started, with the folder it works in and the chat's
   // session at the time (Adam, 2026-12-02: "make (a)": follow-ups to its own coding job). Recorded
   // only from the spawn's own result in after_tool_call, never from a tool's arguments.

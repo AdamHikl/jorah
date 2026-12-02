@@ -8,14 +8,23 @@ So the pieces are general. Lenses are the first use.
 |---|---|---|
 | `reminder_job` | `plugins/jorah-errands` | The exact `automations` call for **any** one-shot reminder: a date, "in 3 days", "in 20 minutes", "a month before 14 May". Code does the date, weekday, daylight saving and UTC. Jorah's rules now use it for every reminder, not only restocking |
 | `price_compare` | same | Per unit, per month at Adam's rate of use, and a period's total with shipping and the free-shipping threshold, for any shopping comparison. Unknown prices and shipping stay unknown |
-| `supply_list`, `supply_plan`, `supply_save`, `supply_forget` | same | A private record of anything Adam buys again (lenses, vitamins, filters, coffee, a yearly renewal), with run-out and reorder dates worked out in code |
+| `supply_list`, `supply_plan`, `supply_save`, `supply_forget`, `supply_restore` | same | A private record of anything Adam buys again (lenses, vitamins, filters, coffee, a yearly renewal), with run-out and reorder dates worked out in code. With `trashDays` set, a deleted record goes to a trash first and `supply_restore` brings it back (see "The trash" below) |
 | Shopping rules | `workspace/AGENTS.md`, "Shopping and Things Adam Buys Again" | Main hands comparisons to `deep`, keeps health details out of briefs and searches, passes prices on with shop, link and date, never orders |
 | Research rules | `workspace-deep/AGENTS.md`, "Shopping research" | Shops that deliver to Slovakia, each page read the same day, sums through `price_compare`, product facts from the maker's page, a fitting or prescription said plainly |
-| Guard rules | `config/permission-matrix.json`, `errands` | The four reads are free; `supply_save` is free in Adam's clean typed chat and a card after outside text or by voice; `supply_forget` is always a card |
+| Guard rules | `config/permission-matrix.json`, `errands` | The four reads are free; `supply_save` is free in Adam's clean typed chat and a card after outside text or by voice; `supply_forget` is always a card; `supply_restore` is treated like `supply_save` |
 
 **2026-11-22, issues #13 and #15 (source and unit tests only, not deployed):** links `deep` finds with `web_search`, `web_fetch` or its browser now count as seen in the chat that asked it, so shop links reach Telegram instead of "[link removed]" (still only links that pass link hygiene, never one the model wrote). A link a search returned may be up to 1000 characters after outside text (`urlSeenMaxChars`); a link nobody gave keeps the 250 limit. `deep` may use a read-only browser for shops that load prices with JavaScript (open, navigate, snapshot, text, screenshot; no clicking or typing): the guard rule ships with the guard, and `config/pc/deep-browser.patch.json5` adds `browser` to `deep`'s tools on Adam's yes, after the guard. Main saves to the supplies record before asking `deep`, so a clean chat needs no card for it.
 
 `lib/dates.js`, `lib/reminder.js` and `lib/prices.js` don't depend on OpenClaw or on supplies, so a later feature (a warranty or passport reminder, a subscription renewal, the calendar at M4) can reuse them as they are.
+
+## The trash (R7, 2026-12-02, source and unit tests only)
+
+Off by default: `supply_forget` deletes for good, as before. With the plugin setting `trashDays` (a whole number from 1 to 90) set:
+
+- `supply_forget` copies the record to `trash.json` (mode 600, in the same 700 state folder) first, and deletes the live record only after that write succeeds. Its reply says until when the copy is kept.
+- `supply_restore` with an `id` puts the newest trashed copy back. It refuses if a record with that id exists again (correct that one with `supply_save`). With no `id`, it lists what the trash holds, without the records.
+- Nothing purges the trash on its own. `purgeTrash()` in `lib/trash.js` is a function only; until Adam approves a timer, a trashed record stays until it is restored. A supply can hold health details (a prescription), so in the trash it is kept, not gone.
+- The guard keeps the `supply_forget` card until Adam also lists it in the matrix's `undoable` list and sets `secondCheck.modes.supply_forget` to `"enforced"` (docs/plan/13-autonomy.md 10.6). The guard can't see `trashDays`, so it is set first.
 
 ## How the dates work
 

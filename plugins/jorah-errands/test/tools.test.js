@@ -3,22 +3,24 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import plugin, { register, settings, TOOLS } from "../index.js";
+import { Store } from "../lib/store.js";
+import { purgeTrash, trashPut, trashTake } from "../lib/trash.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const NOW = new Date("2026-11-17T15:00:00Z");
 const SPEC_R = "PLACEHOLDER-R";
 const SPEC_L = "PLACEHOLDER-L";
 
-function load({ stateDir = join(mkdtempSync(join(tmpdir(), "jorah-errands-")), "state"), now = NOW } = {}) {
+function load({ stateDir = join(mkdtempSync(join(tmpdir(), "jorah-errands-")), "state"), now = NOW, trashDays } = {}) {
   const tools = new Map();
   const logs = [];
   register({
-    pluginConfig: { stateDir, timeZone: "Europe/Bratislava", remindTime: "09:00" },
+    pluginConfig: { stateDir, timeZone: "Europe/Bratislava", remindTime: "09:00", ...(trashDays ? { trashDays } : {}) },
     logger: { info: (m) => logs.push(m), warn: (m) => logs.push(m) },
     on: () => {},
     registerTool: (t) => tools.set(t.name, t),
@@ -52,8 +54,10 @@ test("manifest, package and registration agree on the six tools", () => {
 });
 
 test("settings: defaults, and nonsense falls back to them", () => {
-  assert.deepEqual(settings(), { stateDir: "/home/jorah/.jorah-errands", timeZone: "Europe/Bratislava", remindTime: "09:00" });
-  assert.deepEqual(settings({ stateDir: "relative", timeZone: "Mars/Base", remindTime: "9" }), settings());
+  assert.deepEqual(settings(), { stateDir: "/home/jorah/.jorah-errands", timeZone: "Europe/Bratislava", remindTime: "09:00", trashDays: null });
+  assert.deepEqual(settings({ stateDir: "relative", timeZone: "Mars/Base", remindTime: "9", trashDays: 0 }), settings());
+  for (const bad of [0, 91, 1.5, "7", -1]) assert.equal(settings({ trashDays: bad }).trashDays, null);
+  assert.equal(settings({ trashDays: 30 }).trashDays, 30);
 });
 
 test("supply_save keeps the record private on disk and out of the logs", async () => {
@@ -138,6 +142,46 @@ test("supply_forget deletes the record and names the reminder key", async () => 
   assert.equal(r.reminder_key, "jorah:restock:contact-lenses");
   assert.ok(!readFileSync(join(stateDir, "supplies.json"), "utf8").includes(SPEC_R));
   assert.equal((await call("supply_forget", { id: "contact-lenses" })).status, "refused");
+  // The trash is off by default: nothing kept, and restore refuses.
+  assert.equal(existsSync(join(stateDir, "trash.json")), false);
+  assert.match((await call("supply_restore", { id: "contact-lenses" })).reason, /trash is off/);
+});
+
+test("R7: with trashDays, supply_forget moves the record to a private trash and supply_restore puts it back", async () => {
+  const { call, logs, stateDir } = load({ trashDays: 30 });
+  await call("supply_save", LENSES);
+  const r = await call("supply_forget", { id: "contact-lenses" });
+  assert.equal(r.status, "forgotten");
+  assert.deepEqual(r.trash, { n: 1, until: "2026-12-17T15:00:00.000Z" });
+  assert.ok(!readFileSync(join(stateDir, "supplies.json"), "utf8").includes(SPEC_R));
+  assert.ok(readFileSync(join(stateDir, "trash.json"), "utf8").includes(SPEC_R), "kept in the trash");
+  assert.equal(statSync(join(stateDir, "trash.json")).mode & 0o777, 0o600);
+  const listed = await call("supply_restore", {});
+  assert.deepEqual(listed.supplies, [{ n: 1, id: "contact-lenses", at: NOW.toISOString(), until: "2026-12-17T15:00:00.000Z" }]);
+  assert.ok(!JSON.stringify(listed).includes(SPEC_R), "the list shows no record");
+  // A supply saved again under the same id blocks the restore rather than being overwritten.
+  await call("supply_save", LENSES);
+  assert.match((await call("supply_restore", { id: "contact-lenses" })).reason, /exists already/);
+  await call("supply_forget", { id: "contact-lenses" });
+  const back = await call("supply_restore", { id: "contact-lenses" });
+  assert.equal(back.status, "restored");
+  assert.ok(readFileSync(join(stateDir, "supplies.json"), "utf8").includes(SPEC_R));
+  assert.deepEqual((await call("supply_restore", {})).supplies.map((e) => e.n), [1], "the newest copy came back, the older stays");
+  assert.match((await call("supply_restore", { id: "nothing-here" })).reason, /nothing in the trash/);
+  assert.ok(!logs.join("\n").includes(SPEC_R), "never logged");
+});
+
+test("R7: purgeTrash removes only entries past their days, keeps unreadable times, and runs only when called", () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "jorah-trash-")), "state");
+  const store = new Store(dir);
+  trashPut(store, { kind: "supply", id: "a", record: { id: "a" }, now: new Date("2026-11-01T00:00:00Z") });
+  trashPut(store, { kind: "supply", id: "b", record: { id: "b" }, now: new Date("2026-11-30T00:00:00Z") });
+  store.update("trash", { entries: [] }, (d) => { d.entries.push({ n: 9, kind: "supply", id: "c", at: "not a time", record: {} }); });
+  assert.throws(() => purgeTrash(store, { days: 0 }), /days from 1 to 90/);
+  assert.deepEqual(purgeTrash(store, { days: 14, now: new Date("2026-12-02T00:00:00Z") }), { purged: 1, kept: 2 });
+  assert.deepEqual(store.read("trash", { entries: [] }).entries.map((e) => e.id), ["b", "c"]);
+  assert.equal(trashTake(store, { kind: "supply", id: "b" }).record.id, "b");
+  assert.throws(() => trashTake(store, { kind: "supply", id: "b" }), /nothing in the trash/);
 });
 
 test("reminder_job and price_compare through the tool interface", async () => {

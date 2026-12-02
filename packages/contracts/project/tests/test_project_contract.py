@@ -4,6 +4,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -386,6 +387,29 @@ class FounderFieldsTest(unittest.TestCase):
         self.assertIsNone(fields["Q-0001"])
         self.assertEqual(fields["Q-0003"]["key"], "B")
         self.assertEqual(fields["A-0001"]["files"], ["field-data/A-0001-1.jpg"])
+
+
+class BranchRuleTest(unittest.TestCase):
+    """The schema's branch pattern takes exactly the branches jorah-github would push (2026-12-02)."""
+
+    SAMPLES = [
+        "jorah/fix-tests", "jorah/a", "jorah/task/7", "jorah/v1.2_x", "jorah/A-0001/notes",
+        "jorah/../main", "jorah/.hidden", "jorah/a..b", "jorah/x.lock", "jorah/x.lock/y", "jorah/x/.y",
+        "jorah/-x", "jorah/_x", "jorah/", "jorah//x", "jorah/x/", "main", "jorah", "feature/jorah/x",
+        "jorah/x y", "jorah/x~1", "jorah/x^", "jorah/x:y", "jorah/ü",
+    ]
+
+    def test_matches_jorah_github(self):
+        source = (REPO / "plugins" / "jorah-github" / "private-push.js").read_text()
+        literal = re.search(r"^const BRANCH = /(.+)/;$", source, re.M)
+        self.assertIsNotNone(literal, "BRANCH moved in private-push.js; update this test")
+        branch = re.compile(literal.group(1))
+        pattern = json.loads((HERE / "project-config.schema.json").read_text())["properties"]["branch"]["pattern"]
+        for name in self.SAMPLES:
+            pushes = bool(branch.search(name)) and ".." not in name and not name.endswith(".lock")
+            self.assertEqual(bool(re.search(pattern, name)), pushes, name)
+        self.assertTrue(re.search(pattern, "jorah/fix-tests"))
+        self.assertFalse(re.search(pattern, "jorah/x.lock"))
 
 
 if __name__ == "__main__":

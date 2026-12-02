@@ -1,0 +1,35 @@
+// Autonomy wiring (docs/plan/13-autonomy.md 10.6, 2026-12-02). DRAFT: not applied, and no script
+// applies it. Each part is its own yes from Adam; apply only the parts he approves, with
+// `openclaw --profile jorah config patch --file <a copy holding only those parts> --dry-run` first.
+//
+// - lanesFile: R5 lane checks in shadow (log rows and a /jorah-today line; nothing is blocked).
+//   Needs /opt/jorah to hold this commit's config/lanes.json.
+// - cardlessPushLog: the /jorah-today count of pushes made without a card. The path is
+//   jorah-github's cardlessLog default; change both together if that setting is ever set.
+// - ownerLineKey: left out on purpose. Adam makes the key pair (clients/mac-hud/scripts/
+//   make-owner-key.swift, in a Terminal attached to no agent) and adds the PUBLIC key himself.
+//   ownerLineMode stays unset (shadow) until ADR 0015's four points are proven.
+// - trashDays: R7's trash for supply_forget. The number of days is Adam's choice (1 to 90). Nothing
+//   purges the trash yet (purgeTrash() has no timer), so it is how long a copy is promised, not how
+//   long it is kept.
+//
+// Not in this file: the permission matrix's `undoable` list and secondCheck.modes.supply_forget
+// "enforced" are edits to config/permission-matrix.json (a commit, then /opt/jorah), and only after
+// trashDays is live.
+{
+  plugins: {
+    entries: {
+      "jorah-guard": {
+        config: {
+          lanesFile: "/opt/jorah/config/lanes.json",
+          cardlessPushLog: "/home/jorah/.jorah-github/cardless.jsonl",
+        },
+      },
+      "jorah-errands": {
+        config: {
+          trashDays: 30,
+        },
+      },
+    },
+  },
+}

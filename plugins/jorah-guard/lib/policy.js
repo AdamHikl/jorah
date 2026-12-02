@@ -171,6 +171,26 @@ export function proactiveRun({ ctx = {}, run = {}, matrix = {}, parentOf = () =>
   return { proactive: false };
 }
 
+// R5 lanes (docs/plan/14-lanes.md section 7 step 2): the job kind of a call, which config/lanes.json
+// maps to a lane. Unknown: null, so the lane is unknown too. A cron or heartbeat run is proactive
+// whatever chat it runs in; deep stays deep-consult until the brief rule is enforced.
+const AGENT_JOB = Object.freeze({ deep: "deep-consult", background: "background-shell", "reader-site": "site-read" });
+export function agentJobKind(agentId) {
+  return typeof agentId === "string" && Object.hasOwn(AGENT_JOB, agentId) ? AGENT_JOB[agentId] : null;
+}
+
+export function jobKind({ ctx = {}, run = {}, settings = {}, matrix = {} }) {
+  const triggers = matrix.proactive?.triggers ?? ["cron", "heartbeat"];
+  if (typeof run.trigger === "string" && triggers.includes(run.trigger)) return "proactive";
+  const key = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+  if (ACP_SESSION.test(key)) return "coding-job";
+  const agent = ctx.agentId ?? "main";
+  if (agent === "main" && (settings.cleanSessionKeys ?? ["agent:main:main"]).includes(key)) return "chat";
+  if (isRoomChat(settings, agent, key)) return "room-chat";
+  return agentJobKind(agent);
+}
+const ACP_SESSION = /^agent:[a-z0-9_-]+:acp:[a-z0-9_-]+$/i;
+
 // viewRead (review fix 6, 2026-11-22): a tool whose call says, in its `view` argument, whether
 // its result may carry text a run, a tool or a web page wrote. Whether a chat is marked has to be
 // decided here, before the tool runs: after_tool_call is observation only (handlers run
@@ -724,8 +744,10 @@ export const COVER = Object.freeze({
   // Files in the outbox for Adam's hand upload: nothing leaves the machine. Whether a pack
   // overwrites an earlier one is unknown here, so undo is unknown.
   youtube_pack: { kind: "upload pack", reach: "adam", undo: null },
-  // Deletes a supply record for good: undoable only once R7 gives it a trash.
-  supply_forget: { kind: "record delete", reach: "adam", undo: false },
+  // Deletes a supply record. R7 (2026-12-02): with jorah-errands' trashDays set the record goes to a
+  // trash first and supply_restore brings it back. The guard can't see that setting, so it counts
+  // the delete as undoable only when the matrix's `undoable` list names it too (coverSpec below).
+  supply_forget: { kind: "record delete", reach: "adam", undo: false, undoBy: "jorah-errands trash (trashDays) and supply_restore" },
   // Not covered: R8.
   message: { reach: "others", undo: false, always: "message" },
   browser_typing: { reach: "others", undo: false, always: "public-no-undo" },
@@ -746,23 +768,47 @@ export const COVER = Object.freeze({
 
 export const SECOND_MODES = ["shadow", "enforced"];
 
+// R7: a kind's COVER entry as the matrix makes it. A kind whose undo comes from a setting the
+// guard can't see (undoBy) counts as undoable only when Adam lists it in the matrix's `undoable`
+// list, after turning that setting on. Anything else reads as COVER says.
+export function coverSpec(matrix, name) {
+  const spec = Object.hasOwn(COVER, name) ? COVER[name] : undefined;
+  if (!spec) return undefined;
+  const listed = Array.isArray(matrix?.undoable) && matrix.undoable.includes(name);
+  return listed && spec.undoBy && spec.undo === false ? { ...spec, undo: true } : spec;
+}
+
+// The loader's check of the `undoable` list: every name must be a kind with an undoBy.
+export function checkUndoable(matrix) {
+  const u = matrix?.undoable;
+  if (u === undefined) return [];
+  if (!Array.isArray(u)) return ["undoable isn't a list"];
+  const errors = [];
+  for (const n of u) {
+    const name = String(n).slice(0, 40);
+    if (typeof n !== "string" || !Object.hasOwn(COVER, n)) errors.push(`undoable names "${name}", which isn't a card kind the second check knows`);
+    else if (!COVER[n].undoBy) errors.push(`undoable names "${name}", which has no undo (R7 built none for it)`);
+  }
+  return errors;
+}
+
 // The mode of a kind: "shadow" or "enforced". A newly covered kind is shadow unless the matrix says
 // enforced AND R2 allows it, so a config the loader would refuse still never enforces. The older
 // SHADOW_KINDS keep their secondCheck.shadow flag, which secondCheck.modes may override.
 export function secondMode(matrix, name) {
   const set = matrix?.secondCheck?.modes?.[name];
   if (SHADOW_KINDS.includes(name)) return set === "enforced" || (set === undefined && !shadowMode(matrix, name)) ? "enforced" : "shadow";
-  const spec = COVER[name];
+  const spec = coverSpec(matrix, name);
   return set === "enforced" && spec && !spec.always && !spec.keep && enforceable(spec) ? "enforced" : "shadow";
 }
 
 // The loader's check (index.js refuses a matrix that fails it, so the guard fails closed). Returns
 // every problem as a sentence; an empty list means the second-check part of the matrix is sound.
 export function checkSecondConfig(matrix) {
-  const errors = [];
+  const errors = checkUndoable(matrix);
   const sc = matrix?.secondCheck;
   if (sc === undefined) return errors;
-  if (!sc || typeof sc !== "object" || Array.isArray(sc)) return ["secondCheck isn't an object"];
+  if (!sc || typeof sc !== "object" || Array.isArray(sc)) return [...errors, "secondCheck isn't an object"];
   const legacyKinds = ["coding job", "background job", "memory save", "record", "adam-said line"];
   if (sc.kinds !== undefined) {
     if (!Array.isArray(sc.kinds)) errors.push("secondCheck.kinds isn't a list");
@@ -781,7 +827,7 @@ export function checkSecondConfig(matrix) {
     const name = k.slice(0, 40);
     if (!SECOND_MODES.includes(v)) { errors.push(`secondCheck.modes.${name} must be "shadow" or "enforced"`); continue; }
     if (SHADOW_KINDS.includes(k)) continue;
-    const spec = COVER[k];
+    const spec = coverSpec(matrix, k);
     if (!spec) errors.push(`secondCheck.modes names "${name}", which isn't a card kind the second check knows`);
     else if (spec.always) errors.push(`secondCheck.modes.${name}: ${ALWAYS_CARD[spec.always] ?? spec.always} always keeps a card (R8), so the second check never runs on it`);
     else if (spec.keep) errors.push(`secondCheck.modes.${name}: this card stays (${spec.keep}), so the second check never runs on it`);

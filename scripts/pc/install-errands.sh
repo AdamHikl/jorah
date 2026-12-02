@@ -4,7 +4,7 @@
 # from that same commit, since the guard blocks tools it doesn't list):
 #   ssh -t -i ~/.ssh/jorah-pc-setup -o IdentitiesOnly=yes adamh@100.115.240.14 wsl -d jorah -u root -- bash /opt/jorah/scripts/pc/install-errands.sh --dry-run
 # What it does: the state folder /home/jorah/.jorah-errands (mode 700); links plugins/jorah-errands;
-# adds its six tools to main's live tool list, price_compare to deep's, and the plugin to
+# adds its seven tools to main's live tool list, price_compare to deep's, and the plugin to
 # plugins.allow; applies config/pc/errands.patch.json5; restarts the Gateway (the guard reads its
 # permission list at start). It creates no automation, and doesn't copy AGENTS.md (runbook step 2).
 #   --dry-run  checks files and validates the config changes against the live config; writes nothing.
@@ -17,7 +17,7 @@ SRC=/opt/jorah
 STATE=/home/jorah/.jorah-errands
 MODE="${1:-}"
 case "$MODE" in ""|--dry-run|--undo) ;; *) sed -n 2,13p "$0"; exit 2 ;; esac
-TOOLS=(reminder_job price_compare supply_list supply_plan supply_save supply_forget)
+TOOLS=(reminder_job price_compare supply_list supply_plan supply_save supply_forget supply_restore)
 DEEP_TOOLS=(price_compare)
 
 restart() {
@@ -37,12 +37,12 @@ fi
 
 for f in plugins/jorah-errands/index.js plugins/jorah-errands/openclaw.plugin.json plugins/jorah-errands/package.json \
          plugins/jorah-errands/lib/dates.js plugins/jorah-errands/lib/reminder.js plugins/jorah-errands/lib/supplies.js \
-         plugins/jorah-errands/lib/prices.js plugins/jorah-errands/lib/store.js \
+         plugins/jorah-errands/lib/prices.js plugins/jorah-errands/lib/store.js plugins/jorah-errands/lib/trash.js \
          config/pc/errands.patch.json5 config/permission-matrix.json; do
   [ -f "$SRC/$f" ] || { echo "Missing $SRC/$f: copy the reviewed commit to $SRC first."; exit 1; }
   [ "$(stat -c %U "$SRC/$f")" = root ] || { echo "$SRC/$f isn't root-owned."; exit 1; }
 done
-grep -q '"supply_forget"' "$SRC/config/permission-matrix.json" || { echo "The permission list has no errands rules: copy this commit's config/permission-matrix.json first."; exit 1; }
+grep -q '"supply_restore"' "$SRC/config/permission-matrix.json" || { echo "The permission list has no errands rules: copy this commit's config/permission-matrix.json first."; exit 1; }
 
 # main's and deep's live tool lists plus the new tools, and plugins.allow plus jorah-errands, as patches.
 TMP=$(mktemp -d /tmp/errands.XXXXXX); trap 'rm -rf "$TMP"' EXIT

@@ -17,6 +17,8 @@ import { findUrls, linkHygiene, normalise, onSiteAllowlist, ownTypedText, seenFo
 import { loadSites } from "./lib/sites.js";
 import { CARD_TIMEOUT_MS, CardBook, EXPIRED_TEXT, callKey } from "./lib/cards.js";
 import { isRoomChat, parseRooms, roomFor } from "./lib/rooms.js";
+import { OwnerBook, checkOwnerRun, ownerLine, ownerSettings } from "./lib/owner-book.js";
+import { laneAfter, laneBefore, laneLines, loadLanes } from "./lib/lane-shadow.js";
 
 const PRIORITY = 1000;
 // The hook's own budget (OpenClaw's default is 15 s, and a timeout blocks the call): the second
@@ -196,9 +198,38 @@ export default {
     const state = new GuardState(stateDir);
     const audit = new AuditLog(join(stateDir, "decisions.jsonl"));
     const cards = new CardBook();
+    // The signed owner line (R1, ADR 0015). Off without ownerLineKey: no Gateway method, no check,
+    // nothing logged, exactly as before. With a key the default is shadow: the result is logged and
+    // counted in /jorah-today, and ADR 0011 keeps deciding. "enforce" is its own setting.
+    const ownerCfg = ownerSettings(cfg);
+    if (ownerCfg.keyRefused) api.logger.warn("jorah-guard: ownerLineKey doesn't parse as an Ed25519 public key, so the owner line is off");
+    const ownerBook = new OwnerBook();
+    if (ownerCfg.on && typeof api.registerGatewayMethod === "function") {
+      // The handler's shape on OpenClaw 2026.11.6 is unproven (ADR 0015 point 2): it answers through
+      // respond(ok, payload, error) when the Gateway passes one, and returns the answer as well.
+      api.registerGatewayMethod("jorah-guard.owner.line", (opts) => {
+        let answer;
+        try {
+          const params = opts && typeof opts === "object" && "params" in opts ? opts.params : opts;
+          const r = ownerBook.add(params, Date.now());
+          answer = r.ok ? { ok: true } : { ok: false, error: r.error };
+        } catch {
+          answer = { ok: false, error: "guard error" };
+        }
+        if (typeof opts?.respond === "function") {
+          if (answer.ok) opts.respond(true, { ok: true });
+          else opts.respond(false, undefined, { code: "INVALID_REQUEST", message: answer.error });
+        }
+        return answer;
+      }, { scope: "operator.write" });
+    }
+    const ownerCounter = { get: () => state.ownerCounter(), set: (n) => state.setOwnerCounter(n) };
     let refusedWhy = null;
     const readMatrix = () => loadMatrix(matrixFile, (why) => { if (why !== refusedWhy) { refusedWhy = why; api.logger.warn(why); } });
     let matrix = readMatrix();
+    // R5 lanes, shadow only (lib/lane-shadow.js): read once, like the rooms. Unset: nothing runs.
+    const lanes = loadLanes(cfg.lanesFile, matrix);
+    if (lanes.state === "refused") api.logger.warn(`jorah-guard: lanes file refused, lanes stay unknown (shadow, nothing blocked): ${lanes.errors.slice(0, 5).join("; ")}`);
 
     // The log never holds argument values: URLs in a reason (which may carry data) become <url>.
     const redact = (s) => (s == null ? null : String(s).replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|file:|data:|javascript:)[^\s,)]+/gi, "<url>").slice(0, 200));
@@ -456,6 +487,16 @@ export default {
           : who.typedByOwner ? (ctx?.requester?.channel ? "adam-typed" : "cli-owner") : ctx?.requester ? "other" : `unknown:${unknownWhy()}`;
         const entry = { session: ctx?.sessionKey ?? null, agent: ctx?.agentId ?? null, call: ctx?.toolCallId ?? null, from, channel: ctx?.requester?.channel ?? null, trigger: run.trigger, tool, verdict: d.verdict, reason: d.reason ?? d.title ?? null, args: argsHash(event?.params), readAction: (matrix?.readActions ?? []).includes(event?.params?.action) || undefined };
         if (d.verdict === "confirm") entry.cardId = randomBytes(6).toString("hex");
+        // R5 in shadow: a row beside the verdict saying what the lane rule would have refused.
+        // It never changes the verdict.
+        if (lanes.state === "on") {
+          try {
+            const l = laneBefore({ registry: lanes.registry, tool, params: event?.params ?? {}, derivedPaths: event?.derivedPaths, ctx: ctx ?? {}, run, settings, matrix: matrix ?? {} });
+            if (l.would.length) log({ kind: "lane", verdict: "lane", session: entry.session, agent: entry.agent, call: entry.call, tool, job: l.job, lane: l.label, would: l.would.map((w) => w.rule), reason: l.would.map((w) => w.why).join("; "), guard: d.verdict });
+          } catch (e) {
+            api.logger.warn(`jorah-guard: lane check: ${e?.message}`);
+          }
+        }
         // A call that would card and is the same as one whose card waits, was just approved or just
         // expired raises no second card (lib/cards.js dupOf says why each is refused, not run).
         const dupKey = d.verdict === "confirm" ? callKey(ctx?.sessionKey, tool, event?.params) : null;
@@ -582,6 +623,14 @@ export default {
           state.markTainted(key, late);
           log({ session: key ?? null, agent: ctx?.agentId ?? null, call: callId ?? null, tool: event?.toolName, verdict: "late-mark", reason: late });
         }
+        if (!refused && lanes.state === "on") {
+          try {
+            const h = laneAfter({ registry: lanes.registry, tool: event?.toolName, result: event?.result });
+            if (h && !h.ok) log({ kind: "lane", verdict: "lane", session: key ?? null, agent: ctx?.agentId ?? null, call: callId ?? null, tool: event?.toolName, would: ["handoff"], reason: h.why });
+          } catch (e) {
+            api.logger.warn(`jorah-guard: lane hand-off check: ${e?.message}`);
+          }
+        }
         if (!refused) {
           const ref = refOf(event?.toolName, event?.params ?? {}, event?.result);
           if (ref && typeof callId === "string") log({ session: key ?? null, call: callId, tool: event?.toolName, verdict: "ref", ref });
@@ -667,7 +716,15 @@ export default {
         // start of the composed prompt counts as well; it can only take trust away.
         const kind = r?.channel === "webchat"
           ? hudKind(ctx?.runId, [rawPrompt, prompt, composed, ownTypedText(composed)], ctx?.trigger) : null;
-        const hud = kind === "typed" && sent === undefined ? "unknown" : kind;
+        let hud = kind === "typed" && sent === undefined ? "unknown" : kind;
+        // R1: with a key, every webchat run's signature is checked and its reason code logged (never
+        // the signature, the key or the text). Shadow: ADR 0011 still decides. Enforce: a typed line
+        // that fails is "unsigned", which typedByOwner never counts as Adam's.
+        if (ownerCfg.on && r?.channel === "webchat") {
+          const o = checkOwnerRun({ book: ownerBook, runId: ctx?.runId, sent, key: ownerCfg.key, counter: ownerCounter, now: Date.now(), ownTyped: ownTypedText });
+          log({ kind: "owner", verdict: "owner", session: key ?? null, agent: ctx?.agentId ?? null, mode: ownerCfg.mode, hud: hud ?? null, reason: o.reason, ...(o.retried ? { retried: true } : {}) });
+          if (ownerCfg.mode === "enforce" && hud === "typed" && !o.owner) hud = "unsigned";
+        }
         if (hud) rememberHud(ctx?.runId, hud);
         rememberSpoken(ctx, key, hud === "spoken");
         // Only Adam's own typed turns count (Telegram, the CLI, the HUD); voice, drive mode,
@@ -783,7 +840,7 @@ export default {
           if (typeof cfg.cardlessPushLog === "string" && cfg.cardlessPushLog) {
             try { pushes = readTail(cfg.cardlessPushLog); } catch { pushes = { missing: true }; }
           }
-          return { text: summarizeDay(readTail(join(stateDir, "decisions.jsonl")), { matrix, memory, readFile: memoryFileReader, pushes }) };
+          return { text: summarizeDay(readTail(join(stateDir, "decisions.jsonl")), { matrix, memory, readFile: memoryFileReader, pushes, owner: ownerCfg, lanes }) };
         } catch (e) {
           return { text: `The guard's log couldn't be read (${String(e?.message ?? e).slice(0, 80)}), so today's activity is unknown.` };
         }

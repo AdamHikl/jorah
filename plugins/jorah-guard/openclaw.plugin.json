@@ -72,6 +72,23 @@
       "allowTestSites": {
         "type": "boolean",
         "description": "jorah-dev only: load test sites (plain http to a fake site on loopback)"
+      },
+      "ownerLineKey": {
+        "type": "string",
+        "description": "R1 (ADR 0015): the HUD's Ed25519 public key, base64url of the raw 32 bytes. A public key, not a secret. Unset: no owner-line check, as before"
+      },
+      "ownerLineMode": {
+        "type": "string",
+        "enum": ["shadow", "enforce"],
+        "description": "With ownerLineKey: shadow (the default) logs each HUD line's check and ADR 0011 still decides; enforce counts a typed line that fails as outside text"
+      },
+      "lanesFile": {
+        "type": "string",
+        "description": "R5: config/lanes.json. Unset: no lane checks. Set: the checks of docs/plan/14-lanes.md section 7 run in shadow, log only, nothing blocked"
+      },
+      "cardlessPushLog": {
+        "type": "string",
+        "description": "jorah-github's cardless push log (its cardlessLog setting), read for the /jorah-today count. Unset: the count shows as unknown"
       }
     }
   },

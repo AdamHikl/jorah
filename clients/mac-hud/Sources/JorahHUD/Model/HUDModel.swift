@@ -397,6 +397,12 @@ final class HUDModel {
     var fileThumbnails: [String: NSImage] = [:]
 
     let client = GatewayClient()
+    /// Signs lines Adam types for the guard (ADR 0015). Looked up once, on the first line: nil
+    /// means no owner key in the Keychain, and lines go out unsigned, as before signing existed.
+    @ObservationIgnored private var ownerSigner: OwnerLineSigner?
+    @ObservationIgnored private var ownerSignerLookedUp = false
+    /// The last "sent unsigned" notice, so the same reason isn't repeated under every line.
+    @ObservationIgnored private var ownerLineLastNotice: String?
     private var cronRefresh: Task<Void, Never>?
     private var sessionsRefresh: Task<Void, Never>?
     private var historyRefresh: Task<Void, Never>?
@@ -1365,10 +1371,34 @@ final class HUDModel {
         }
         let params = Self.chatSendParams(key: key, message: wire ?? text, idempotencyKey: idempotencyKey,
                                          images: images, sessionId: mainSessionId)
+        // Only Adam's own typing is signed: never a drive line, never a line whose wire text differs.
+        if !viaDrive, wire == nil { await signOwnerLine(text: text, id: idempotencyKey) }
         let ack = try await client.request("chat.send", .object(params))
         let run = ack["runId"].string
         if let run { activeRuns.insert(run) }
         return run
+    }
+
+    /// Rule R1 (ADR 0015): gives the guard this line's signature on its own Gateway method, before
+    /// `chat.send`, keyed by the idempotency key (the run id). The signature never goes into the
+    /// message. Any failure only means the line goes out unsigned; it never stops the send.
+    func signOwnerLine(text: String, id: String) async {
+        guard !text.isEmpty, !isDemo else { return }
+        if !ownerSignerLookedUp {
+            ownerSignerLookedUp = true
+            ownerSigner = OwnerLineSigner.lookUp(defaults: HUDProfile.defaults)
+        }
+        guard let signer = ownerSigner, let entry = signer.sign(text: text, id: id) else { return }
+        do {
+            _ = try await client.request(OwnerLine.method, entry, timeout: .seconds(3))
+            ownerLineLastNotice = nil
+        } catch {
+            let failure = error as? GatewayClient.RequestError
+            let notice = OwnerLine.notice(forErrorCode: failure?.code, message: failure?.message ?? error.localizedDescription)
+            guard notice != ownerLineLastNotice else { return }
+            ownerLineLastNotice = notice
+            lines.append(ChatLine(id: UUID().uuidString, role: .notice, text: notice, at: Date()))
+        }
     }
 
     /// `chat.send`'s parameters, for the conversation on screen and for a room alike.

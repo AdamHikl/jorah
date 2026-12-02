@@ -51,6 +51,7 @@ extension HUDModel {
         let sessionId = roomPane == room ? roomSessionId : nil
         let params = Self.chatSendParams(key: room.key, message: text, idempotencyKey: idempotencyKey,
                                          images: images, sessionId: sessionId)
+        await signOwnerLine(text: text, id: idempotencyKey)
         let ack = try await client.request("chat.send", .object(params))
         if let run = ack["runId"].string, roomPane == room { roomRuns.insert(run) }
     }

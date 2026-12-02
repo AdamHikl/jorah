@@ -471,7 +471,7 @@ Every new setting is off or in shadow by default. `config/pc/autonomy-wire.patch
 - Step 4: nothing applied.
 - Step 5: `install-errands.sh` re-run (`supply_restore` is in main's tools), `trashDays` is 30. Open: the matrix's `undoable` entry and `supply_forget` enforced; a purge timer.
 - Step 6: open. Tests 1, 2 and 4 can run now; test 3 needs step 3's key.
-- Also open, new: OpenClaw asks for capability consent again for `jorah-guard` and `jorah-github`, because their manifests gained settings. Both are enabled and loaded; accepting is Adam's yes (runbook).
+- Capability consent for `jorah-guard` and `jorah-github` (asked again because their manifests gained settings): accepted 2026-12-02 on Adam's yes (runbook).
 
 **The end test list (step 6).** All in the Mac HUD's main chat (agent `main`, the conversation Adam always uses), typed, with no web page or file read in that chat first, unless a step says otherwise. Each step needs the step above that installs it.
 

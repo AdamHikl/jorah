@@ -465,7 +465,7 @@ Every new setting is off or in shadow by default. `config/pc/autonomy-wire.patch
 
 **Where each step stands (2026-12-02, after the installs).**
 
-- Step 1: the new `jorah-github` is installed and loaded, `privatePush` is `false`. Open: Adam's test push with today's card, his list of private repos with outside builds (§10.4), then the `privatePush` yes in writing.
+- Step 1: the new `jorah-github` is installed and loaded, `privatePush` is `false`. The private repos survey for §10.4 ran on 2026-12-02 (`docs/evidence/exit-gate/private-repos-outside-builds.md`): 38 private repos, no webhooks or deploy keys; `cognio`'s "Foundation checks" status is posted by its own `scripts/foundation-checks.sh` under Adam's sign-in, not by an app. Adam named `cognio` as the only relevant private repo for now. Open: Adam's test push with today's card, his list of installed GitHub Apps (the survey got a 403 for it), a `jorah/**` ruleset for `cognio` (it has none) on its own yes, then the `privatePush` yes in writing.
 - Step 2: done. The guard release is loaded, `/opt/jorah/config` holds `lanes.json` and the matrix, `lanesFile` and `cardlessPushLog` are set. Open: the job kind's switch from shadow to enforced.
 - Step 3: the HUD build is installed (it signs nothing until a key exists). Open: Adam creates the key, reopens the HUD, and the public key goes into `ownerLineKey`.
 - Step 4: nothing applied.

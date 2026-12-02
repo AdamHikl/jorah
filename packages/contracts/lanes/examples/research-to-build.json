@@ -1,0 +1,10 @@
+{
+  "contract": "jorah-handoff-v1",
+  "from": "research",
+  "to": "build",
+  "job": "research-2026-12-02-servo-limits",
+  "outcome": "done",
+  "project": "jorah-arm",
+  "counts": { "sources_read": 6, "findings": 3 },
+  "observed": ["project/observed/research-2026-12-02-servo-limits.md"]
+}

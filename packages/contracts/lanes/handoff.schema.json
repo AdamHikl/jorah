@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jorah-lanes/handoff/v1",
+  "title": "What one lane may pass to another (docs/plan/14-lanes.md section 4)",
+  "description": "The fixed shape of a hand-off between lanes: done or failed, counts, a branch, ids, a commit and file paths. No free text: every string is a name, id or path with no spaces, and unknown fields are refused. Free text from a lane that read outside text goes only to Adam's eyes or into a project file under a folder named observed, whose path travels here in observed. handoff.mjs validates this same shape without dependencies, and its test checks the two agree. A missing value is left out, never sent as 0.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "from", "to", "job", "outcome"],
+  "properties": {
+    "contract": {
+      "const": "jorah-handoff-v1"
+    },
+    "from": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "description": "The lane that wrote the hand-off (an id in config/lanes.json)"
+    },
+    "to": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "description": "The lane it is for; never the same as from"
+    },
+    "job": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+      "description": "The job's id, as its runner gave it"
+    },
+    "outcome": {
+      "enum": ["done", "failed"]
+    },
+    "reason": {
+      "enum": ["timeout", "refused", "error", "limit", "cancelled"],
+      "description": "Why it failed. Only with outcome failed, and then required"
+    },
+    "project": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+      "description": "The project's name, e.g. jorah-arm"
+    },
+    "branch": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^jorah/(?!\\.)(?!.*\\.\\.)(?!.*/\\.)(?!.*\\.(/|$))(?!.*\\.lock(/|$))[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
+      "description": "A work branch, always under jorah/. Stricter than project-config.schema.json: git's ref rules too (no .., no part starting or ending with a dot, no .lock)"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "counts": {
+      "type": "object",
+      "maxProperties": 20,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,31}$"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000000000
+      },
+      "description": "Named whole numbers: tests_passed, files_changed, findings. A count nobody measured is left out, never 0"
+    },
+    "ids": {
+      "type": "array",
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+      },
+      "description": "Ids the next lane acts on: task ids, issue numbers, card ids"
+    },
+    "files": {
+      "type": "array",
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^(?!\\.git(/|$))(?!.*(^|/)\\.\\.?(/|$))[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
+      },
+      "description": "Paths relative to the project's repo, with no . or .. parts and never inside .git"
+    },
+    "observed": {
+      "type": "array",
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^(?!\\.git(/|$))(?!.*(^|/)\\.\\.?(/|$))(?=(.*/)?observed/)[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
+      },
+      "description": "Files holding free text from a lane that read outside text: relative paths with a folder named observed. Only a lane with outsideText may open them (plugins/jorah-guard/lib/lanes.js mayReadObserved)"
+    }
+  }
+}

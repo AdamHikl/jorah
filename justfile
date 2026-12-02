@@ -46,6 +46,7 @@ unit:
     node --test plugins/jorah-voice-provider/test/ plugins/jorah-github/test/ plugins/jorah-ios/test/ plugins/jorah-guard-spike/test/ plugins/jorah-guard/test/ plugins/jorah-sites/test/ plugins/jorah-phone/test/ plugins/jorah-google/test/ plugins/jorah-youtube/test/ plugins/jorah-video/test/ plugins/jorah-proactive/test/ services/jorah-site-proxy/test/
     node --test plugins/jorah-projects/test/
     node --test plugins/jorah-errands/test/
+    node --test packages/contracts/lanes/test/
 
 # Mac only. Builds the mic and speaker client, and checks it against a stand-in server.
 mac-ear:

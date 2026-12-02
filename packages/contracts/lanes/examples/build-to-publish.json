@@ -1,0 +1,13 @@
+{
+  "contract": "jorah-handoff-v1",
+  "from": "build",
+  "to": "publish",
+  "job": "coding-job:arm-42",
+  "outcome": "done",
+  "project": "jorah-arm",
+  "branch": "jorah/servo-limits",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "counts": { "files_changed": 2, "tests_passed": 14, "tests_failed": 0 },
+  "ids": ["task-7"],
+  "files": ["firmware/servo.c", "firmware/test/servo_test.c"]
+}

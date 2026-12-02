@@ -15,6 +15,7 @@ import { eligible, runSecondCheck, secondSettings, turnEligible } from "./lib/se
 import { appendMemoryLog, formatListing, memoryListing, readMemoryLog } from "./lib/memory.js";
 import { findUrls, linkHygiene, normalise, onSiteAllowlist, ownTypedText, seenForms, strings, withoutTracking, writtenTokens } from "./lib/urls.js";
 import { loadSites } from "./lib/sites.js";
+import { CARD_TIMEOUT_MS, CardBook, EXPIRED_TEXT, callKey } from "./lib/cards.js";
 import { isRoomChat, parseRooms, roomFor } from "./lib/rooms.js";
 
 const PRIORITY = 1000;
@@ -23,14 +24,17 @@ const PRIORITY = 1000;
 const HOOK_TIMEOUT_MS = 40000;
 
 // onResolution (OpenClaw 2026.11.6, docs/plugins/hooks.md) gets the card's real outcome:
-// "allow-once", "allow-always", "deny", "timeout" or "cancelled".
+// "allow-once", "allow-always", "deny", "timeout" or "cancelled". An in-process card nobody answered
+// comes back as "cancelled" with "no approval route" (lib/cards.js says how the guard tells them apart).
+// timeoutReason is OpenClaw's text for a wait it does know timed out.
 const toApproval = (d, onResolution) => ({
   requireApproval: {
     title: d.title,
     description: d.description,
     severity: d.severity ?? "critical",
     allowedDecisions: ["allow-once", "deny"],
-    timeoutMs: 5 * 60 * 1000,
+    timeoutMs: CARD_TIMEOUT_MS,
+    timeoutReason: EXPIRED_TEXT,
     pluginId: "jorah-guard",
     ...(typeof onResolution === "function" ? { onResolution } : {}),
   },
@@ -38,6 +42,7 @@ const toApproval = (d, onResolution) => ({
 
 // A card's outcome as the log names it. Anything not known stays "unknown", with the raw value kept.
 // "cancelled" (the run ended or the card was withdrawn) is kept apart from "expired" (memory fix 2).
+// showCard uses CardBook.resolve, which also counts a "cancelled" after most of the wait as expired.
 export const outcomeOf = (decision) =>
   decision === "allow-once" || decision === "allow-always" ? "approved" : decision === "deny" ? "denied"
     : decision === "timeout" ? "expired" : decision === "cancelled" ? "cancelled" : "unknown";
@@ -182,6 +187,7 @@ export default {
     };
     const state = new GuardState(stateDir);
     const audit = new AuditLog(join(stateDir, "decisions.jsonl"));
+    const cards = new CardBook();
     let matrix = loadMatrix(matrixFile);
 
     // The log never holds argument values: URLs in a reason (which may carry data) become <url>.
@@ -207,12 +213,15 @@ export default {
     const memoryFileReader = (file) => settings.readFile(String(file).startsWith("/") ? file : posix.join(settings.workspace, file));
     // A card with its id in the log and its real outcome logged when Adam answers (or it expires).
     // An approved memory card logs its lines as verifiedBy "card".
-    const showCard = (d, entry) => {
+    // Each card is also kept in `cards` (lib/cards.js): an expiry is logged as "expired" and told to
+    // the agent, and an identical call while it waits raises no second card.
+    const showCard = (d, entry, key = null, runId = null) => {
       const cardId = entry.cardId;
       const pending = d.memoryPending ?? d.memory?.rows ?? null;
+      cards.raise({ cardId, key, run: runId, session: entry.session, call: entry.call, title: d.title });
       return toApproval(d, (decision) => {
-        const outcome = outcomeOf(decision);
-        log({ kind: "outcome", verdict: "outcome", cardId, outcome, decision: typeof decision === "string" ? decision.slice(0, 20) : null, tool: entry.tool, session: entry.session });
+        const { outcome, waitedMs } = cards.resolve(cardId, decision);
+        log({ kind: "outcome", verdict: "outcome", cardId, outcome, decision: typeof decision === "string" ? decision.slice(0, 20) : null, waitedS: waitedMs === null ? undefined : Math.round(waitedMs / 1000), tool: entry.tool, session: entry.session });
         if (outcome === "approved" && pending) logMemory(pending, entry, "card");
       });
     };
@@ -437,6 +446,16 @@ export default {
           : who.typedByOwner ? (ctx?.requester?.channel ? "adam-typed" : "cli-owner") : ctx?.requester ? "other" : `unknown:${unknownWhy()}`;
         const entry = { session: ctx?.sessionKey ?? null, agent: ctx?.agentId ?? null, call: ctx?.toolCallId ?? null, from, channel: ctx?.requester?.channel ?? null, trigger: run.trigger, tool, verdict: d.verdict, reason: d.reason ?? d.title ?? null, args: argsHash(event?.params), readAction: (matrix?.readActions ?? []).includes(event?.params?.action) || undefined };
         if (d.verdict === "confirm") entry.cardId = randomBytes(6).toString("hex");
+        // A call that would card and is the same as one whose card waits, was just approved or just
+        // expired raises no second card (lib/cards.js dupOf says why each is refused, not run).
+        const dupKey = d.verdict === "confirm" ? callKey(ctx?.sessionKey, tool, event?.params) : null;
+        const dup = cards.dupOf(dupKey, ctx?.runId);
+        if (dup) {
+          const { cardId, ...rest } = entry;
+          log({ ...rest, verdict: "block", reason: `duplicate of card ${dup.cardId} (${dup.state})`, dupOf: dup.cardId });
+          noteBlocked(event?.toolCallId ?? ctx?.toolCallId);
+          return { block: true, blockReason: `jorah-guard: ${dup.reason}` };
+        }
         // The second check (lib/second.js): a card that only outside text caused, in Adam's own
         // typed turn, goes to a separate model first. Pass: the call runs and the log says so.
         // Anything else: the same card, with the reason in front.
@@ -465,7 +484,7 @@ export default {
               .then((r) => log({ ...shadowRow, wouldPass: r.pass === true, stage: r.stage ?? "model" }))
               .catch(() => log({ ...shadowRow, wouldPass: null, skipped: "check error" }));
           }
-          return showCard(d, entry);
+          return showCard(d, entry, dupKey, ctx?.runId);
         }
         // R2b: an adam-said line that isn't in Adam's typed words, in his own clean typed turn, goes
         // to the second check as "a faithful statement of what Adam said?". Pass: the write runs.
@@ -512,10 +531,10 @@ export default {
                 return undefined;
               }
               log({ ...entry, reason: `${d.title} (second check ${r.stage}${why2})`, second: r.stage });
-              return showCard(withNote(d, `Second check didn't pass: ${r.reason}.`), entry);
+              return showCard(withNote(d, `Second check didn't pass: ${r.reason}.`), entry, dupKey, ctx?.runId);
             } catch (e) {
               log({ ...entry, reason: `${d.title} (second check error: ${e?.message ?? e})`, second: "error" });
-              return showCard(withNote(d, "Second check didn't run."), entry);
+              return showCard(withNote(d, "Second check didn't run."), entry, dupKey, ctx?.runId);
             }
           })();
         }
@@ -525,7 +544,7 @@ export default {
           return undefined;
         }
         if (d.verdict === "block") return { block: true, blockReason: `jorah-guard: ${d.reason}` };
-        return showCard(d, entry);
+        return showCard(d, entry, dupKey, ctx?.runId);
       } catch (error) {
         log({ session: ctx?.sessionKey ?? null, agent: ctx?.agentId ?? null, call: ctx?.toolCallId ?? null, tool, verdict: "block", reason: `guard error: ${error?.message ?? error}` });
         return { block: true, blockReason: "jorah-guard: the guard couldn't check this call, so it is blocked." };
@@ -540,6 +559,7 @@ export default {
         state.enter(key, ctx?.sessionId);
         const callId = event?.toolCallId ?? ctx?.toolCallId;
         const refused = event?.error != null || (typeof callId === "string" && blockedCalls.has(callId));
+        if (event?.error != null) cards.failed(callId);
         if (!matrix) matrix = loadMatrix(matrixFile);
         // Review fix 6: a clean-view toolbox_list was decided before it ran (policy.cleanView). If
         // its result isn't the clean view after all, mark the chat now. Only ever adds a mark.
@@ -592,18 +612,26 @@ export default {
       return undefined;
     });
 
-    // Only records the line; it never changes the prompt.
+    // Records the line, and the only thing it adds to the prompt is the guard's own note about cards
+    // of this chat that expired unanswered (lib/cards.js), told once.
     api.on("before_prompt_build", (event, ctx) => {
+      let notes = [];
+      try {
+        notes = typeof ctx?.sessionKey === "string" ? cards.notices(ctx.sessionKey) : [];
+      } catch (e) {
+        api.logger.warn(`jorah-guard: before_prompt_build notes: ${e?.message}`);
+      }
       try {
         const runId = ctx?.runId;
-        if (typeof runId !== "string" || !runId) return undefined;
-        sentPrompts.delete(runId);
-        sentPrompts.set(runId, promptText(event?.prompt));
-        if (sentPrompts.size > 100) sentPrompts.delete(sentPrompts.keys().next().value);
+        if (typeof runId === "string" && runId) {
+          sentPrompts.delete(runId);
+          sentPrompts.set(runId, promptText(event?.prompt));
+          if (sentPrompts.size > 100) sentPrompts.delete(sentPrompts.keys().next().value);
+        }
       } catch (e) {
         api.logger.warn(`jorah-guard: before_prompt_build: ${e?.message}`);
       }
-      return undefined;
+      return notes.length ? { prependContext: notes.join("\n") } : undefined;
     });
 
     // Adam's own words for this turn: URLs in them count as seen, and a memory line taken from them

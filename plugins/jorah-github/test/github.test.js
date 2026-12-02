@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, chmodSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EXCLUDE_MARKER, PROBE_BRANCH, READ, appJwt, listRepos, changedFiles, check, checkCloneName, describeWithFiles, checkProject, checkRules, cloneFlow, cloneFromMirror, describe, mirrorBranch, prFlow, projectPushBlock, pushBranch, pushFlow, readKey, repoToken, settings, syncMirror } from "../github.js";
+import { EXCLUDE_MARKER, PLACEHOLDERS, PROBE_BRANCH, READ, appJwt, listRepos, changedFiles, check, checkCloneName, describeWithFiles, checkProject, checkRules, cloneFlow, cloneFromMirror, describe, mirrorBranch, prFlow, projectPushBlock, pushBranch, pushFlow, readKey, repoToken, settings, syncMirror } from "../github.js";
 import { generateKeyPairSync, createVerify } from "node:crypto";
 
 const g = (cwd, ...args) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
@@ -568,4 +568,14 @@ test("a registry name that isn't a plain name is refused, never used as a path",
   const { config, project, registry } = projectWorld();
   writeFileSync(registry, JSON.stringify({ "../../etc": { workDir: project } }));
   assert.match(projectPushBlock(config, check(config, { project: "proj", branch: "jorah/task" })), /isn't a plain name/);
+});
+
+test("sandbox placeholders: the same list as scripts/pc/prepare-work-repo.sh", () => {
+  const script = readFileSync(new URL("../../../scripts/pc/prepare-work-repo.sh", import.meta.url), "utf8");
+  const list = script.match(/^placeholders=\(([^)]*)\)/m)[1].split(/\s+/).filter(Boolean);
+  assert.deepEqual(list, PLACEHOLDERS);
+  assert.ok(script.includes(EXCLUDE_MARKER));
+  for (const p of ["/.gitmodules", "/.claude/settings.json", "/.claude/settings.local.json", "/.claude/skills", "/.claude/scheduled_tasks.json", "/.claude/routines", "/.claude/workflows"]) {
+    assert.ok(PLACEHOLDERS.includes(p), p);
+  }
 });

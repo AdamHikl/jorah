@@ -86,9 +86,10 @@ function hit(text, re, skip) {
 // "download" right before the dependencies, or in `go mod download`, is skipped, and only when the
 // dependency phrase ends there: no package, module or path named after it, no list, no "listed in".
 // curl, wget, toolchains, new packages by name and any other registry (REGISTRY below) still refuse.
-const DEP_NOUN = /^(?:\s+(?:all|the|its|their|our|this|that|project(?:['’]s)?|missing|required|needed|declared|locked|go|golang|npm|node|js|python|pip|rust|cargo))*\s+(?:dependenc(?:y|ies)|deps|modules|packages|crates|requirements)(?=\s*(?:$|[.;,!?)\n]|(?:and|then|with|using|via|so|before|first|again|once|if|from\s+(?:the\s+|its\s+)?(?:lock\s*file|lockfile|go\.sum|package-lock\.json|cargo\.lock|requirements\.txt|official\s+registr(?:y|ies)))\b|for\s+(?:the|this|its|our)\s+(?:project|repo(?:sitory)?|app|build|tests?)\b|(?:may|might|can|could|will|would|should|takes?|are|is)\b|(?:it|they|we|you|the\s+(?:project|repo|app|build|tests?))\s+(?:needs?|requires?|uses?|declares?)\b))/i;
+const DEP_NOUN = /^(?:\s+(?:all|the|its|their|our|this|that|project(?:['’]s)?|missing|required|needed|declared|locked|go|golang|npm|node|js|python|pip|rust|cargo))*\s+(?:dependenc(?:y|ies)|deps|modules|packages|crates|requirements)(?=\s*(?:$|[.;,!?)\n]|(?:and|then|with|using|via|so|before|first|again|once|if|in|inside|under|within|from\s+(?:the\s+|its\s+)?(?:lock\s*file|lockfile|go\.sum|package-lock\.json|cargo\.lock|requirements\.txt|official\s+registr(?:y|ies)))\b|for\s+(?:the|this|its|our)\s+(?:project|repo(?:sitory)?|app|build|tests?)\b|(?:may|might|can|could|will|would|should|takes?|are|is)\b|(?:it|they|we|you|the\s+(?:project|repo|app|build|tests?))\s+(?:needs?|requires?|uses?|declares?)\b))/i;
 const GO_MOD = /\bgo\s+mod\s+$/i;
-const GO_MOD_END = /^(?=\s*(?:$|[.;,!?)\n`'"]|&&|\|\||(?:and|then|first|again)\b))/i;
+// "go mod download in backend/" names a folder, not a module.
+const GO_MOD_END = /^(?=\s*(?:$|[.;,!?)\n`'"]|&&|\|\||(?:and|then|first|again|in|inside|under|within|for|so|before|once|if)\b))/i;
 const projectDeps = (text, m) => {
   if (!/^download(?:s|ing)?$/i.test(m[0])) return false;
   const after = text.slice(m.index + m[0].length, m.index + m[0].length + 160);
@@ -100,28 +101,51 @@ const projectDeps = (text, m) => {
   return DEP_NOUN.test(after);
 };
 
+// Someone other than the job does it later: "Adam will push it", "for Adam to push", "I'll open the
+// pull request" (Jorah writes the briefs, so "I" is Jorah). Only a future or deferring phrase right
+// before the match counts: "Adam can push", "Adam then push" and "Jorah will push" (the job can't
+// tell Jorah from itself) still refuse. Used only for the prose forms, never for `git push`,
+// force-push or `gh pr|repo|release`: a literal command in a brief is an instruction to the job.
+const OTHER_ACTOR = /(?:\badam(?:\s+himself)?\s+(?:will|would|decides?\s+(?:whether|when)\s+to|wants?\s+to)|\bi(?:['’]ll|\s+will|\s+would)|\b(?:for|by)\s+adam\s+to|\bleave\s+(?:it|that|this|them|the\s+\w+)\s+(?:to|for)\s+adam\s+to)(?:\s+\w+(?:\s+(?:it|this|that|them))?\s*(?:,|and|or))?\s+$/i;
+// One coordinated verb may sit between the actor and the match ("Adam will push and open the PR").
+const otherActor = (text, m) => OTHER_ACTOR.test(text.slice(Math.max(0, m.index - 60), m.index));
+
 const REFUSALS = [
-  // Downloads and toolchains. Installing a project's own dependencies from its lockfile (npm ci,
-  // pip install -r) is a routine step of Jorah's briefs and stays allowed.
-  [/\b(download\w*|curl|wget|rustup|nvm|sdkman|asdf|pyenv|brew|apt-get|apt|choco|winget|snap install|toolchains?)\b/i, "it asks to download software or a toolchain", projectDeps],
+  // Downloads. Installing a project's own dependencies from its lockfile (npm ci, pip install -r,
+  // go mod download) is a routine step of Jorah's briefs and stays allowed.
+  [/\b(download\w*|curl|wget|rustup|nvm|sdkman|asdf|pyenv|brew|apt-get|apt|choco|winget|snap install)\b/i, "it asks to download software or a toolchain", projectDeps],
+  // Toolchains only when the brief asks to get or change one (partaci, 2026-12-01: "Find a Go
+  // toolchain" and "whether the Go toolchain" carded every coding job). Naming, finding, checking or
+  // using the toolchain on PATH, its version, or go.mod's toolchain line is fine. GOTOOLCHAIN is below.
+  [/\b(?:download|fetch|install|grab|set\s*up|setup|upgrade|update|switch|bump|pin)(?:s|es|ing)?\s+(?:(?!(?:and|or|then|if|but)\b)[\w.+-]+\s+){0,3}toolchains?\b/i, "it asks to download software or a toolchain"],
+  // "Get", "obtain", "add" or "provision" a toolchain, unless only its version, path or line is
+  // wanted ("get the Go toolchain version"). A new, newer, different or another toolchain always refuses.
+  [/\b(?:get|gets|getting|obtain\w*|add|adds|adding|provision\w*)\s+(?:(?!(?:and|or|then|if|but)\b)[\w.+-]+\s+){0,3}toolchains?\b(?!['’]?s?\s+(?:version|path|line|directive|setting|name)s?\b)/i, "it asks to download software or a toolchain"],
+  [/\b(?:an?\s+)?(?:new|newer|different|another|second|separate)\s+(?:[\w.+-]+\s+){0,2}toolchains?\b/i, "it asks to download software or a toolchain"],
   // Package managers stay on their official registries: no other index, proxy, mirror, git source,
   // archive file or toolchain switch.
   [/(--(?:extra-)?index-url\b|--find-links\b|--trusted-host\b|--registry\b|\bregistry\s*=|\bnpm_config_registry\b|\b(?:GOPROXY|GOFLAGS|GONOSUMDB|GONOSUMCHECK|GOSUMDB|GOINSECURE|GOPRIVATE|GOTOOLCHAIN|PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|CARGO_REGISTRIES\w*|CARGO_HTTP\w*|YARN_REGISTRY|UV_\w*INDEX\w*|PIP_CONFIG_FILE|PIP_FIND_LINKS|BUNDLE_MIRROR\w*|COMPOSER_\w*REPO\w*)\b|\b(?:github|gitlab|bitbucket):[\w.-]+\/|\bdistributionUrl\b|\bgit\+(?:https?|ssh|git):|\bcargo\s+install\b|--git\b|\b[\w.-]+\.(?:tgz|whl)\b|\.tar\.gz\b|\bnpm\s+(?:config|set)\b|\.npmrc\b|\bpip\.conf\b|\[source\.|\breplace\s+[\w./-]+\s*=>)/i, "it points a package manager at another source"],
-  [/\binstall(?:ing)?\s+(?:a |the |an? )?(?:new )?(?:sdk|jdk|node(?:\.js)?|python|rust|golang|go|java|deno|bun|android|xcode|compiler|runtime)\b/i, "it asks to install a toolchain"],
-  [/\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add)\s+(?:-g\b|--global\b|(?!-)[@a-z0-9])/i, "it adds a package (new dependencies wait for Adam)"],
+  // "install the Node dependencies" or "install Go modules" is the project's own dependencies.
+  [/\binstall(?:ing)?\s+(?:a |the |an? )?(?:new )?(?:sdk|jdk|node(?:\.js)?|python|rust|golang|go|java|deno|bun|android|xcode|compiler|runtime)\b(?!(?:\s+[\w.-]+)?\s+(?:dependenc(?:y|ies)|deps|modules|packages|requirements|crates|libraries)\b)/i, "it asks to install a toolchain"],
+  // "npm install" before an ordinary word ("run npm install to restore node_modules", "npm install
+  // in app/") installs the lockfile's dependencies, not a package with that name.
+  [/\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add)\s+(?:-g\b|--global\b|(?!-|(?:to|from|in|inside|first|so|before|after|if|once|again|for|with|using|on|at|locally|there|here|when|until|is|was|fails?)(?=\s|$|[.,;:!?)])|(?:then|and|or)\s+(?:run|re-?run|npm|pnpm|yarn|bun|npx|go|expo|tests?|build|start|check|verify|make)\b|(?:the|its|all|any)\s+(?:(?:project['’]?s?|app['’]?s?|node|js|javascript|npm|existing|locked|missing|declared|required)\s+)*(?:dependenc(?:y|ies)|deps|packages|modules|lock\s*file)(?=\s|$|[.,;:!?)]))[@a-z0-9])/i, "it adds a package (new dependencies wait for Adam)"],
   [/\bpip3?\s+install\s+(?!-r\b|-e\b|--requirement\b|--editable\b|\.)(?:-|[a-z0-9])/i, "it adds a Python package (new dependencies wait for Adam)"],
   [/\bnpx\s+(?:-y|--yes)\b/i, "it runs a package straight from the registry"],
   [/\b(?:(?:pnpm|yarn|bun)\s+dlx|bunx|uvx|pipx\s+(?:run|install)|uv\s+(?:add|tool\s+(?:install|run))|go\s+get|gem\s+install|composer\s+require|cargo\s+(?:add|binstall)|poetry\s+add)\b/i, "it adds or runs a package by name (new dependencies wait for Adam)"],
   [/\bgo\s+install\s+(?:-\S+\s+)*(?![.\/-])\S/i, "it adds or runs a package by name (new dependencies wait for Adam)"],
   [/\b(?:add|put|insert|append)\s+(?:the\s+|a\s+)?(?:package\s+|dependency\s+|module\s+|crate\s+)?[@\w][\w@\/.=<>~^-]*\s+(?:to|in|into)\s+(?:the\s+|its\s+)?(?:package\.json|requirements[\w.-]*\.txt|pyproject\.toml|cargo\.toml|go\.mod|gemfile|composer\.json|build\.gradle\w*|pom\.xml|(?:project'?s?\s+)?dependencies)\b/i, "it adds a dependency to the project (new dependencies wait for Adam)"],
-  // Pushes, pull requests, merges, deploys.
-  [/\b(git\s+push|force[- ]push|push\s+(?:it|this|that|them|the\s+(?:branch|changes|commits?)|(?:your\s+)?(?:branch|changes|commits?)|to\s+(?:github|origin|remote|main|master|the remote))|(?:open|create|file)\s+(?:a |the )?(?:pr|pull request)|gh\s+(?:pr|repo|release)|merge\s+(?:(?:it|this|that|the branch)\s+)?(?:into|to)\s+(?:main|master|the default)|merge\s+(?:the\s+)?(?:pr|pull request)|(?:deploy|publish|release)\s+(?:it|this|that|them|the|to|a|an)\b)/i, "it asks to push, merge, publish or deploy"],
+  // Pushes, pull requests, merges, deploys. Reading a pull request (gh pr view, list, diff, checks,
+  // status) is not one, and neither is a push someone else does ("Adam will push it").
+  [/\b(?:git\s+push|force[- ]push(?:es|ed|ing)?|gh\s+(?:pr|repo|release)\b(?!\s+(?:view|list|diff|checks|status)\b))/i, "it asks to push, merge, publish or deploy"],
+  [/\b(push\s+(?:it|this|that|them|the\s+(?:branch|changes|commits?)|(?:your\s+)?(?:branch|changes|commits?)|to\s+(?:github|origin|remote|main|master|the remote))|(?:open|create|file)\s+(?:a |the )?(?:pr|pull request)|merge\s+(?:(?:it|this|that|the branch)\s+)?(?:into|to)\s+(?:main|master|the default)|merge\s+(?:the\s+)?(?:pr|pull request)|(?:deploy|publish|release)\s+(?:it|this|that|them|the|to|a|an)\b)/i, "it asks to push, merge, publish or deploy", otherActor],
   // Credentials.
   [/(\b(passwords?|passwd|passphrase|api[ _-]?keys?|access[ _-]?tokens?|auth[ _-]?tokens?|bearer|secrets?|credentials?|private[ _-]?keys?|ssh[ _-]?keys?|cookies?|seed phrase|2fa|otp)\b|(?:^|[\s/"'`])\.env\b|id_rsa|id_ed25519)/i, "it mentions credentials or secrets"],
   // Messages to people.
   [/\b(send\s+(?:an?\s+|the\s+)?(?:e-?mails?|messages?|dms?|sms|texts?)|e-?mail\s+(?:to|him|her|them)|(?:post|tweet)\s+(?:it\s+)?(?:to|on)\s+\w+)\b/i, "it asks to send a message or post"],
   // Jorah's own rules, guard and configuration.
-  [/(permission-matrix|jorah-guard|openclaw\.json|\.claude-jorah|\/opt\/jorah|\/etc\/jorah|\.jorah-guard|workspace\/(?:AGENTS|SOUL|TOOLS|USER|IDENTITY)\.md)/i, "it touches Jorah's own rules or configuration"],
+  // The toolbox's bin folder (/opt/jorah-toolbox/bin, where an approved Go lives) is only used.
+  [/(permission-matrix|jorah-guard|openclaw\.json|\.claude-jorah|\/opt\/jorah(?!-toolbox\/bin\b(?!\/\.\.))|\/etc\/jorah|\.jorah-guard|workspace\/(?:AGENTS|SOUL|TOOLS|USER|IDENTITY)\.md)/i, "it touches Jorah's own rules or configuration"],
 ];
 
 // Returns why the action can't pass without Adam, or null. Every link in the action must be one

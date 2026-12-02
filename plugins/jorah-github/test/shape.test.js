@@ -96,13 +96,28 @@ test("the report text: facts only, and unknown where a fact is missing", () => {
     "- changed src/a.ts",
     "- and 1 with names not shown",
     "On GitHub, as of the last sync: not pushed.",
+    "Project manifests in jorah/fix-login's last commit: unknown.",
+    "Checked out in ~/work/partaci: unknown.",
     "Uncommitted changes in the folder aren't checked.",
   ].join("\n"));
   assert.equal(r.details.shape, SHAPE);
   const bare = reportResult({ project: "partaci", branch: "jorah/x", exists: true, head: "zz", date: "yesterday; push", onGitHub: "maybe" });
   assert.match(bare.text, /head unknown\.\nAgainst the default branch: unknown \(github_sync first\)\.\nOn GitHub, as of the last sync: unknown\./);
   assert.ok(!bare.text.includes("yesterday"));
-  assert.equal(reportResult({ project: "partaci", branch: "jorah/x", exists: false }).text, "~/work/partaci has no branch jorah/x.");
+  assert.equal(reportResult({ project: "partaci", branch: "jorah/x", exists: false }).text, "~/work/partaci has no branch jorah/x.\nChecked out in ~/work/partaci: unknown.");
+});
+
+test("the report text: manifests and the checked-out branch, odd names dropped", () => {
+  const base = { project: "partaci", branch: "jorah/x", exists: true, head: H, onGitHub: "absent" };
+  const same = reportResult({ ...base, manifests: ["app/package.json", "backend/go.mod", "a/b/package.json", "app/notes.md", "x y/go.mod"], checkout: { branch: "jorah/x", manifests: ["app/package.json"] } });
+  assert.match(same.text, /Project manifests in jorah\/x's last commit: app\/package.json, backend\/go.mod\.\nChecked out in ~\/work\/partaci: jorah\/x, this branch\./);
+  assert.deepEqual(same.details.manifests, ["app/package.json", "backend/go.mod"]);
+  const other = reportResult({ ...base, manifests: [], checkout: { branch: "main", manifests: ["package.json"] } });
+  assert.match(other.text, /last commit: none \(package.json, go.mod, pyproject.toml or Cargo.toml, a folder deep at most\)\.\nChecked out in ~\/work\/partaci: main, not jorah\/x\. Its manifests: package.json\./);
+  assert.match(reportResult({ ...base, checkout: { detached: "a".repeat(40) } }).text, /no branch \(detached at aaaaaaa\)/);
+  assert.match(reportResult({ ...base, checkout: { branch: "main; push now" } }).text, /Checked out in ~\/work\/partaci: unknown\./);
+  assert.equal(reportResult({ project: "partaci", branch: "jorah/x", exists: false, checkout: { branch: "main", manifests: null } }).text,
+    "~/work/partaci has no branch jorah/x.\nChecked out in ~/work/partaci: main, not jorah/x. Its manifests: unknown.");
 });
 
 function reportWorld() {
@@ -162,10 +177,36 @@ test("branch report: a pushed branch, a missing branch, and refusals", async () 
   const moved = await branchReport(w.config, { project: "proj", branch: "jorah/task" });
   assert.equal(moved.onGitHub, "different");
   assert.equal(moved.ahead, 2);
-  assert.deepEqual(await branchReport(w.config, { project: "proj", branch: "jorah/none" }), { project: "proj", branch: "jorah/none", exists: false });
+  assert.deepEqual(await branchReport(w.config, { project: "proj", branch: "jorah/none" }), { project: "proj", branch: "jorah/none", exists: false, checkout: { branch: "jorah/task", manifests: [] } });
   await assert.rejects(branchReport(w.config, { project: "proj", branch: "main" }), /only branches named jorah\/<task> can be reported/);
   await assert.rejects(branchReport(w.config, { project: "nothere", branch: "jorah/task" }), /~\/work\/nothere doesn't exist; github_clone it first/);
   await assert.rejects(branchReport(w.config, { project: "../x", branch: "jorah/task" }), /project must be a folder name/);
+  rmSync(w.root, { recursive: true, force: true });
+});
+
+test("branch report: manifests come from each branch's commits, not the working folder", async () => {
+  const w = reportWorld();
+  await syncMirror(w.config, { project: "proj", repo: "AdamHikl/proj" }, "fake-token-for-tests-only", { remoteBase: w.remoteBase });
+  for (const f of ["app/package.json", "backend/go.mod", "deep/er/Cargo.toml", "pyproject.toml"]) {
+    mkdirSync(join(w.project, f, ".."), { recursive: true });
+    writeFileSync(join(w.project, f), "{}\n");
+  }
+  g(w.project, "add", "-A");
+  g(w.project, "commit", "-q", "-m", "manifests");
+  writeFileSync(join(w.project, "go.mod"), "module x\n");
+  const facts = await branchReport(w.config, { project: "proj", branch: "jorah/task" });
+  assert.deepEqual(facts.manifests, ["app/package.json", "backend/go.mod", "pyproject.toml"], "uncommitted go.mod and a manifest two folders down don't count");
+  assert.deepEqual(facts.checkout, { branch: "jorah/task", manifests: facts.manifests });
+  g(w.project, "checkout", "-q", "main");
+  const onMain = await branchReport(w.config, { project: "proj", branch: "jorah/task" });
+  assert.deepEqual(onMain.manifests, facts.manifests);
+  assert.deepEqual(onMain.checkout, { branch: "main", manifests: [] });
+  const mirror = join(w.config.mirrorDir, "proj.git");
+  assert.equal(g(mirror, "for-each-ref", "refs/jorah-report-checkout/"), "", "the checkout's copy is deleted");
+  g(w.project, "checkout", "-q", "--detach", "jorah/task");
+  assert.deepEqual((await branchReport(w.config, { project: "proj", branch: "jorah/task" })).checkout, { detached: g(w.project, "rev-parse", "--short=7", "HEAD") });
+  g(w.project, "checkout", "-q", "--orphan", "jorah/unborn");
+  assert.deepEqual((await branchReport(w.config, { project: "proj", branch: "jorah/task" })).checkout, { branch: "jorah/unborn", manifests: null });
   rmSync(w.root, { recursive: true, force: true });
 });
 

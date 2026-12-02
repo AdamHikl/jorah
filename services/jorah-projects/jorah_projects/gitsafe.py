@@ -219,9 +219,11 @@ class Repo:
 # sandbox mounts into the repo while a run goes. The same list as scripts/pc/prepare-work-repo.sh
 # and jorah-github's cloneFromMirror.
 EXCLUDE_MARKER = "# Claude Code sandbox placeholders (jorah prepare-work-repo.sh)"
-PLACEHOLDERS = ["/.bash_profile", "/.bashrc", "/.profile", "/.zprofile", "/.zshrc", "/.gitconfig", "/.ripgreprc", "/.mcp.json",
-                "/.idea", "/.vscode", "/.claude/agents", "/.claude/commands", "/.claude/hooks", "/.claude/launch.json",
-                "/.claude/loop.md", "/.claude/output-styles"]
+PLACEHOLDERS = ["/.bash_profile", "/.bashrc", "/.profile", "/.zprofile", "/.zshrc", "/.gitconfig", "/.gitmodules", "/.ripgreprc",
+                "/.mcp.json", "/.idea", "/.vscode", "/.claude/agents", "/.claude/commands", "/.claude/hooks",
+                "/.claude/launch.json", "/.claude/loop.md", "/.claude/output-styles", "/.claude/settings.json",
+                "/.claude/settings.local.json", "/.claude/skills", "/.claude/scheduled_tasks.json", "/.claude/routines",
+                "/.claude/workflows"]
 
 
 def init_local(path, *, home, git="git", branch="main", message):

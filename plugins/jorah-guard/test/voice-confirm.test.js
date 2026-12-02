@@ -128,7 +128,9 @@ test("webchat spoken marker gives voice wording without leaking to next run, voi
   assert.match(spokenCard.requireApproval.description, /\nAsked by voice: confirm only if this was you\./);
 
   // Wrapped/missing-requester call in the same runId inherits both requester and voice wording.
-  const wrapped = call(editMem, { agentId: "main", sessionKey: "agent:main:main", runId: "run-spoken" });
+  // (A different line: the same call again in one run is a duplicate of the pending card, lib/cards.js.)
+  const editMem2 = { toolName: "edit", params: { path: "MEMORY.md", edits: [{ newText: "plant needs light [src: adam-said · 2026-11-30]" }] } };
+  const wrapped = call(editMem2, { agentId: "main", sessionKey: "agent:main:main", runId: "run-spoken" });
   assert.equal(wrapped.requireApproval.description.split("\n")[0], "Say 'yes, go ahead' or tap here.");
 
   // Parts array with leading whitespace also counts as spoken.

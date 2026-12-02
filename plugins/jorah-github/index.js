@@ -213,7 +213,7 @@ export default {
       name: "github_branch_report",
       // Visible to the model directly, like the other GitHub tools. Needs main's allow list entry.
       catalogMode: "direct-only",
-      description: "Facts about a jorah/<task> branch in ~/work/<project>, without reading its files: head, last commit time, commits ahead of and behind GitHub's default branch (as of the last github_sync), the changed file paths, and whether it's pushed. Read-only, no approval. Use it to check what a Claude Code job left, instead of retelling its report.",
+      description: "Facts about a jorah/<task> branch in ~/work/<project>, without reading its files: head, last commit time, commits ahead of and behind GitHub's default branch (as of the last github_sync), the changed file paths, whether it's pushed, the project manifests (package.json, go.mod, pyproject.toml, Cargo.toml, top level or one folder down) in its last commit, and which branch the folder has checked out (with that branch's manifests). Read-only, no approval. Use it to check what a Claude Code job left, instead of retelling its report.",
       parameters: params,
       async execute(_id, p) {
         try {

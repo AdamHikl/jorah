@@ -1,0 +1,3 @@
+# Upstream drafts
+
+Bug reports for projects Jorah depends on, written here first and posted only when Adam decides. Each draft says what was checked, on which version, and whether a newer release or an existing upstream issue already covers it. `openclaw-acp-watchdog.md`: Claude Code runs through ACP are stopped at about 6 minutes by the session watchdog (2026.11.6; probably fixed for one path in 2026.11.10, needs a test). `openclaw-approval-expired-label.md`: an approval card that expires unanswered is reported as "no approval route" (still in 2026.12.1; already open upstream as openclaw/openclaw#205267).

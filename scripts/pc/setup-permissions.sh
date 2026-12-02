@@ -16,6 +16,9 @@
 # so a job can run `npm ci` or `pip install` from a lockfile. JORAH_PACKAGE_NETWORK=0 closes them.
 # Mirrors: sandboxed commands may read ~/.jorah-github/mirrors, the jorah-github plugin's trusted
 # copies of GitHub, so a job can `git fetch github` without network or token.
+# PATH: the Gateway's own PATH with Jorah's toolbox (/opt/jorah-toolbox/bin, approved tools'
+# wrappers; readable, never writable) after it, so a toolbox entry never shadows a system
+# command (as in services/jorah-projects claude.py). Nothing else is opened by it.
 set -euo pipefail
 
 [ "$(id -un)" = jorah ] || { echo "Run this as jorah."; exit 3; }
@@ -86,6 +89,9 @@ else
   cache_env=''
 fi
 
+# The Gateway's PATH (docs/runbooks/cutover.md) with the toolbox's wrappers after it.
+JOB_PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:/opt/jorah-toolbox/bin"
+
 # CLAUDE_CODE_TMPDIR moves Claude Code's own session files into sandbox/, so the
 # /tmp/claude-<uid>/-* denies can fence off other Claude Code sessions' scratch files.
 umask 077
@@ -96,6 +102,7 @@ cat > "$SETTINGS" <<EOF
   "effortLevel": "medium",
   "env": {
     "CLAUDE_CODE_TMPDIR": "$SANDBOX/.tmp",
+    "PATH": "$JOB_PATH",
     "GOMODCACHE": "$PROJECTS/.cache/go/mod",
     "GOCACHE": "$PROJECTS/.cache/go/build",
     "GOTOOLCHAIN": "local",
@@ -192,5 +199,7 @@ You run unattended for Jorah, Adam's assistant. Nobody can answer a permission p
 - Commit with a plain `git commit -m "..."`; a second `-m` for the body is fine.
 - If a command is refused, don't try variants of it to get around the refusal. Say in your report which command was refused and what it was for.
 - Pushing, network beyond the npm and PyPI registries, and reading outside the project are blocked on purpose. Report what you would need instead.
+- The sandbox masks some paths. Character devices owned by `nobody` (often `/dev/null` stand-ins) and empty placeholder files or folders such as `.bashrc`, `.gitconfig`, `.mcp.json`, `.gitmodules`, `.vscode`, `.idea` or `.claude/...` are sandbox masks, not the repo's real state. Ignore them: don't report them, don't commit or delete them, and never ask Adam about them.
+- Tools Adam approved for Jorah's toolbox are on PATH from `/opt/jorah-toolbox/bin`.
 EOF
 chmod 600 "$JOB_RULES"

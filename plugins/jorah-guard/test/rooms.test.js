@@ -367,7 +367,7 @@ test("rooms fence: Project mode tools reach only the room's own project; new pro
   assert.equal(run("project_connect", { project: "jorah-arm", repo: "AdamHikl/jorah-arm" }, ARM).verdict, "confirm");
   for (const [tool, p] of [["project_note", { project: "partaci", text: "x" }], ["project_status", { project: "mizyun" }], ["project_digest", { project: "partaci" }],
     ["project_answer", {}], ["project_start", { name: "jorah-arm-2" }], ["project_connect", { project: "jorah-arm", repo: "AdamHikl/partaci" }],
-    ["project_run_now", { project: "JORAH-ARM-X" }]]) {
+    ["project_run_now", { project: "JORAH-ARM-X" }], ["coding_job_start", { project: "partaci", task: "x", brief: "x" }], ["coding_job_status", { project: "partaci" }]]) {
     assert.equal(run(tool, p, ARM).verdict, "block", `${tool} ${JSON.stringify(p)}`);
   }
   // A room with no project in Project mode has none of these tools.

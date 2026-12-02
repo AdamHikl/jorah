@@ -8,7 +8,7 @@ import { posix } from "node:path";
 import { forbidden, linkHygiene, normalise, onSiteAllowlist, urlCores, urlsIn, writtenTokens } from "./urls.js";
 import { siteDecision } from "./sites.js";
 import { isWrapper, unwrap } from "./wrapper.js";
-import { isRoomChat, roomFence, roomFor } from "./rooms.js";
+import { WORK_ROOT, isRoomChat, roomFence, roomFor } from "./rooms.js";
 import { refusal } from "./second.js";
 import { canonicalPath, toolPathLike, entryScan, negationCoverage, exempt, fileChanges, HEADING_MAX, isDaily, isHeading, lexicalPass, memoryTarget, negated, overlap, parseTag, redactSecrets, capFor, lineHash } from "./memory.js";
 
@@ -36,7 +36,7 @@ const actsAsMain = (matrix, agent, sessionKey, settings) => agent === "main" || 
   || !!roomFor(settings, agent) || (typeof sessionKey === "string" && sessionKey === `agent:${agent}:main`);
 
 export function classify(matrix, tool) {
-  for (const cls of ["read", "taintRead", "viewRead", "shapedRead", "search", "url", "fileWrite", "memoryWrite", "skill", "schedule", "spawn",
+  for (const cls of ["read", "taintRead", "viewRead", "shapedRead", "search", "url", "fileWrite", "memoryWrite", "skill", "schedule", "spawn", "codingJob",
     "github", "message", "sandboxShell", "acpFollowup", "blocked", "proactiveSend", "localWrite", "ownWordsWrite", "confirmAlways", "cronOnly"]) {
     if ((matrix[cls] ?? []).includes(tool)) return cls;
   }
@@ -592,7 +592,7 @@ export function realTargets(tool, params, derived, ws, settings = {}) {
 // Careful mode (docs/plan/13-autonomy.md 6.6): while Adam's /jorah-careful is on, every write the
 // guard would let main or deep make alone becomes a card. Reading, searching and asking deep stay
 // free; blocks and cards stay as they are. view.careful() returns the ISO time it ends, or null.
-const CAREFUL_CLASSES = new Set(["fileWrite", "memoryWrite", "skill", "schedule", "localWrite", "ownWordsWrite", "spawn", "acpFollowup"]);
+const CAREFUL_CLASSES = new Set(["fileWrite", "memoryWrite", "skill", "schedule", "localWrite", "ownWordsWrite", "spawn", "codingJob", "acpFollowup"]);
 
 // "Thu 14:05" in Adam's time zone; the raw value if it isn't a date.
 export function localTime(iso, timeZone = "Europe/Bratislava") {
@@ -1210,6 +1210,26 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
           ? withSecond(c, state, "background job", { Agent: params.agentId, Folder: params.cwd, Brief: textOf(params.task ?? "") }, textOf(params.task ?? ""), params.cwd) : c;
       }
       return { verdict: "allow", taint: "worker result" };
+    }
+
+    // coding_job_start (plugins/jorah-projects, the runner's one-shot Claude Code jobs): the same
+    // Claude Code with the same powers as an ACP spawn, only longer, so its brief gets the same
+    // checks (partaci postmortem, 2026-12-02): links must be Adam's, after outside text a card, and
+    // the second check (lib/second.js, kind "coding job") may pass that card for Adam.
+    case "codingJob": {
+      const project = String(params.project ?? "");
+      const text = [textOf(params.task ?? ""), textOf(params.brief ?? "")].filter((t) => t.trim()).join("\n\n");
+      const bad = checkUrls(text, state, view, key, matrix);
+      if (bad) return { verdict: "block", reason: `Brief refused: ${bad}.` };
+      // The same hourly cost brake as ACP spawns, on the same counter (both start Claude Code, and a
+      // job may run for hours): past it a card, with no second check, even in a clean chat.
+      const over = view.countAcp(key) > (matrix.acpSpawnsPerHourWithoutConfirm ?? 3);
+      if (!state.tainted && !over) return { verdict: "allow", taint: "worker result" };
+      // The runner works in ~/work/<project>. A project name that isn't a plain name gets the card only.
+      const plain = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(project) && !project.includes("..");
+      const c = { ...card("Jorah wants to start a coding job", [over ? "More than 3 jobs this hour." : "", state.tainted ? why(state) : "", `Project: ${short(project || "?", 60)}`, params.hours !== undefined ? `Hours: ${short(params.hours, 10)}` : "",
+        `Task: ${short(params.task, 200)}`, `Brief: ${short(params.brief, 330)}`], cardOpts), taint: "worker result" };
+      return plain && !over ? withSecond(c, state, "coding job", { Project: project, Task: textOf(params.task ?? ""), Brief: textOf(params.brief ?? "") }, text, `${WORK_ROOT}/${project}`) : c;
     }
 
     case "github": {

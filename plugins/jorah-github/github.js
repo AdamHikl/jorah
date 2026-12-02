@@ -15,8 +15,8 @@
 //   folder, so no token or network is ever used inside a folder the sandbox can write.
 
 import { execFile } from "node:child_process";
-import { createSign } from "node:crypto";
-import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { createSign, randomBytes } from "node:crypto";
+import { appendFileSync, closeSync, constants as fsc, lstatSync, openSync, readSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { shapeFiles } from "./shape.js";
@@ -359,7 +359,10 @@ export async function openPullRequest(config, { repo, branch }, { title, body, b
 // Hidden from `git status` in the work repo's own .git/info/exclude: the placeholder files Claude
 // Code's sandbox mounts into the repo while a job runs. Same list as scripts/pc/prepare-work-repo.sh.
 export const EXCLUDE_MARKER = "# Claude Code sandbox placeholders (jorah prepare-work-repo.sh)";
-const PLACEHOLDERS = ["/.bash_profile", "/.bashrc", "/.profile", "/.zprofile", "/.zshrc", "/.gitconfig", "/.ripgreprc", "/.mcp.json", "/.idea", "/.vscode", "/.claude/agents", "/.claude/commands", "/.claude/hooks", "/.claude/launch.json", "/.claude/loop.md", "/.claude/output-styles"];
+export const PLACEHOLDERS = ["/.bash_profile", "/.bashrc", "/.profile", "/.zprofile", "/.zshrc", "/.gitconfig", "/.gitmodules", "/.ripgreprc", "/.mcp.json",
+  "/.idea", "/.vscode", "/.claude/agents", "/.claude/commands", "/.claude/hooks", "/.claude/launch.json", "/.claude/loop.md",
+  "/.claude/output-styles", "/.claude/settings.json", "/.claude/settings.local.json", "/.claude/skills",
+  "/.claude/scheduled_tasks.json", "/.claude/routines", "/.claude/workflows"];
 
 /**
  * Make ~/work/<project> from the plugin's mirror (already synced from GitHub): remote "github"
@@ -570,7 +573,9 @@ export async function prFlow(config, p, { fetchImpl = fetch } = {}) {
  * The branch is copied from the untrusted work repo with the same safe fetch a push uses, into
  * refs/jorah-report/* (never the push staging refs), compared with the mirror's copy of GitHub's
  * default branch from the last sync, then the copy is deleted. Nothing runs in the work repo, and
- * no commit subject or file text is read: hashes, counts, a date and file paths only.
+ * no commit subject or file text is read: hashes, counts, a date and file paths only. Also the
+ * branch checked out there (read from .git/HEAD) and the manifests (package.json, go.mod...) in
+ * each branch's last commit, from git's tree, so uncommitted files and sandbox masks don't count.
  */
 export async function branchReport(config, p, { gitImpl = git } = {}) {
   const { repo } = checkProject(config, p?.project);
@@ -583,11 +588,16 @@ export async function branchReport(config, p, { gitImpl = git } = {}) {
   if (!existsSync(join(mirror, "HEAD"))) throw new Error(`no mirror of ${repo} yet; github_sync first`);
   const facts = { project: target.project, branch: target.branch, exists: false };
   const listed = await gitImpl(["--git-dir", mirror, "ls-remote", "--heads", target.source, `refs/heads/${target.branch}`]);
-  if (!String(listed ?? "").trim()) return facts;
+  if (!String(listed ?? "").trim()) {
+    facts.checkout = await checkoutFacts(mirror, target, null, gitImpl);
+    return facts;
+  }
   const ref = `refs/jorah-report/${target.branch}`;
   await gitImpl(["--git-dir", mirror, "fetch", "--no-tags", "--quiet", target.source, `+refs/heads/${target.branch}:${ref}`]);
   try {
     facts.exists = true;
+    facts.manifests = await manifests(mirror, ref, gitImpl);
+    facts.checkout = await checkoutFacts(mirror, target, facts.manifests, gitImpl);
     const full = await gitImpl(["--git-dir", mirror, "rev-parse", "--verify", ref]);
     facts.head = full.slice(0, 7);
     facts.date = await gitImpl(["--git-dir", mirror, "log", "-1", "--format=%cI", ref]);
@@ -603,6 +613,64 @@ export async function branchReport(config, p, { gitImpl = git } = {}) {
     const pushed = await gitImpl(["--git-dir", mirror, "rev-parse", "--verify", "-q", `refs/remotes/github/${target.branch}`]).catch(() => "");
     facts.onGitHub = pushed ? (pushed === full ? "same" : "different") : "absent";
     return facts;
+  } finally {
+    await gitImpl(["--git-dir", mirror, "update-ref", "-d", ref]).catch(() => {});
+  }
+}
+
+// Project manifests github_branch_report looks for, at the top or one folder down (app/package.json).
+export const MANIFESTS = ["package.json", "go.mod", "pyproject.toml", "Cargo.toml"];
+const CHECKOUT = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/;
+
+/** Manifest paths in a commit of the mirror, from git's tree (not a working folder), or null. */
+async function manifests(mirror, ref, gitImpl) {
+  try {
+    const dirs = String(await gitImpl(["--git-dir", mirror, "ls-tree", "-d", "--name-only", "-z", ref])).split("\0")
+      .filter((d) => /^[A-Za-z0-9._@+-]{1,100}$/.test(d) && d !== "." && d !== "..").slice(0, 200);
+    const wanted = [...MANIFESTS, ...dirs.flatMap((d) => MANIFESTS.map((m) => `${d}/${m}`))];
+    const out = await gitImpl(["--literal-pathspecs", "--git-dir", mirror, "ls-tree", "-z", ref, "--", ...wanted]);
+    return String(out).split("\0").map((line) => line.match(/^\d+ blob [0-9a-f]+\t(.+)$/)?.[1])
+      .filter((x) => x && wanted.includes(x)).sort();
+  } catch {
+    return null;
+  }
+}
+
+/** The work repo's .git/HEAD, read as a file (no git runs there): {branch} or {detached} or null. */
+function readHead(source) {
+  try {
+    if (!lstatSync(join(source, ".git")).isDirectory()) return null;
+    if (!lstatSync(join(source, ".git", "HEAD")).isFile()) return null;
+    const fd = openSync(join(source, ".git", "HEAD"), fsc.O_RDONLY | fsc.O_NOFOLLOW | fsc.O_NONBLOCK);
+    try {
+      const buf = Buffer.alloc(300);
+      const head = buf.subarray(0, readSync(fd, buf, 0, 300, 0)).toString("utf8");
+      const branch = head.match(/^ref: refs\/heads\/(\S+)\n?$/)?.[1];
+      if (branch) return CHECKOUT.test(branch) && !branch.includes("..") && !branch.endsWith(".lock") ? { branch } : null;
+      const hash = head.match(/^([0-9a-f]{40}|[0-9a-f]{64})\n?$/)?.[1];
+      return hash ? { detached: hash.slice(0, 7) } : null;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** Which branch ~/work/<project> has checked out, and the manifests in that branch's last commit. */
+async function checkoutFacts(mirror, target, branchManifests, gitImpl) {
+  const head = readHead(target.source);
+  if (!head) return null;
+  if (head.detached) return { detached: head.detached };
+  if (head.branch === target.branch) return { branch: head.branch, manifests: branchManifests };
+  // A random prefix plus the branch, so two reports at once never share a temporary ref.
+  const ref = `refs/jorah-report-checkout/${randomBytes(6).toString("hex")}/${head.branch}`;
+  try {
+    await gitImpl(["--git-dir", mirror, "fetch", "--no-tags", "--quiet", target.source, `+refs/heads/${head.branch}:${ref}`]);
+    return { branch: head.branch, manifests: await manifests(mirror, ref, gitImpl) };
+  } catch {
+    // An unborn branch (no commit yet) or a refused fetch: the name only.
+    return { branch: head.branch, manifests: null };
   } finally {
     await gitImpl(["--git-dir", mirror, "update-ref", "-d", ref]).catch(() => {});
   }

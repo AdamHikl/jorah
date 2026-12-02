@@ -103,12 +103,52 @@ run.
 `~/.jorah-projects/` (700, files 600): `usage.json` (global backoff and last usage seen),
 `requests.signal` (the plugin touches it after writing a request; the path unit watches it), and
 per project `state.json`, `runs/`, `outbox/`, `inbox/intake.md`, `inbox/answers.jsonl`, `inbox/applied.json`,
-`inbox/results/`, `requests/`, `lock`. Formats: the WS2 hand-over note in the session notes, and
+`inbox/results/`, `requests/`, `jobs/` (coding jobs, below), `lock`. Formats: the WS2 hand-over note in the session notes, and
 the code (`runner.py`, `intake.py`).
 
 - Answer: one line `{"v":1,"id":<uuid4>,"question":"Q-0001","key":"B"|null,"note":…,"by":"adam","via":"telegram","at":…}`.
 - Result: `inbox/results/<uuid4>.json` `{"v":1,"id","task":"A-0001","text","files":[names in inbox/results/files/],"at"}`.
 - Request: `requests/<name>.json` `{"v":1,"id","type":"run-now"|"pause"|"resume","by","at"}`.
+
+## Coding jobs
+
+A coding job is one long Claude Code session on a registered project, on its own branch
+`jorah/<task>`, for work longer than a scheduled run allows. Jorah asks with `coding_job_start`
+and follows it with `coding_job_status` (plugin `jorah-projects`, `lib/jobs.js`). The guard
+checks the brief like an ACP brief (matrix class `codingJob`).
+
+- Request: `<project>/jobs/requests/<id>.json`
+  `{"v":1,"id","type":"job","task":"add-sensor","brief","hours":2,"by","via","at"}`.
+  `task` is kebab-case (not `line`), `brief` 1 to 20000 characters, `0 < hours <= 4` (default 2).
+  The plugin allows one job per project: it refuses while a request waits or a job runs.
+- The runner takes the oldest request (moved to `requests/taken/`, or `requests/bad/` if it isn't
+  JSON) after the project loop of a tick, or with `jorah-projects jobs [--project NAME]`.
+  `runner.json` `"jobsInTick": false` stops ticks from starting jobs (then run `jobs` from its own unit).
+- Hours: a job in the tick shares `jorah-projects.service`'s `TimeoutStartSec=5h` with the project
+  runs, so the runner allows at most 4 hours there (`JOBS_IN_TICK_MAX_HOURS`; the plugin's
+  `HOURS_MAX` matches). Up to `job_max_hours` (6) needs `jobsInTick: false` and a jobs unit of its
+  own with a longer time limit; there is none yet, so the default stays in the tick at 4 hours.
+- The job runs under the same checks as a run, except the runs-per-day limit, with the project's
+  lock held. It works in the project folder: it continues the local branch (fast-forwarded to
+  GitHub's copy when it can), else GitHub's copy, else a new branch from the default branch. Brief:
+  `brief-job.md`. Limits: `hours` x 60 minutes and `job_max_turns` (500) turns.
+- After it: leftovers are committed, gitleaks scans the job's commits (a finding pauses the project
+  and blocks pushes), and the folder goes back to the branch it was on. The job never pushes.
+- Report: the job writes `<work_root>/.jorah-jobs/<project>/<id>/report.md` (Settings
+  `job_report_root`). The runner keeps the first 20000 characters in the record.
+- Record: `<project>/jobs/<id>.json`, `kind: "job"`, with `status` `running`, `done`, `failed` or
+  `killed`, `reason`, `branch`, `base`, `startHead`, `endHead`, `commits` (`sha`, `message`, `files`),
+  `exit`, `ran` (started, seconds, turns, toolUses), `gitleaks`, `report` (`present`, `bytes`, `text`)
+  and `problems`. It keeps only `briefChars`, never the brief. A missing value stays `null`
+  (unknown). A record still `running` when the next tick takes the lock is marked `killed`
+  (the project's run or the job step, whichever comes first). If the folder is still on the job's
+  branch, the runner commits what it left, scans the branch from where the job began (a finding,
+  or a scan that didn't run, pauses the project and blocks pushes; the record is then `failed`),
+  and checks out the branch the folder was on before, or the project's line.
+- The scan starts before any leftovers the runner commits at the job's start, so those are scanned too.
+- Outbox: `outbox/job-<id>.json`, `outcome: "job-<status>"`, with a `job` summary; a failed or
+  killed job adds a problem, a secret adds an urgent item. The digest lists it under `coding_jobs`.
+- `queued` in `coding_job_status` means a request the runner hasn't taken yet.
 
 ## Model, effort and quota step-down
 

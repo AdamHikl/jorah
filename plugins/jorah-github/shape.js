@@ -146,12 +146,14 @@ export function reportResult(r) {
   const branch = okBranch(r?.branch) ? r.branch : null;
   const where = project ? `~/work/${project}` : "the work folder";
   const name = branch ?? "that branch";
+  const checkout = shapeCheckout(r?.checkout);
   if (r?.exists !== true) {
     return {
-      text: `${where} has no branch ${name}.`,
-      details: { shape: SHAPE, ok: true, project, branch, exists: false },
+      text: [`${where} has no branch ${name}.`, checkoutLine(checkout, name, where)].join("\n"),
+      details: { shape: SHAPE, ok: true, project, branch, exists: false, checkout },
     };
   }
+  const manifests = shapeManifests(r.manifests);
   const head = short(r.head);
   const date = okDate(r.date) ? r.date : null;
   const base = defaultName(r.base);
@@ -173,9 +175,33 @@ export function reportResult(r) {
   }
   const gh = { same: "pushed, same head", different: "pushed, but GitHub's copy differs", absent: "not pushed", unknown: "unknown" }[onGitHub];
   lines.push(`On GitHub, as of the last sync: ${gh}.`);
+  lines.push(`Project manifests in ${name}'s last commit: ${manifestText(manifests)}.`);
+  lines.push(checkoutLine(checkout, name, where));
   lines.push("Uncommitted changes in the folder aren't checked.");
   return {
     text: lines.join("\n"),
-    details: { shape: SHAPE, ok: true, project, branch, exists: true, head, date, base, ahead, behind, files: f ? f.files : null, fileCount: f ? f.total : null, onGitHub },
+    details: { shape: SHAPE, ok: true, project, branch, exists: true, head, date, base, ahead, behind, files: f ? f.files : null, fileCount: f ? f.total : null, onGitHub, manifests, checkout },
   };
+}
+
+/** Manifest paths (package.json, go.mod, pyproject.toml, Cargo.toml, at most a folder deep), or null. */
+function shapeManifests(m) {
+  if (!Array.isArray(m)) return null;
+  return m.filter((p) => okPath(p) && p.split("/").length <= 2 && MANIFEST.test(p.split("/").pop())).slice(0, 20);
+}
+const MANIFEST = /^(package\.json|go\.mod|pyproject\.toml|Cargo\.toml)$/;
+const manifestText = (m) => (m === null ? "unknown" : m.length ? m.join(", ") : "none (package.json, go.mod, pyproject.toml or Cargo.toml, a folder deep at most)");
+
+/** The work folder's checked-out branch: {branch, manifests} or {detached} or null (unknown). */
+function shapeCheckout(c) {
+  if (c && typeof c.detached === "string") return short(c.detached) ? { detached: short(c.detached) } : null;
+  if (c && okName(c.branch)) return { branch: c.branch, manifests: shapeManifests(c.manifests) };
+  return null;
+}
+
+function checkoutLine(c, name, where) {
+  if (!c) return `Checked out in ${where}: unknown.`;
+  if (c.detached) return `Checked out in ${where}: no branch (detached at ${c.detached}).`;
+  if (c.branch === name) return `Checked out in ${where}: ${c.branch}, this branch.`;
+  return `Checked out in ${where}: ${c.branch}, not ${name}. Its manifests: ${manifestText(c.manifests)}.`;
 }

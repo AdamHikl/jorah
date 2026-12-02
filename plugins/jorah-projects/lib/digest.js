@@ -136,6 +136,9 @@ export function buildDigest(src, { since, now, timeZone }) {
     if (notes.length) d.runner_problems = notes;
     const urgent = items.flatMap((i) => i.urgent.map((u) => ({ run: i.run, at: i.at, kind: u.kind, id: u.id, text: clean(u.text, 200) })));
     if (urgent.length) d.urgent = urgent;
+    // Coding jobs that ended in the window: coding_job_status has the report.
+    const jobs = items.filter((i) => i.job).map((i) => ({ at: i.at, ...i.job }));
+    if (jobs.length) d.coding_jobs = jobs;
   } else if (src.outbox) unknown.push(`outbox: ${src.outbox.reason}`);
 
   if (src.unpushed) {
@@ -179,6 +182,10 @@ export function digestLine(d) {
   else if (ts.length) parts.push(`your hands: ${ts.slice(0, 3).map((t) => t.id).join(", ")}${ts.length > 3 ? ` +${ts.length - 3}` : ""}`);
   const problems = (Array.isArray(d.problems) ? d.problems.length : 0) + (d.urgent?.length ?? 0);
   if (problems) parts.push(plural(problems, "problem"));
+  if (Array.isArray(d.coding_jobs) && d.coding_jobs.length) {
+    const ok = d.coding_jobs.filter((j) => j.status === "done").length;
+    parts.push(`${plural(d.coding_jobs.length, "coding job")} ended${ok === d.coding_jobs.length ? "" : `, ${ok} done`}`);
+  }
   const name = String(d.title).replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) || d.project;
   let line = `${name}: ${parts.join("; ")}. Ask me for the detail.`;
   if (line.length > 300) line = `${line.slice(0, 297)}...`;

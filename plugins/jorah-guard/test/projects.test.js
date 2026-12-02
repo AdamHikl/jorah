@@ -42,7 +42,7 @@ function fresh() {
 
 test("matrix: every jorah-projects tool has the class section 5 gives it", () => {
   const tools = JSON.parse(readFileSync(PROJECTS_MANIFEST, "utf8")).contracts.tools;
-  assert.equal(tools.length, 20); // fifteen project tools, four toolbox tools (toolbox.test.js) and picture_save
+  assert.equal(tools.length, 22); // fifteen project tools, four toolbox tools (toolbox.test.js), picture_save and the two coding job tools
   for (const t of tools) assert.notEqual(classify(matrix, t), null, t);
   for (const t of ["project_list", "project_status", "project_pause"]) assert.equal(classify(matrix, t), "read", t);
   assert.equal(classify(matrix, "project_digest"), "taintRead");
@@ -50,6 +50,8 @@ test("matrix: every jorah-projects tool has the class section 5 gives it", () =>
   for (const t of ["project_set_limits", "project_connect", "project_set_level", "project_set_capabilities"]) assert.equal(classify(matrix, t), "confirmAlways", t);
   assert.equal(classify(matrix, "project_preview"), "taintRead");
   assert.equal(classify(matrix, "picture_save"), "read");
+  assert.equal(classify(matrix, "coding_job_start"), "codingJob");
+  assert.equal(classify(matrix, "coding_job_status"), "taintRead");
   for (const t of ["project_answer", "project_note", "project_task_result", "project_run_now", "project_resume", "project_set_limits", "project_start", "project_connect", "project_set_level", "project_set_capabilities"]) assert.ok(matrix.cardTitles[t], t);
 });
 

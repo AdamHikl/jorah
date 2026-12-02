@@ -17,25 +17,14 @@ git -C "$repo" config remote.github.fetch "+refs/remotes/github/*:refs/remotes/g
 exclude="$repo/.git/info/exclude"
 mkdir -p "$(dirname "$exclude")"
 marker="# Claude Code sandbox placeholders (jorah prepare-work-repo.sh)"
-if ! grep -qF "$marker" "$exclude" 2>/dev/null; then
-  cat >> "$exclude" <<'PATTERNS'
-# Claude Code sandbox placeholders (jorah prepare-work-repo.sh)
-/.bash_profile
-/.bashrc
-/.profile
-/.zprofile
-/.zshrc
-/.gitconfig
-/.ripgreprc
-/.mcp.json
-/.idea
-/.vscode
-/.claude/agents
-/.claude/commands
-/.claude/hooks
-/.claude/launch.json
-/.claude/loop.md
-/.claude/output-styles
-PATTERNS
-fi
+# Same list as PLACEHOLDERS in plugins/jorah-github/github.js and services/jorah-projects/jorah_projects/gitsafe.py.
+placeholders=(/.bash_profile /.bashrc /.profile /.zprofile /.zshrc /.gitconfig /.gitmodules /.ripgreprc /.mcp.json
+  /.idea /.vscode /.claude/agents /.claude/commands /.claude/hooks /.claude/launch.json /.claude/loop.md
+  /.claude/output-styles /.claude/settings.json /.claude/settings.local.json /.claude/skills
+  /.claude/scheduled_tasks.json /.claude/routines /.claude/workflows)
+grep -qxF "$marker" "$exclude" 2>/dev/null || printf '%s\n' "$marker" >> "$exclude"
+# A repo prepared before a pattern was added gets just the missing ones.
+for pattern in "${placeholders[@]}"; do
+  grep -qxF "$pattern" "$exclude" || printf '%s\n' "$pattern" >> "$exclude"
+done
 echo "$project: remote github -> $mirror; placeholders hidden in .git/info/exclude"

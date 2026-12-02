@@ -28,6 +28,8 @@ STATE_DIR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*
 # edit alone can loosen them (PM-T6, runaway use).
 LIMIT_RANGES = {"runsPerDay": (0, 8), "minutesPerRun": (5, 120), "maxTurns": (1, 500)}
 DEFAULT_LIMITS = {"runsPerDay": 3, "minutesPerRun": 45, "maxTurns": 200}
+# jorah-projects.service gives a whole tick 5 hours (TimeoutStartSec=5h); a job in the tick stays under it.
+JOBS_IN_TICK_MAX_HOURS = 4
 BENCHES = {"robotics"}
 MODEL_TIERS = {
     "haiku": 0,
@@ -101,6 +103,19 @@ class Settings:
     # One learning run per tick at most, and these limits for it; at most learn_per_day a day.
     learn_limits: dict = field(default_factory=lambda: {"runsPerDay": 3, "minutesPerRun": 30, "maxTurns": 80})
     learn_per_day: int = 3
+    # One-shot coding jobs (coding_job_start): the brief, the turn cap, and where the job writes its
+    # final report (under ~/work, which the run settings let it edit; ~/.* is denied to it).
+    job_brief_template: Path = Path(__file__).resolve().parents[1] / "brief-job.md"
+    job_max_turns: int = 500
+    job_max_hours: int = 6
+    job_report_root: Path | None = None  # None: <work_root>/.jorah-jobs
+    # False when a separate unit runs `jorah-projects jobs`, so a long job doesn't hold up the tick.
+    jobs_in_tick: bool = True
+
+    def job_hours_limit(self):
+        """A job run inside the tick shares jorah-projects.service's 5-hour limit with the project
+        runs, so it gets at most JOBS_IN_TICK_MAX_HOURS; job_max_hours needs a unit of its own."""
+        return min(self.job_max_hours, JOBS_IN_TICK_MAX_HOURS) if self.jobs_in_tick else self.job_max_hours
 
     def project_state(self, name):
         return Path(self.state_root) / name
@@ -149,6 +164,10 @@ def load_runner_file(settings):
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ConfigError("runner.json: usageBackoffMinutes must be a positive whole number")
             settings.usage_backoff_minutes = value
+        elif key == "jobsInTick":
+            if not isinstance(value, bool):
+                raise ConfigError("runner.json: jobsInTick must be true or false")
+            settings.jobs_in_tick = value
         else:
             raise ConfigError(f"runner.json: unknown key {key[:40]}")
     if settings.github_app_id and not settings.github_app_id.isdigit():

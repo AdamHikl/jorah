@@ -231,7 +231,20 @@ export function readPushes(dir, since) {
   return { ok: true, pushes };
 }
 
-/** Outbox items, one per run: the runner's problems and urgent items. Read only, never deleted here. */
+const JOB_STATUS = new Set(["done", "failed", "killed"]);
+/** A coding job's end in an outbox item (the runner's job_outbox), code-shaped fields only, or null. */
+function outboxJob(j) {
+  if (!j || typeof j !== "object") return null;
+  const task = typeof j.task === "string" && /^[a-z0-9][a-z0-9-]{0,47}$/.test(j.task) ? j.task : null;
+  const sha = typeof j.lastCommit?.sha === "string" && SHA.test(j.lastCommit.sha) ? j.lastCommit.sha.slice(0, 12) : null;
+  return {
+    id: typeof j.id === "string" ? j.id.slice(0, 64) : null, task, branch: task ? `jorah/${task}` : null,
+    status: JOB_STATUS.has(j.status) ? j.status : "unknown", commits: Number.isInteger(j.commits) ? j.commits : null,
+    last_commit: sha, report: typeof j.report === "boolean" ? j.report : null,
+  };
+}
+
+/** Outbox items, one per run (and one per coding job, run "job-<id>"): the runner's problems and urgent items. Read only, never deleted here. */
 export function readOutbox(dir) {
   let names;
   try {
@@ -249,6 +262,7 @@ export function readOutbox(dir) {
       at,
       run: typeof r.run === "string" ? r.run.slice(0, 80) : null,
       problems: Array.isArray(r.problems) ? r.problems.filter((p) => typeof p === "string") : [],
+      job: outboxJob(r.job),
       urgent: Array.isArray(r.urgent) ? r.urgent.filter((u) => u && typeof u.text === "string").map((u) => ({
         kind: typeof u.kind === "string" ? u.kind.slice(0, 30) : "urgent", id: typeof u.id === "string" ? u.id.slice(0, 10) : null, text: u.text,
       })) : [],

@@ -111,8 +111,9 @@ export function roomFence({ tool, params = {}, room, derivedPaths, writePaths = 
     if (!named.every((v) => sameRepo(v, room))) return `${own} works only on ${room.repo}; ask about other repos in main or in their own room`;
   }
 
-  // Project mode: only the room's own project. New projects start from main.
-  if (tool.startsWith("project_") && tool !== "project_list") {
+  // Project mode: only the room's own project. New projects start from main. The runner's coding
+  // jobs (coding_job_start, coding_job_status) name a project too, so the same fence holds.
+  if ((tool.startsWith("project_") && tool !== "project_list") || tool.startsWith("coding_job_")) {
     if (tool === "project_start") return `new projects start from main, not from ${own}`;
     if (room.project === null) return `${own} has no project in Project mode`;
     if (String(p.project ?? "").toLowerCase() !== room.project) return `${own} works only on the ${room.project} project`;

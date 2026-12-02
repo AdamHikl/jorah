@@ -663,13 +663,145 @@ function withSecond(c, state, kind, fields, text, cwd) {
 // Card friction (memory contract, 2026-11-30): for these cards the second check runs in SHADOW
 // mode by default: index.js shows the card at once and logs { kind: "shadow", wouldPass }. A
 // matrix flag per kind (secondCheck.shadow.<name>: false) turns it into the enforcing check above
-// with no code change. needTaint: false for a card that shows even in a clean chat.
+// with no code change (secondCheck.modes.<name> overrides it, see secondMode). needTaint: false for
+// a card that shows even in a clean chat.
 export const SHADOW_KINDS = ["project_note", "loop_done", "loop_drop", "loop_propose", "project_set_limits", "memory"];
 export const shadowMode = (matrix, name) => matrix?.secondCheck?.shadow?.[name] !== false;
 function withFriction(c, state, matrix, name, kind, fields, text, { needTaint = true } = {}) {
   if (!state.cleanEligible || state.voice || state.drive || (needTaint && !state.tainted)) return c;
-  return shadowMode(matrix, name) ? { ...c, second: { kind, fields, text, shadow: name } } : { ...c, second: { kind, fields, text } };
+  return secondMode(matrix, name) === "shadow" ? { ...c, second: { kind, fields, text, shadow: name } } : { ...c, second: { kind, fields, text } };
 }
+
+// ---- R2 and R8 (docs/plan/13-autonomy.md 10.2): where an action sits ---------------------------
+
+// The four cells of R2's two-by-two. "second-then-free": the second check runs, then free or a card.
+// "undoable-else-card": R7 makes it undoable first; until then it is a card.
+export const PLACES = Object.freeze({ FREE: "free", SECOND: "second-then-free", UNDOABLE: "undoable-else-card", CARD: "card" });
+
+// R8: what keeps a card whatever the two-by-two says. The keys are what COVER's `always` names.
+export const ALWAYS_CARD = Object.freeze({
+  "public-no-undo": "anything public that can't be undone",
+  merge: "a merge to a default branch",
+  message: "a message to a person",
+  money: "money",
+  install: "an install that downloads and runs code",
+  rules: "Jorah's own rules files",
+  schedule: "a schedule",
+  "failed-check": "a private push that failed one of R3's checks",
+});
+
+// R2 as a pure function. reach: "adam" (only Jorah or Adam can read the result) or "others".
+// undo: true or false (can Jorah undo it). always: an R8 key (any truthy value counts). Anything
+// else, including an unknown reach or undo, is a card: a missing fact never frees an action.
+export function placeAction({ reach, undo, always } = {}) {
+  if (always !== undefined && always !== null && always !== false) return PLACES.CARD;
+  if ((reach !== "adam" && reach !== "others") || (undo !== true && undo !== false)) return PLACES.CARD;
+  if (reach === "adam") return undo ? PLACES.FREE : PLACES.UNDOABLE;
+  return undo ? PLACES.SECOND : PLACES.CARD;
+}
+
+// May this placement ever let the second check stand in for Adam (enforced mode)?
+export const enforceable = (spec) => {
+  const p = placeAction(spec ?? {});
+  return p === PLACES.FREE || p === PLACES.SECOND;
+};
+
+// ---- R6: the second check before more cards ---------------------------------------------------
+
+// Every card kind the wider second check knows (2026-12-02). A kind with neither `always` nor
+// `keep` is covered: its card carries the check, in shadow mode unless secondCheck.modes names it
+// "enforced" and its placement allows that. `always` is an R8 reason and `keep` another reason the
+// card stays: those never go to the second check, and checkSecondConfig() refuses a mode for them.
+// reach/undo of null mean unknown (so a card). The kinds that ran before this table (coding job,
+// background job, the six SHADOW_KINDS, records, adam-said lines) keep their own switches.
+export const COVER = Object.freeze({
+  // A job for an agent that isn't a consult helper, Claude Code or the background agent (today:
+  // deep). Its answer comes back to this chat; its own writes and sends get their own cards; it can
+  // be stopped.
+  job: { kind: "job", reach: "adam", undo: true },
+  // A new local project at level 0 (runs only on request). No tool removes a project: undo unknown.
+  project_start: { kind: "new project", reach: "adam", undo: null },
+  // Files in the outbox for Adam's hand upload: nothing leaves the machine. Whether a pack
+  // overwrites an earlier one is unknown here, so undo is unknown.
+  youtube_pack: { kind: "upload pack", reach: "adam", undo: null },
+  // Deletes a supply record for good: undoable only once R7 gives it a trash.
+  supply_forget: { kind: "record delete", reach: "adam", undo: false },
+  // Not covered: R8.
+  message: { reach: "others", undo: false, always: "message" },
+  browser_typing: { reach: "others", undo: false, always: "public-no-undo" },
+  schedule: { reach: "adam", undo: true, always: "schedule" },
+  skill: { reach: "adam", undo: true, always: "rules" },
+  rules_file: { reach: "adam", undo: true, always: "rules" },
+  toolbox_install: { reach: "adam", undo: null, always: "install" },
+  github: { reach: "others", undo: null, always: "failed-check" },
+  // Not covered: the never-list of 6.3a, or a card kept on purpose.
+  personal_instructions: { reach: "adam", undo: null, keep: "the never-list of 6.3a" },
+  project_set_level: { reach: "adam", undo: true, keep: "it widens what Jorah may do" },
+  project_set_capabilities: { reach: "adam", undo: true, keep: "it widens what Jorah may do" },
+  proactive_resume: { reach: "adam", undo: true, keep: "it lifts a brake Adam set" },
+  project_connect: { reach: "adam", undo: null, keep: "always a card for Adam by its own design" },
+  project_run_now: { reach: null, undo: null, keep: "starts an unattended run (memory contract keeps a plain card)" },
+  project_resume: { reach: null, undo: null, keep: "starts an unattended run (memory contract keeps a plain card)" },
+});
+
+export const SECOND_MODES = ["shadow", "enforced"];
+
+// The mode of a kind: "shadow" or "enforced". A newly covered kind is shadow unless the matrix says
+// enforced AND R2 allows it, so a config the loader would refuse still never enforces. The older
+// SHADOW_KINDS keep their secondCheck.shadow flag, which secondCheck.modes may override.
+export function secondMode(matrix, name) {
+  const set = matrix?.secondCheck?.modes?.[name];
+  if (SHADOW_KINDS.includes(name)) return set === "enforced" || (set === undefined && !shadowMode(matrix, name)) ? "enforced" : "shadow";
+  const spec = COVER[name];
+  return set === "enforced" && spec && !spec.always && !spec.keep && enforceable(spec) ? "enforced" : "shadow";
+}
+
+// The loader's check (index.js refuses a matrix that fails it, so the guard fails closed). Returns
+// every problem as a sentence; an empty list means the second-check part of the matrix is sound.
+export function checkSecondConfig(matrix) {
+  const errors = [];
+  const sc = matrix?.secondCheck;
+  if (sc === undefined) return errors;
+  if (!sc || typeof sc !== "object" || Array.isArray(sc)) return ["secondCheck isn't an object"];
+  const legacyKinds = ["coding job", "background job", "memory save", "record", "adam-said line"];
+  if (sc.kinds !== undefined) {
+    if (!Array.isArray(sc.kinds)) errors.push("secondCheck.kinds isn't a list");
+    else for (const k of sc.kinds) if (!legacyKinds.includes(k)) errors.push(`secondCheck.kinds names "${String(k).slice(0, 40)}", which isn't a second-check kind (new kinds go in secondCheck.modes)`);
+  }
+  if (sc.shadow !== undefined) {
+    if (!sc.shadow || typeof sc.shadow !== "object" || Array.isArray(sc.shadow)) errors.push("secondCheck.shadow isn't an object");
+    else for (const [k, v] of Object.entries(sc.shadow)) {
+      if (!SHADOW_KINDS.includes(k)) errors.push(`secondCheck.shadow names "${k.slice(0, 40)}", which has no shadow check`);
+      else if (typeof v !== "boolean") errors.push(`secondCheck.shadow.${k} must be true or false`);
+    }
+  }
+  if (sc.modes === undefined) return errors;
+  if (!sc.modes || typeof sc.modes !== "object" || Array.isArray(sc.modes)) return [...errors, "secondCheck.modes isn't an object"];
+  for (const [k, v] of Object.entries(sc.modes)) {
+    const name = k.slice(0, 40);
+    if (!SECOND_MODES.includes(v)) { errors.push(`secondCheck.modes.${name} must be "shadow" or "enforced"`); continue; }
+    if (SHADOW_KINDS.includes(k)) continue;
+    const spec = COVER[k];
+    if (!spec) errors.push(`secondCheck.modes names "${name}", which isn't a card kind the second check knows`);
+    else if (spec.always) errors.push(`secondCheck.modes.${name}: ${ALWAYS_CARD[spec.always] ?? spec.always} always keeps a card (R8), so the second check never runs on it`);
+    else if (spec.keep) errors.push(`secondCheck.modes.${name}: this card stays (${spec.keep}), so the second check never runs on it`);
+    else if (v === "enforced" && !enforceable(spec)) errors.push(`secondCheck.modes.${name} can't be enforced: R2 places it as "${placeAction(spec)}"`);
+  }
+  return errors;
+}
+
+// Puts a newly covered card kind (COVER) in front of the second check. Same exclusions as
+// withFriction: only Adam's own typed clean chat, never voice or drive mode. needTaint is false:
+// the card shows in a clean chat too, and the check is what may one day take it away.
+function widen(c, state, matrix, name, fields, text, cwd) {
+  const spec = COVER[name];
+  if (!spec || spec.always || spec.keep || !spec.kind) return c;
+  if (!state.cleanEligible || state.voice || state.drive) return c;
+  const second = { kind: spec.kind, fields, text, cover: name, ...(cwd ? { cwd } : {}) };
+  return secondMode(matrix, name) === "enforced" ? { ...c, second } : { ...c, second: { ...second, shadow: name } };
+}
+
+const fieldsOf = (params) => Object.fromEntries(Object.keys(params).sort().map((k) => [k, textOf(params[k])]));
 
 // Does a project_set_limits call only narrow (every value given at or below the current one)?
 // The current limits come from settings.projectLimits(project); unknown limits never narrow.
@@ -1207,7 +1339,8 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       if (!acp && state.tainted) {
         const c = { ...card("Jorah wants to start a job", [why(state), `Who: ${who}`, `Brief: ${short(params.task, 330)}`], cardOpts), taint: "worker result" };
         return params.agentId === (matrix.secondCheck?.backgroundAgent ?? "background")
-          ? withSecond(c, state, "background job", { Agent: params.agentId, Folder: params.cwd, Brief: textOf(params.task ?? "") }, textOf(params.task ?? ""), params.cwd) : c;
+          ? withSecond(c, state, "background job", { Agent: params.agentId, Folder: params.cwd, Brief: textOf(params.task ?? "") }, textOf(params.task ?? ""), params.cwd)
+          : widen(c, state, matrix, "job", { Agent: params.agentId, Folder: params.cwd, Brief: textOf(params.task ?? "") }, textOf(params.task ?? ""), params.cwd);
       }
       return { verdict: "allow", taint: "worker result" };
     }
@@ -1277,7 +1410,11 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
         const fields = Object.fromEntries(Object.keys(params).sort().map((k) => [k, textOf(params[k])]));
         return withFriction(c, state, matrix, tool, "record", fields, Object.values(fields).join("\n"));
       }
-      if (!secondTools(matrix, "records").includes(tool)) return c;
+      if (!secondTools(matrix, "records").includes(tool)) {
+        if (!COVER[tool]) return c;
+        const fields = fieldsOf(params);
+        return widen(c, state, matrix, tool, fields, Object.values(fields).join("\n"));
+      }
       const fields = Object.fromEntries(Object.keys(params).sort().map((k) => [k, textOf(params[k])]));
       return withSecond(c, state, "record", fields, Object.values(fields).join("\n"));
     }
@@ -1299,6 +1436,10 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       if (tool === "project_set_limits" && narrowsLimits(params, settings.projectLimits?.(params.project))) {
         const fields = Object.fromEntries(Object.keys(params).sort().map((k) => [k, textOf(params[k])]));
         return withFriction(c, state, matrix, tool, "record", fields, Object.values(fields).join("\n"), { needTaint: false });
+      }
+      if (COVER[tool]) {
+        const fields = fieldsOf(params);
+        return widen(c, state, matrix, tool, fields, Object.values(fields).join("\n"));
       }
       return c;
     }

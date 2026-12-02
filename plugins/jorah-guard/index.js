@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { GuardState } from "./lib/state.js";
 import { AuditLog, argsHash } from "./lib/audit.js";
 import { dayEntries, doneLedger, summarizeDay, readTail } from "./lib/today.js";
-import { agentRunRequester, childSession, decide, hudKind, localTime, isExtensionAgent, isHelperAgent, proactiveRun, resultSeeds, sessionState, speaker, typedByOwner, typedInOwnApp, shapedBackstop, viewBackstop, withNote } from "./lib/policy.js";
+import { agentRunRequester, checkSecondConfig, childSession, decide, hudKind, localTime, isExtensionAgent, isHelperAgent, proactiveRun, resultSeeds, sessionState, speaker, typedByOwner, typedInOwnApp, shapedBackstop, viewBackstop, withNote } from "./lib/policy.js";
 import { eligible, runSecondCheck, secondSettings, turnEligible } from "./lib/second.js";
 import { appendMemoryLog, formatListing, memoryListing, readMemoryLog } from "./lib/memory.js";
 import { findUrls, linkHygiene, normalise, onSiteAllowlist, ownTypedText, seenForms, strings, withoutTracking, writtenTokens } from "./lib/urls.js";
@@ -141,10 +141,18 @@ function loadRooms(file, mainWorkspace) {
   }
 }
 
-function loadMatrix(file) {
+// A matrix that fails checkSecondConfig (an R8 kind set to enforced, say) is refused like an
+// unreadable one, so every call blocks until it is fixed: the guard fails closed, never open.
+export function loadMatrix(file, warn = () => {}) {
   try {
     const m = JSON.parse(readFileSync(file, "utf8"));
-    return m && m.version === 1 ? m : null;
+    if (!m || m.version !== 1) return null;
+    const bad = checkSecondConfig(m);
+    if (bad.length > 0) {
+      warn(`jorah-guard: permission matrix refused, every call blocks until it is fixed: ${bad.join("; ")}`);
+      return null;
+    }
+    return m;
   } catch {
     return null;
   }
@@ -188,7 +196,9 @@ export default {
     const state = new GuardState(stateDir);
     const audit = new AuditLog(join(stateDir, "decisions.jsonl"));
     const cards = new CardBook();
-    let matrix = loadMatrix(matrixFile);
+    let refusedWhy = null;
+    const readMatrix = () => loadMatrix(matrixFile, (why) => { if (why !== refusedWhy) { refusedWhy = why; api.logger.warn(why); } });
+    let matrix = readMatrix();
 
     // The log never holds argument values: URLs in a reason (which may carry data) become <url>.
     const redact = (s) => (s == null ? null : String(s).replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|file:|data:|javascript:)[^\s,)]+/gi, "<url>").slice(0, 200));
@@ -410,7 +420,7 @@ export default {
       const ctx = withRequester(rawCtx);
       try {
         state.enter(ctx?.sessionKey, ctx?.sessionId);
-        if (!matrix) matrix = loadMatrix(matrixFile);
+        if (!matrix) matrix = readMatrix();
         const run = { trigger: (ctx?.runId && triggers.get(ctx.runId)) || null, voice: isSpokenRun(ctx), hud: (ctx?.runId && hudRuns.get(ctx.runId)) || null, child: isChild(ctx?.sessionKey) };
         const before = sessionState(view, ctx ?? {}, settings, run, matrix ?? {});
         const taintedBefore = before.tainted;
@@ -466,8 +476,8 @@ export default {
           before, typed: state.typedOf(key), careful: state.careful(), frozen: state.frozen(),
           proactive: proactiveRun({ ctx: ctx ?? {}, run, matrix: matrix ?? {}, parentOf: (k) => state.parentOf(k), settings }),
         });
-        const check = (kind, fields, text) => runSecondCheck({
-          complete: (req) => api.runtime.llm.complete(req), kind, tool, fields, text,
+        const check = (kind, fields, text, cwd) => runSecondCheck({
+          complete: (req) => api.runtime.llm.complete(req), kind, tool, fields, text, cwd,
           typed: state.typedOf(key), typedSeen: (u) => state.typedSeen(key, u), settings: sc,
           selfRepos: matrix?.selfRepos ?? [], workspace: settings.workspace,
         });
@@ -477,10 +487,12 @@ export default {
           const s2 = d.second;
           log({ ...entry, shadow: s2.shadow });
           const skipped = !sc.enabled ? "second check off" : !hasModel ? "no model" : !turnOk() ? "not Adam's own typed turn" : null;
-          const shadowRow = { kind: "shadow", verdict: "shadow", tool, cardId: entry.cardId, session: entry.session, shadow: s2.shadow };
+          // The card's own row (above) and its outcome row share cardId with this one, so
+          // /jorah-today can set the would-be verdict beside Adam's choice (R6).
+          const shadowRow = { kind: "shadow", verdict: "shadow", tool, cardId: entry.cardId, session: entry.session, shadow: s2.shadow, ...(s2.cover ? { cover: s2.cover } : {}) };
           if (skipped) log({ ...shadowRow, wouldPass: null, skipped });
           else {
-            Promise.resolve().then(() => check(s2.kind, s2.fields, s2.text))
+            Promise.resolve().then(() => check(s2.kind, s2.fields, s2.text, s2.cwd))
               .then((r) => log({ ...shadowRow, wouldPass: r.pass === true, stage: r.stage ?? "model" }))
               .catch(() => log({ ...shadowRow, wouldPass: null, skipped: "check error" }));
           }
@@ -526,7 +538,7 @@ export default {
               const why2 = s2.kind === "memory save" || d.memoryPending ? "" : `: ${r.reason}`;
               if (r.pass) {
                 const { cardId, ...passed } = entry;
-                log({ ...passed, verdict: "allow", reason: `second check passed (${s2.kind})${why2}`, second: "pass", secondBy: r.owner ?? undefined, secondModel: r.model ?? undefined });
+                log({ ...passed, verdict: "allow", reason: `second check passed (${s2.kind})${why2}`, second: "pass", secondBy: r.owner ?? undefined, secondModel: r.model ?? undefined, cover: s2.cover ?? undefined });
                 if (d.memoryPending) logMemory(d.memoryPending, entry, "second");
                 return undefined;
               }
@@ -560,7 +572,7 @@ export default {
         const callId = event?.toolCallId ?? ctx?.toolCallId;
         const refused = event?.error != null || (typeof callId === "string" && blockedCalls.has(callId));
         if (event?.error != null) cards.failed(callId);
-        if (!matrix) matrix = loadMatrix(matrixFile);
+        if (!matrix) matrix = readMatrix();
         // Review fix 6: a clean-view toolbox_list was decided before it ran (policy.cleanView). If
         // its result isn't the clean view after all, mark the chat now. Only ever adds a mark.
         // The same for a shaped GitHub read (policy.shapedBackstop, 2026-11-27).
@@ -765,7 +777,13 @@ export default {
         try {
           let memory;
           try { memory = readMemoryLog(memoryLog); } catch { memory = { unreadable: true, rows: [] }; }
-          return { text: summarizeDay(readTail(join(stateDir, "decisions.jsonl")), { matrix, memory, readFile: memoryFileReader }) };
+          // R3's cardless pushes (jorah-github), only when a log path is configured; a missing or
+          // unreadable file shows as unknown.
+          let pushes;
+          if (typeof cfg.cardlessPushLog === "string" && cfg.cardlessPushLog) {
+            try { pushes = readTail(cfg.cardlessPushLog); } catch { pushes = { missing: true }; }
+          }
+          return { text: summarizeDay(readTail(join(stateDir, "decisions.jsonl")), { matrix, memory, readFile: memoryFileReader, pushes }) };
         } catch (e) {
           return { text: `The guard's log couldn't be read (${String(e?.message ?? e).slice(0, 80)}), so today's activity is unknown.` };
         }

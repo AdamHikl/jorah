@@ -320,7 +320,7 @@ Each live step waits for Adam's yes: the guard install, the rules deploy, each p
 
 ## 10. Free inside, gates at the edge (2026-12-02)
 
-**Status: R1 to R6 are built at source with unit tests (2026-12-02, §10.3). Nothing is wired into the guard's hooks, installed or live, and R7 is not built.** Adam approved the write-up and the source build on 2026-12-02 ("yes write it up", "build all things in parallel subsessions using opus 5.5 high"). Every live step in §10.6 still waits for Adam's yes.
+**Status (2026-12-02, evening): R1 to R7 are built at source with unit tests (§10.3). The guard, `jorah-github` and `jorah-errands` releases are installed and loaded on the PC and the HUD build is installed on the Mac; `lanesFile`, `cardlessPushLog` and `trashDays: 30` are set. `privatePush` is off, there is no owner key (R1 does nothing yet), lanes stay in shadow, and nothing has Adam's acceptance yet.** Adam approved the write-up and the source build on 2026-12-02 ("yes write it up", "build all things in parallel subsessions using opus 5.5 high"). On the same evening Adam approved the installs ("yes can you do as much as you can from my steps", then "Yes, deploy both" and "Yes, install"). §10.6 says where each step stands; the measured record is in `docs/runbooks/jorah-on-pc.md` ("Autonomy §10 installed, 2026-12-02").
 
 ### 10.1 What Adam proposed, and what holds
 
@@ -452,7 +452,7 @@ WS5 (the wiring session, same day, source and unit tests): the owner line and th
 
 ### 10.6 Adam's yeses and the end test list
 
-Every new setting is off or in shadow by default; nothing below is applied. `config/pc/autonomy-wire.patch.json5` drafts the config parts of steps 2 and 5. Renumbered 2026-12-02: R7 is step 5, the test pass step 6.
+Every new setting is off or in shadow by default. `config/pc/autonomy-wire.patch.json5` holds the config parts of steps 2 and 5; it was applied on 2026-12-02 (its header still says draft). Renumbered 2026-12-02: R7 is step 5, the test pass step 6.
 
 | # | Step | Adam's yes |
 |---|---|---|
@@ -462,6 +462,16 @@ Every new setting is off or in shadow by default; nothing below is applied. `con
 | 4 | Lanes: any change to OpenClaw agent or sandbox config | Each patch |
 | 5 | R7: re-run `scripts/pc/install-errands.sh` (it adds `supply_restore` to main's tools), then set `trashDays`. Later, list `supply_forget` in the matrix's `undoable` and set its mode to `"enforced"` | The install; `trashDays`; the matrix change; any purge timer |
 | 6 | One test pass at the end, with the steps below | Adam's acceptance |
+
+**Where each step stands (2026-12-02, after the installs).**
+
+- Step 1: the new `jorah-github` is installed and loaded, `privatePush` is `false`. Open: Adam's test push with today's card, his list of private repos with outside builds (§10.4), then the `privatePush` yes in writing.
+- Step 2: done. The guard release is loaded, `/opt/jorah/config` holds `lanes.json` and the matrix, `lanesFile` and `cardlessPushLog` are set. Open: the job kind's switch from shadow to enforced.
+- Step 3: the HUD build is installed (it signs nothing until a key exists). Open: Adam creates the key, reopens the HUD, and the public key goes into `ownerLineKey`.
+- Step 4: nothing applied.
+- Step 5: `install-errands.sh` re-run (`supply_restore` is in main's tools), `trashDays` is 30. Open: the matrix's `undoable` entry and `supply_forget` enforced; a purge timer.
+- Step 6: open. Tests 1, 2 and 4 can run now; test 3 needs step 3's key.
+- Also open, new: OpenClaw asks for capability consent again for `jorah-guard` and `jorah-github`, because their manifests gained settings. Both are enabled and loaded; accepting is Adam's yes (runbook).
 
 **The end test list (step 6).** All in the Mac HUD's main chat (agent `main`, the conversation Adam always uses), typed, with no web page or file read in that chat first, unless a step says otherwise. Each step needs the step above that installs it.
 

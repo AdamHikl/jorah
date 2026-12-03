@@ -3,7 +3,7 @@
 // build or install.
 
 import { branchReport, changedFiles, check, cloneFlow, describe, describeWithFiles, listRepos, logCardless, logProjectPush, prFlow, privatePushDecision, projectPushBlock, pushFlow, settings, standingGrant, syncFlow } from "./github.js";
-import { reasonLine } from "./private-push.js";
+import { DRIVE_LINE, TURNS, reasonLine, turnCard } from "./private-push.js";
 import { cloneResult, errorResult, reportResult, syncResult } from "./shape.js";
 
 const TOOLS = new Set(["github_push_branch", "github_open_pr"]);
@@ -87,13 +87,16 @@ export default {
       if (blocked) return { block: true, blockReason: `jorah-github: ${blocked}` };
       const files = await listing(hit.name, hit.params, cfg);
       const key = `${hit.params.project}\0${hit.params.branch}`;
+      // A HUD drive-mode turn, or a webchat turn the guard couldn't sort, always gets the card: no
+      // standing grant and no R3 for it (ADR 0012; private-push.js turnCard).
+      const who = turnCard(ctx, globalThis[TURNS]);
       if (hit.name === "github_push_branch") {
         if (files.head) shown.set(key, files.head);
         else shown.delete(key);
         if (files.head) listed.set(key, files);
         // Level 2 (WS5): no card when every invariant holds now; the push sends exactly this head.
         let grant = { ok: false };
-        try { grant = await standingGrant(cfg, check(cfg, hit.params), files); } catch { grant = { ok: false }; }
+        if (!who) try { grant = await standingGrant(cfg, check(cfg, hit.params), files); } catch { grant = { ok: false }; }
         if (grant.ok) {
           granted.set(key, true);
           api.logger.info(`jorah-github: ${grant.project} pushes ${hit.params.branch} under the standing grant`);
@@ -105,7 +108,10 @@ export default {
       // card. Otherwise the card says which check didn't pass.
       let first = describe(hit.name, hit.params, cfg);
       free.delete(key);
-      if (cfg.privatePush) {
+      if (who) {
+        first = `${who}\n${first}`;
+        api.logger.info(`jorah-github: ${hit.params.project} ${hit.params.branch} keeps its card (${who === DRIVE_LINE ? "drive turn" : "turn not sorted"})`);
+      } else if (cfg.privatePush) {
         const decision = await privateRule(hit.name, hit.params, cfg, files);
         if (decision.cardless && typeof files.head === "string") {
           free.set(key, { kind: hit.name === "github_open_pr" ? "pr" : "push", head: files.head, base: files.base, files: files.files, at: Date.now() });

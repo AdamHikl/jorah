@@ -21,6 +21,27 @@ export function plain(text, max = 60) {
 const BRANCH = /^jorah\/[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
 
+// ---- Who typed the turn (2026-12-03) ---------------------------------------------------------
+
+// A HUD drive-mode line can make Jorah ask, never act on a guarded step alone (ADR 0012), so a
+// drive turn keeps the push card even when every R3 check passes, and so does a webchat turn the
+// guard couldn't sort. The guard publishes how it sorted each run on globalThis (jorah-guard
+// index.js, TURNS); jorah-github has no conversation access to look itself.
+export const TURNS = Symbol.for("jorah.guard.turns");
+export const DRIVE_LINE = "Typed by Claude Code in HUD drive mode, not by Adam: only Adam allows, in the HUD or Telegram.";
+export const UNSORTED_LINE = "From the HUD or the web chat, and the guard can't tell whether Adam or Claude Code (drive mode) typed it: only Adam allows, in the HUD or Telegram.";
+
+/** The line that keeps the card for this turn, or null when who typed it doesn't. */
+export function turnCard(ctx, turns) {
+  const reg = turns && typeof turns.of === "function" ? turns : null;
+  let t = null;
+  try { t = reg ? reg.of(ctx?.runId) : null; } catch { t = null; }
+  if (t?.drive === true || t?.kind === "drive") return DRIVE_LINE;
+  if (ctx?.requester?.channel !== "webchat") return null;
+  if (!t || typeof t.kind !== "string" || t.kind === "unknown") return UNSORTED_LINE;
+  return null;
+}
+
 // ---- R3: the checks ------------------------------------------------------------------------
 
 /** R3.1 from a fresh "Get a repository" answer: {status, data}. */

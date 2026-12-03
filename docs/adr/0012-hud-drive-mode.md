@@ -57,6 +57,8 @@ The HUD gets a **drive mode**. Adam switches it on with a click; nothing else ca
   drive marker never does: jorah-guard gives it every card, saying Claude Code typed it. So a
   drive-mode message can make Jorah ask, but never act on a guarded step alone, and drive mode can
   only say no to the card.
+  Pushes and pull requests get their card from `jorah-github`, which reads how the guard sorted
+  the turn, so a drive turn keeps that card even where R3 (`13` §10.2) would skip it (2026-12-03).
 - **Deny only.** Saying no can't widen what Jorah does; saying yes can. Allowing stays a click by
   Adam (ADR 0007), or Telegram.
 - **A switch Adam clicks.** A socket that always listened would let any process running as Adam

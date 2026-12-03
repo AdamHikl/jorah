@@ -3,14 +3,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROBE_BRANCH, check, logCardless, prFacts, prFlow, privatePushDecision, settings } from "../github.js";
 import {
-  CARDLESS_CLOSING, CARD_CLOSING, FACTS_END, FACTS_START, actionsCheck, branchCheck, cardlessRecord, collaboratorsCheck, decide, dependencies, diffFacts,
+  CARDLESS_CLOSING, CARD_CLOSING, DRIVE_LINE, FACTS_END, FACTS_START, actionsCheck, branchCheck, cardlessRecord, collaboratorsCheck, decide, dependencies, diffFacts,
   factsBlock, frozenCheck, gitleaksCheck, hostsIn, isBuildFile, isLockfile, isManifest, lifecycleScripts, pathsCheck, prBody, privateCheck, reasonLine,
-  rulesCheck, runsCode, scanChain, selfRepoCheck, sizesCheck,
+  rulesCheck, runsCode, scanChain, selfRepoCheck, sizesCheck, TURNS, turnCard, UNSORTED_LINE,
 } from "../private-push.js";
 
 const g = (cwd, ...args) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
@@ -267,11 +267,12 @@ function world({ state = {}, jobs = [], privatePush = true, branchFiles = { "b.t
   mkdirSync(join(stateDir, "proj", "jobs"), { recursive: true });
   writeFileSync(join(stateDir, "proj", "state.json"), JSON.stringify({ v: 1, pushBlocked: false, cleanHead: head, ...state }));
   jobs.forEach((j, i) => writeFileSync(join(stateDir, "proj", "jobs", `j${i}.json`), JSON.stringify(j)));
-  const config = settings({ appId: "5686503", keyFile, owner: "AdamHikl", workDir: work, mirrorDir: join(root, "mirrors"), repos: { proj: "AdamHikl/proj" },
-    projectsRegistry: registry, projectsStateDir: stateDir, guardStateDir: guard, privatePush, cardlessLog: join(root, "gh-state", "cardless.jsonl") });
+  const raw = { appId: "5686503", keyFile, owner: "AdamHikl", workDir: work, mirrorDir: join(root, "mirrors"), repos: { proj: "AdamHikl/proj" },
+    projectsRegistry: registry, projectsStateDir: stateDir, guardStateDir: guard, privatePush, cardlessLog: join(root, "gh-state", "cardless.jsonl") };
+  const config = settings(raw);
   const target = check(config, { project: "proj", branch: "jorah/task" });
   const files = g(project, "diff", "--name-only", "main", "jorah/task").split("\n").filter(Boolean).map((path) => ({ status: "added", path }));
-  return { root, project, config, target, guard, stateDir, base, head, listing: { head, base: "main", files } };
+  return { root, project, raw, config, target, guard, stateDir, base, head, listing: { head, base: "main", files } };
 }
 
 test("R3 decision: every check passes on a private repo with only Adam and no workflows", async () => {
@@ -388,4 +389,118 @@ test("logCardless appends one private JSON line per push or pull request", () =>
   assert.deepEqual(lines[0], { v: 1, at: "2026-12-02T10:00:00.000Z", kind: "push", rule: "R3", repo: "AdamHikl/proj", branch: "jorah/task", project: "proj", head: w.head, base: "main", files: 1, pr: null });
   assert.deepEqual(lines[1].pr, { number: 7, url: "https://github.com/AdamHikl/proj/pull/7" });
   assert.equal(statSync(w.config.cardlessLog).mode & 0o777, 0o600);
+});
+
+// ---- who typed the turn (2026-12-03): a drive turn never pushes without a card ----------------
+
+const TURN_BOOK = {
+  "run-typed": { kind: "typed", drive: false },
+  "run-drive": { kind: "drive", drive: true },
+  "run-drive-spoken": { kind: "spoken", drive: true }, // a drive line that also says "[Spoken turn."
+  "run-unknown": { kind: "unknown", drive: false },
+  "run-spoken": { kind: "spoken", drive: false },
+  "run-background": { kind: "background", drive: false },
+};
+const turns = { version: 1, of: (id) => TURN_BOOK[id] ?? null };
+const hud = (runId) => ({ runId, requester: { channel: "webchat", senderIsOwner: true } });
+
+test("turnCard: drive turns and unsorted webchat turns keep the card; other turns are left to R3", () => {
+  assert.equal(turnCard(hud("run-drive"), turns), DRIVE_LINE);
+  assert.equal(turnCard(hud("run-drive-spoken"), turns), DRIVE_LINE, "the spoken marker doesn't hide the drive marker");
+  assert.equal(turnCard({ runId: "run-drive" }, turns), DRIVE_LINE, "the guard's drive record wins even without a requester");
+  assert.equal(turnCard(hud("run-typed"), turns), null);
+  assert.equal(turnCard(hud("run-spoken"), turns), null);
+  assert.equal(turnCard(hud("run-background"), turns), null);
+  // A webchat turn the guard couldn't sort, never saw, or no guard at all: the card stays.
+  assert.equal(turnCard(hud("run-unknown"), turns), UNSORTED_LINE);
+  assert.equal(turnCard(hud("run-never-seen"), turns), UNSORTED_LINE);
+  assert.equal(turnCard(hud(undefined), turns), UNSORTED_LINE);
+  assert.equal(turnCard(hud("run-typed"), undefined), UNSORTED_LINE);
+  assert.equal(turnCard(hud("run-typed"), { of() { throw new Error("x"); } }), UNSORTED_LINE);
+  assert.equal(turnCard(hud("run-typed"), { of: () => ({ kind: 7 }) }), UNSORTED_LINE);
+  // Not webchat: drive mode can't send there, so R3 decides as before (voice, Telegram, CLI, jobs).
+  assert.equal(turnCard({ runId: "x", requester: { channel: "voice" } }, undefined), null);
+  assert.equal(turnCard({ runId: "x", requester: { channel: "telegram", senderId: "1" } }, turns), null);
+  assert.equal(turnCard({}, undefined), null);
+});
+
+async function hookWorld(privatePush) {
+  const w = world({ privatePush });
+  const { default: plugin } = await import("../index.js");
+  const hooks = {}, tools = {}, logs = [];
+  plugin.register({ pluginConfig: w.raw, logger: { info: (m) => logs.push(m), warn: (m) => logs.push(m) }, on: (n, f) => (hooks[n] = f), registerTool: (t) => (tools[t.name] = t) });
+  return { w, hooks, tools, logs };
+}
+
+async function withTurns(fetchImpl, fn) {
+  const saved = { fetch: globalThis.fetch, turns: globalThis[TURNS] };
+  globalThis.fetch = fetchImpl;
+  globalThis[TURNS] = turns;
+  try { return await fn(); } finally {
+    globalThis.fetch = saved.fetch;
+    if (saved.turns === undefined) delete globalThis[TURNS];
+    else globalThis[TURNS] = saved.turns;
+  }
+}
+
+const PUSH = { toolName: "github_push_branch", params: { project: "proj", branch: "jorah/task" } };
+const PR = { toolName: "github_open_pr", params: { project: "proj", branch: "jorah/task", title: "T", body: "B" } };
+
+test("R3 in the hook: a drive turn with every check passing gets one card saying Claude Code typed it, and no cardless record", async () => {
+  const { w, hooks, tools, logs } = await hookWorld(true);
+  await withTurns(api().fetchImpl, async () => {
+    for (const runId of ["run-drive", "run-drive-spoken"]) {
+      const card = await hooks.before_tool_call(PUSH, hud(runId));
+      assert.ok(card?.requireApproval, `${runId}: a card`);
+      assert.equal(card.requireApproval.description.split("\n")[0], DRIVE_LINE);
+      assert.match(card.requireApproval.description, /Push branch jorah\/task from ~\/work\/proj to AdamHikl\/proj/);
+      assert.equal(card.requireApproval.pluginId, "jorah-github");
+      assert.equal(card.requireApproval.severity, "critical");
+    }
+    // The control: the same push typed by Adam in the HUD goes without a card, as before.
+    assert.equal(await hooks.before_tool_call(PUSH, hud("run-typed")), undefined);
+  });
+  assert.ok(logs.some((l) => /keeps its card \(drive turn\)/.test(l)));
+  assert.equal(logs.filter((l) => /under the private-repo rule/.test(l)).length, 1, "only Adam's typed push went under R3");
+
+  // A pull request: the drive card, then after Adam allows it the pull request opens as a carded one.
+  await withTurns(api({ ref: w.head }).fetchImpl, async () => {
+    const card = await hooks.before_tool_call(PR, hud("run-drive"));
+    assert.equal(card.requireApproval.description.split("\n")[0], DRIVE_LINE);
+    const out = await tools.github_open_pr.execute("call-1", PR.params);
+    assert.equal(out.details.ok, true, out.content[0].text);
+  });
+  assert.equal(existsSync(w.config.cardlessLog), false, "no record of a push or pull request without a card");
+
+  // Adam's typed pull request with every check passing: no card, and the cardless record.
+  await withTurns(api({ ref: w.head }).fetchImpl, async () => {
+    assert.equal(await hooks.before_tool_call(PR, hud("run-typed")), undefined);
+    const out = await tools.github_open_pr.execute("call-2", PR.params);
+    assert.equal(out.details.ok, true, out.content[0].text);
+  });
+  const lines = readFileSync(w.config.cardlessLog, "utf8").trim().split("\n");
+  assert.equal(lines.length, 1);
+  assert.equal(JSON.parse(lines[0]).kind, "pr");
+});
+
+test("R3 in the hook: a webchat turn the guard couldn't sort keeps the card; voice and jobs are unchanged", async () => {
+  const { hooks } = await hookWorld(true);
+  await withTurns(api().fetchImpl, async () => {
+    const card = await hooks.before_tool_call(PUSH, hud("run-unknown"));
+    assert.equal(card.requireApproval.description.split("\n")[0], UNSORTED_LINE);
+    assert.equal(await hooks.before_tool_call(PUSH, { runId: "v", requester: { channel: "voice", senderIsOwner: true } }), undefined);
+    assert.equal(await hooks.before_tool_call(PUSH, { runId: "run-background" }), undefined);
+  });
+});
+
+test("R3 in the hook: with privatePush off every push keeps today's card", async () => {
+  const { hooks, logs } = await hookWorld(false);
+  await withTurns(api().fetchImpl, async () => {
+    const typed = await hooks.before_tool_call(PUSH, hud("run-typed"));
+    assert.match(typed.requireApproval.description, /^Push branch jorah\/task from ~\/work\/proj to AdamHikl\/proj\n/);
+    assert.doesNotMatch(typed.requireApproval.description, /Typed by Claude Code|R3|rule/);
+    const drive = await hooks.before_tool_call(PUSH, hud("run-drive"));
+    assert.equal(drive.requireApproval.description.split("\n")[0], DRIVE_LINE);
+  });
+  assert.ok(!logs.some((l) => /under the private-repo rule/.test(l)));
 });

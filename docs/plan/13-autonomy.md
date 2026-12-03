@@ -364,6 +364,7 @@ As wired (2026-12-02, `plugins/jorah-guard/lib/owner-book.js`, source and unit t
 3. The branch is `jorah/<task>` and the push is a fast-forward (as today).
 4. No changed path runs code on GitHub or on a checkout: `.github/` (workflows, actions), other CI files, git hooks, and the sandbox placeholder list (`PLACEHOLDERS`). GitHub is expected to refuse workflow changes anyway, because Jorah's app has no `workflows` permission (`11` §6: an inference, not yet tested); this check doesn't rely on that.
 5. Jorah's own repos (`selfRepos`) and a chat that read another repo keep today's blocks. The guard enforces these, not `jorah-github`.
+6. The turn isn't HUD drive mode, and a HUD or web chat turn is one the guard could sort (2026-12-03). A drive-mode line can make Jorah ask but never act on a guarded step alone (ADR 0012), so a drive turn, or a webchat turn the guard couldn't sort, keeps the card with the reason on it, and no standing grant applies to it either. `jorah-github` reads how the guard sorted the run (`private-push.js` `turnCard`); without the guard's answer a webchat turn keeps the card. Adam's typed turns, voice, Telegram, the CLI and background or project runs are decided by checks 1 to 5 as before.
 
 A failed check, or a failed or missing lookup, shows today's card with the reason on it. Every cardless push is logged (`cardless.jsonl`, one line per push or pull request) and counted in `/jorah-today`. Merging stays Adam's.
 
@@ -472,6 +473,7 @@ Every new setting is off or in shadow by default. `config/pc/autonomy-wire.patch
 - Step 5: `install-errands.sh` re-run (`supply_restore` is in main's tools), `trashDays` is 30. Open: the matrix's `undoable` entry and `supply_forget` enforced; a purge timer.
 - Step 6: partly done. Run through HUD drive mode on 2026-12-02 with Adam allowing the cards: tests 1 (first part) and 2 pass, and test 4's trash, restore and deny work (runbook). In Adam's own typed chat the same evening, save and restore went through without a card and forget showed its card (guard log, `from: hud-typed`), so test 4 passes. Open, in Adam's own typed chat: test 5, the push tests, and test 3 once step 3's key exists.
 - Capability consent for `jorah-guard` and `jorah-github` (asked again because their manifests gained settings): accepted 2026-12-02 on Adam's yes (runbook).
+- Step 1, 2026-12-03, source only: R3.6 above. Before the fix, a HUD drive-mode push or pull request with every check passing would have gone without a card once `privatePush` was on. Fixed in `jorah-guard` and `jorah-github` with unit tests; not deployed. `privatePush` stays off until the fix is on the PC (deploy of both plugins and one Gateway restart, on Adam's yes).
 
 **The end test list (step 6).** All in the Mac HUD's main chat (agent `main`, the conversation Adam always uses), typed, with no web page or file read in that chat first, unless a step says otherwise. Each step needs the step above that installs it.
 

@@ -87,14 +87,22 @@ export function childSession(key, parentOf = () => null) {
   return /:subagent:/.test(k) || !!parentOf(k);
 }
 
+const DRIVE_MARK = "[Typed by Claude Code";
+const nearStart = (heads, m) => heads.some((h) => String(h ?? "").slice(0, 200).includes(m));
+
+// HUD drive mode's marker near the start of any head, whatever else the line says. hudKind lets
+// "[Spoken turn." win, so a drive line that also carries the spoken marker is "spoken" there; this
+// still says drive (2026-12-03, for jorah-github's push card through turnRegistry in index.js).
+export const driveMarked = (heads) => nearStart(heads, DRIVE_MARK);
+
 // How before_agent_run sorts a webchat turn (ADR 0011): by the Gateway-set run id, the run's
 // trigger and the markers near the start of the raw prompt or of the typed text (a metadata block
 // may come first). A run started by a heartbeat, cron job or event ("background") is never typing,
 // even when it carries a webchat requester.
 export function hudKind(runId, heads, trigger) {
-  const near = (m) => heads.some((h) => String(h ?? "").slice(0, 200).includes(m));
+  const near = (m) => nearStart(heads, m);
   if (near("[Spoken turn.")) return "spoken";
-  if (near("[Typed by Claude Code")) return "drive";
+  if (near(DRIVE_MARK)) return "drive";
   if (typeof trigger === "string" && trigger !== "user") return "background";
   if (typeof runId !== "string" || runId.length === 0) return "unknown";
   if (HTTP_RUN_ID.test(runId)) return "http";
@@ -1420,7 +1428,9 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       if (state.tainted && others.length > 0) {
         return { verdict: "block", reason: `This chat also read ${short(others.join(", "), 60)}, so code can't be pushed to ${project} from it. Ask again in a new chat.` };
       }
-      return { verdict: "allow" }; // jorah-github then asks Adam with its own card
+      // jorah-github then asks Adam with its own card. Under R3 it may skip that card, but never in
+      // a drive turn or a HUD turn the guard couldn't sort: it reads index.js's turn registry.
+      return { verdict: "allow" };
     }
 
     case "message": {

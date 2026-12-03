@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { GuardState } from "./lib/state.js";
 import { AuditLog, argsHash } from "./lib/audit.js";
 import { dayEntries, doneLedger, summarizeDay, readTail } from "./lib/today.js";
-import { agentRunRequester, checkSecondConfig, childSession, decide, hudKind, localTime, isExtensionAgent, isHelperAgent, proactiveRun, resultSeeds, sessionState, speaker, typedByOwner, typedInOwnApp, shapedBackstop, viewBackstop, withNote } from "./lib/policy.js";
+import { agentRunRequester, checkSecondConfig, childSession, decide, driveMarked, hudKind, localTime, isExtensionAgent, isHelperAgent, proactiveRun, resultSeeds, sessionState, speaker, typedByOwner, typedInOwnApp, shapedBackstop, viewBackstop, withNote } from "./lib/policy.js";
 import { eligible, runSecondCheck, secondSettings, turnEligible } from "./lib/second.js";
 import { appendMemoryLog, formatListing, memoryListing, readMemoryLog } from "./lib/memory.js";
 import { findUrls, linkHygiene, normalise, onSiteAllowlist, ownTypedText, seenForms, strings, withoutTracking, writtenTokens } from "./lib/urls.js";
@@ -376,6 +376,15 @@ export default {
       hudRuns.set(runId, kind);
       if (hudRuns.size > 500) hudRuns.delete(hudRuns.keys().next().value);
     };
+    // Webchat runs with HUD drive mode's marker near the start, even when hudKind said "spoken".
+    const driveRuns = new Set();
+    // jorah-github is a separate plugin in the same Gateway process and has no conversation access,
+    // so it reads how the guard sorted a run from here (2026-12-03): a drive turn, or a HUD turn the
+    // guard couldn't sort, keeps its push card even when R3 passes. Missing means it keeps the card.
+    globalThis[Symbol.for("jorah.guard.turns")] = Object.freeze({
+      version: 1,
+      of: (runId) => (typeof runId === "string" && runId ? { kind: hudRuns.get(runId) ?? null, drive: driveRuns.has(runId) } : null),
+    });
     // The line as sent, by run id. OpenClaw 2026.11.6 gives before_agent_run the prompt with other
     // plugins' context around it (cli-runner promptForHooks: memory-core's standing intents and
     // active memory before the line, runtime context and part of the system prompt after), so a
@@ -726,6 +735,7 @@ export default {
           if (ownerCfg.mode === "enforce" && hud === "typed" && !o.owner) hud = "unsigned";
         }
         if (hud) rememberHud(ctx?.runId, hud);
+        if (r?.channel === "webchat" && typeof ctx?.runId === "string" && driveMarked([rawPrompt, prompt, composed, ownTypedText(composed)])) capSet(driveRuns, ctx.runId);
         rememberSpoken(ctx, key, hud === "spoken");
         // Only Adam's own typed turns count (Telegram, the CLI, the HUD); voice, drive mode,
         // children and unknown senders don't.

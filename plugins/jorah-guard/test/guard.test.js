@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, writeFileSync, chmodSync, existsSync } from 
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { decide, coveredByWords, ownChatWords, targetPaths } from "../lib/policy.js";
+import { decide, coveredByWords, driveMarked, ownChatWords, targetPaths } from "../lib/policy.js";
 import { GuardState } from "../lib/state.js";
 import { AuditLog, verifyChain } from "../lib/audit.js";
 import { forbidden, normalise, onSiteAllowlist } from "../lib/urls.js";
@@ -796,4 +796,38 @@ test("audit: two processes writing the same log extend one chain (P5.5 review fi
   for (let i = 0; i < 10; i++) (i % 3 ? a : b).write({ tool: "t", verdict: "allow", n: i });
   assert.equal(verifyChain(readFileSync(file, "utf8")), 0);
   assert.equal(readFileSync(file, "utf8").trim().split("\n").length, 10);
+});
+
+// 2026-12-03: jorah-github reads how the guard sorted a run, so a drive turn keeps the push card
+// even when R3 passes. A drive line that also says "[Spoken turn." is still drive there.
+test("turn registry: jorah-github can see drive turns and unsorted HUD turns", () => {
+  const p = loadPlugin();
+  const turns = globalThis[Symbol.for("jorah.guard.turns")];
+  assert.equal(turns.version, 1);
+  assert.equal(Object.isFrozen(turns), true);
+  const HUD = { agentId: "main", sessionKey: "agent:main:main", sessionId: "t1", requester: { channel: "webchat", senderIsOwner: true } };
+  const meta = "Conversation info (untrusted metadata) ⟦openclaw:ctx⟧\n```json\n" + JSON.stringify({ pad: "x".repeat(300) }) + "\n```\n\n";
+  const MARK = "[Typed by Claude Code in HUD drive mode.]";
+  const cases = [
+    ["reg-typed", "push jorah/task of proj", { kind: "typed", drive: false }],
+    ["reg-drive", `${MARK}\n\npush jorah/task of proj`, { kind: "drive", drive: true }],
+    ["reg-drive-meta", `${meta}${MARK}\n\npush jorah/task of proj`, { kind: "drive", drive: true }],
+    ["reg-drive-spoken", `${MARK} [Spoken turn.] push jorah/task of proj`, { kind: "spoken", drive: true }],
+    ["reg-spoken", "[Spoken turn.] push jorah/task of proj", { kind: "spoken", drive: false }],
+    // Adam's own line mentioning the marker far down is still his typing.
+    ["reg-typed-later", `push jorah/task of proj ${"x".repeat(250)} ${MARK}`, { kind: "typed", drive: false }],
+  ];
+  for (const [runId, prompt, want] of cases) {
+    turn(p, { prompt }, { ...HUD, runId });
+    assert.deepEqual(turns.of(runId), want, runId);
+  }
+  // No line as sent (before_prompt_build skipped): unknown, which keeps jorah-github's card.
+  p.call("before_agent_run", { prompt: "push jorah/task of proj" }, { ...HUD, runId: "reg-unsent" });
+  assert.deepEqual(turns.of("reg-unsent"), { kind: "unknown", drive: false });
+  assert.deepEqual(turns.of("reg-never-seen"), { kind: null, drive: false });
+  assert.equal(turns.of(undefined), null);
+  // The guard itself still lets the push through to jorah-github's own card: one card, not two.
+  assert.equal(p.call("before_tool_call", { toolName: "github_push_branch", params: { project: "proj", branch: "jorah/task" } }, { ...HUD, runId: "reg-drive" }), undefined);
+  assert.equal(driveMarked(["", `${MARK} x`]), true);
+  assert.equal(driveMarked([`${"y".repeat(200)}${MARK}`]), false);
 });

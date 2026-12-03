@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EXCLUDE_MARKER, PLACEHOLDERS, PROBE_BRANCH, READ, appJwt, listRepos, changedFiles, check, checkCloneName, describeWithFiles, checkProject, checkRules, cloneFlow, cloneFromMirror, describe, mirrorBranch, prFlow, projectPushBlock, pushBranch, pushFlow, readKey, repoToken, settings, syncMirror } from "../github.js";
 import { generateKeyPairSync, createVerify } from "node:crypto";
+import { UNKNOWN_LINE } from "../private-push.js";
 
 const g = (cwd, ...args) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
 
@@ -151,7 +152,10 @@ test("every call to the tools waits for Adam; searches and wrappers don't prompt
   assert.equal(await hook({ toolName: "github_sync", params: { project: "proj" } }), undefined, "sync is read-only: no prompt");
   for (const t of Object.values(tools)) assert.equal(t.catalogMode, "direct-only", `${t.name} must be visible directly (2026-11-11)`);
   const direct = await hook({ toolName: "github_push_branch", params: { project: "proj", branch: "jorah/x" } });
-  assert.match(direct.requireApproval.description, /^Push branch jorah\/x from ~\/work\/proj to AdamHikl\/proj\n\(Files not listed: /);
+  // No guard in this test world: the card says the guard can't tell where the turn came from
+  // (fails closed since 2026-12-03; before, a call with no guard answer got no such line).
+  assert.equal(direct.requireApproval.description.split("\n")[0], UNKNOWN_LINE);
+  assert.match(direct.requireApproval.description, /\nPush branch jorah\/x from ~\/work\/proj to AdamHikl\/proj\n\(Files not listed: /);
   assert.equal(direct.requireApproval.severity, "critical");
   assert.deepEqual(direct.requireApproval.allowedDecisions, ["allow-once", "deny"]);
   const pr = await hook({ toolName: "github_open_pr", params: { project: "proj", branch: "jorah/x", title: "T" } });
@@ -447,7 +451,8 @@ test("the hook lists files on a real card and remembers the head it showed", asy
   const hooks = {};
   plugin.register({ pluginConfig: { owner: "AdamHikl", workDir: config.workDir, mirrorDir: config.mirrorDir }, logger: { info() {}, warn() {} }, on: (n, f) => (hooks[n] = f), registerTool() {} });
   const card = await hooks.before_tool_call({ toolName: "github_push_branch", params: { project: "proj", branch: "jorah/task" } });
-  assert.match(card.requireApproval.description, /^Push branch jorah\/task from ~\/work\/proj to AdamHikl\/proj\nAt [0-9a-f]{7}, 1 file changed against main:\nadded b\.txt$/);
+  assert.equal(card.requireApproval.description.split("\n")[0], UNKNOWN_LINE, "no guard here, so the card says so");
+  assert.match(card.requireApproval.description, /\nPush branch jorah\/task from ~\/work\/proj to AdamHikl\/proj\nAt [0-9a-f]{7}, 1 file changed against main:\nadded b\.txt$/);
 });
 
 test("clone uses GitHub's exact spelling for the folder", async () => {

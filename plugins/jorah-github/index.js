@@ -3,7 +3,7 @@
 // build or install.
 
 import { branchReport, changedFiles, check, cloneFlow, describe, describeWithFiles, listRepos, logCardless, logProjectPush, prFlow, privatePushDecision, projectPushBlock, pushFlow, settings, standingGrant, syncFlow } from "./github.js";
-import { DRIVE_LINE, TURNS, reasonLine, turnCard } from "./private-push.js";
+import { TURNS, lineName, reasonLine, turnSort } from "./private-push.js";
 import { cloneResult, errorResult, reportResult, syncResult } from "./shape.js";
 
 const TOOLS = new Set(["github_push_branch", "github_open_pr"]);
@@ -87,9 +87,12 @@ export default {
       if (blocked) return { block: true, blockReason: `jorah-github: ${blocked}` };
       const files = await listing(hit.name, hit.params, cfg);
       const key = `${hit.params.project}\0${hit.params.branch}`;
-      // A HUD drive-mode turn, or a webchat turn the guard couldn't sort, always gets the card: no
-      // standing grant and no R3 for it (ADR 0012; private-push.js turnCard).
-      const who = turnCard(ctx, globalThis[TURNS]);
+      // Only a run the guard positively placed as one of R3's sources may skip the card; a drive
+      // turn, or anything the guard can't place, gets it: no standing grant and no R3 (ADR 0012;
+      // private-push.js turnSort). One log line per decision: no text, no files.
+      const turn = turnSort(ctx, globalThis[TURNS]);
+      const who = turn.line;
+      const decided = (outcome) => api.logger.info(`jorah-github: push decision: registry ${turn.registry ? "yes" : "no"}, run known ${turn.known ? "yes" : "no"}, sort ${turn.sort}, ${outcome}`);
       if (hit.name === "github_push_branch") {
         if (files.head) shown.set(key, files.head);
         else shown.delete(key);
@@ -99,6 +102,7 @@ export default {
         if (!who) try { grant = await standingGrant(cfg, check(cfg, hit.params), files); } catch { grant = { ok: false }; }
         if (grant.ok) {
           granted.set(key, true);
+          decided("standing grant");
           api.logger.info(`jorah-github: ${grant.project} pushes ${hit.params.branch} under the standing grant`);
           return undefined;
         }
@@ -110,15 +114,19 @@ export default {
       free.delete(key);
       if (who) {
         first = `${who}\n${first}`;
-        api.logger.info(`jorah-github: ${hit.params.project} ${hit.params.branch} keeps its card (${who === DRIVE_LINE ? "drive turn" : "turn not sorted"})`);
+        decided(`card: ${lineName(who)}`);
       } else if (cfg.privatePush) {
         const decision = await privateRule(hit.name, hit.params, cfg, files);
         if (decision.cardless && typeof files.head === "string") {
           free.set(key, { kind: hit.name === "github_open_pr" ? "pr" : "push", head: files.head, base: files.base, files: files.files, at: Date.now() });
+          decided("R3");
           api.logger.info(`jorah-github: ${hit.params.project} ${hit.name === "github_open_pr" ? "opens a pull request from" : "pushes"} ${hit.params.branch} under the private-repo rule`);
           return undefined;
         }
         first = `${first}\n${reasonLine(decision.reasons, 160)}`;
+        decided("card: R3 check not passed");
+      } else {
+        decided("card: privatePush off");
       }
       const base = describeWithFiles(first, files);
       let description = ctx?.requester?.channel === "voice"

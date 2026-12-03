@@ -799,35 +799,94 @@ test("audit: two processes writing the same log extend one chain (P5.5 review fi
 });
 
 // 2026-12-03: jorah-github reads how the guard sorted a run, so a drive turn keeps the push card
-// even when R3 passes. A drive line that also says "[Spoken turn." is still drive there.
+// even when R3 passes. A drive line that also says "[Spoken turn." is still drive there. v2 (the
+// fix after the live 16:56 push): one table per process, written by every registration, answering
+// by run id alone.
 test("turn registry: jorah-github can see drive turns and unsorted HUD turns", () => {
   const p = loadPlugin();
   const turns = globalThis[Symbol.for("jorah.guard.turns")];
-  assert.equal(turns.version, 1);
+  assert.equal(turns.version, 2);
   assert.equal(Object.isFrozen(turns), true);
   const HUD = { agentId: "main", sessionKey: "agent:main:main", sessionId: "t1", requester: { channel: "webchat", senderIsOwner: true } };
   const meta = "Conversation info (untrusted metadata) ⟦openclaw:ctx⟧\n```json\n" + JSON.stringify({ pad: "x".repeat(300) }) + "\n```\n\n";
   const MARK = "[Typed by Claude Code in HUD drive mode.]";
+  const sorted = (hud, drive) => ({ known: true, channel: "webchat", owner: true, sender: false, cli: false, trigger: null, hud, drive });
   const cases = [
-    ["reg-typed", "push jorah/task of proj", { kind: "typed", drive: false }],
-    ["reg-drive", `${MARK}\n\npush jorah/task of proj`, { kind: "drive", drive: true }],
-    ["reg-drive-meta", `${meta}${MARK}\n\npush jorah/task of proj`, { kind: "drive", drive: true }],
-    ["reg-drive-spoken", `${MARK} [Spoken turn.] push jorah/task of proj`, { kind: "spoken", drive: true }],
-    ["reg-spoken", "[Spoken turn.] push jorah/task of proj", { kind: "spoken", drive: false }],
+    ["reg-typed", "push jorah/task of proj", sorted("typed", false)],
+    ["reg-drive", `${MARK}\n\npush jorah/task of proj`, sorted("drive", true)],
+    ["reg-drive-meta", `${meta}${MARK}\n\npush jorah/task of proj`, sorted("drive", true)],
+    ["reg-drive-spoken", `${MARK} [Spoken turn.] push jorah/task of proj`, sorted("spoken", true)],
+    ["reg-spoken", "[Spoken turn.] push jorah/task of proj", sorted("spoken", false)],
     // Adam's own line mentioning the marker far down is still his typing.
-    ["reg-typed-later", `push jorah/task of proj ${"x".repeat(250)} ${MARK}`, { kind: "typed", drive: false }],
+    ["reg-typed-later", `push jorah/task of proj ${"x".repeat(250)} ${MARK}`, sorted("typed", false)],
   ];
   for (const [runId, prompt, want] of cases) {
     turn(p, { prompt }, { ...HUD, runId });
-    assert.deepEqual(turns.of(runId), want, runId);
+    assert.deepEqual({ ...turns.of(runId) }, want, runId);
   }
   // No line as sent (before_prompt_build skipped): unknown, which keeps jorah-github's card.
   p.call("before_agent_run", { prompt: "push jorah/task of proj" }, { ...HUD, runId: "reg-unsent" });
-  assert.deepEqual(turns.of("reg-unsent"), { kind: "unknown", drive: false });
-  assert.deepEqual(turns.of("reg-never-seen"), { kind: null, drive: false });
+  assert.deepEqual({ ...turns.of("reg-unsent") }, sorted("unknown", false));
+  assert.equal(turns.of("reg-never-seen").known, false);
   assert.equal(turns.of(undefined), null);
+  assert.equal(turns.of(""), null);
+  // A run id seen again keeps no older sort: the drive mark is cleared on the next run start.
+  turn(p, { prompt: "push jorah/task of proj" }, { ...HUD, runId: "reg-drive" });
+  assert.deepEqual({ ...turns.of("reg-drive") }, sorted("typed", false));
   // The guard itself still lets the push through to jorah-github's own card: one card, not two.
+  turn(p, { prompt: `${MARK} push` }, { ...HUD, runId: "reg-drive" });
   assert.equal(p.call("before_tool_call", { toolName: "github_push_branch", params: { project: "proj", branch: "jorah/task" } }, { ...HUD, runId: "reg-drive" }), undefined);
   assert.equal(driveMarked(["", `${MARK} x`]), true);
   assert.equal(driveMarked([`${"y".repeat(200)}${MARK}`]), false);
+});
+
+test("turn registry: live shapes, by run id alone (no requester on the hooks), from the same data as the logged `from`", () => {
+  const p = loadPlugin();
+  const turns = globalThis[Symbol.for("jorah.guard.turns")];
+  const live = (runId, extra = {}) => ({ runId, agentId: "main", sessionKey: "agent:main:main", sessionId: "t2", channel: "webchat", trigger: "user", ...extra });
+  const start = (ctx, prompt, ev = {}) => {
+    p.call("before_prompt_build", { prompt, messages: [] }, ctx);
+    p.call("before_agent_run", { prompt, senderIsOwner: true, ...ev }, ctx);
+  };
+  start(live("lv-drive"), "[Typed by Claude Code in HUD drive mode.] push it");
+  start(live("lv-typed"), "push it");
+  start(live("lv-beat", { channel: undefined, trigger: "heartbeat" }), "tick");
+  start(live("lv-tg", { channel: "telegram" }), "push it", { senderId: "owner-id" });
+  assert.equal(turns.of("lv-drive").drive, true);
+  assert.equal(turns.of("lv-drive").channel, "webchat");
+  assert.equal(turns.of("lv-typed").hud, "typed");
+  assert.deepEqual([turns.of("lv-beat").known, turns.of("lv-beat").trigger, turns.of("lv-beat").channel], [true, "heartbeat", null]);
+  assert.deepEqual([turns.of("lv-tg").channel, turns.of("lv-tg").owner, turns.of("lv-tg").sender], ["telegram", true, true]);
+  // The guard's log line for the same requester-less call says drive too.
+  p.call("before_tool_call", { toolName: "github_push_branch", params: { project: "proj", branch: "jorah/task" } }, { runId: "lv-drive", agentId: "main", sessionKey: "agent:main:main" });
+  const rows = readFileSync(join(p.dir, "decisions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.tool === "github_push_branch");
+  assert.equal(rows.at(-1).from, "drive");
+  assert.equal(rows.at(-1).verdict, "allow");
+});
+
+test("turn registry: one table for the process, written by every registration of the guard", () => {
+  const key = Symbol.for("jorah.guard.turns");
+  const saved = globalThis[key];
+  // An older registry (v1, or anything else) is replaced; a v2 table is kept.
+  globalThis[key] = Object.freeze({ version: 1, of: () => ({ kind: "typed", drive: false }) });
+  try {
+    const a = loadPlugin();
+    const table = globalThis[key];
+    assert.equal(table.version, 2);
+    const b = loadPlugin(); // register() again, as on the PC at startup (16:40:05 and 16:40:18)
+    assert.equal(globalThis[key], table, "the second registration keeps the same table");
+    const HUD = { agentId: "main", sessionKey: "agent:main:main", sessionId: "t3", requester: { channel: "webchat", senderIsOwner: true } };
+    // The FIRST registration's hooks handle the turn; the table on globalThis still knows it.
+    turn(a, { prompt: "[Typed by Claude Code in HUD drive mode.] push it" }, { ...HUD, runId: "twice-drive" });
+    assert.equal(globalThis[key].of("twice-drive").drive, true);
+    // And the second's hooks see the same runs (one table, not one per registration).
+    turn(b, { prompt: "push it" }, { ...HUD, runId: "twice-typed" });
+    assert.equal(globalThis[key].of("twice-typed").hud, "typed");
+    a.call("before_tool_call", { toolName: "read", params: { path: "/home/jorah/workspace/x.md" } }, { runId: "twice-typed", agentId: "main", sessionKey: "agent:main:main" });
+    const rows = readFileSync(join(a.dir, "decisions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(rows.at(-1).from, "hud-typed", "registration A sorts a run B's hooks saw");
+  } finally {
+    if (saved === undefined) delete globalThis[key];
+    else globalThis[key] = saved;
+  }
 });

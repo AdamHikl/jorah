@@ -23,23 +23,58 @@ const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
 
 // ---- Who typed the turn (2026-12-03) ---------------------------------------------------------
 
-// A HUD drive-mode line can make Jorah ask, never act on a guarded step alone (ADR 0012), so a
-// drive turn keeps the push card even when every R3 check passes, and so does a webchat turn the
-// guard couldn't sort. The guard publishes how it sorted each run on globalThis (jorah-guard
-// index.js, TURNS); jorah-github has no conversation access to look itself.
+// A HUD drive-mode line can make Jorah ask, never act on a guarded step alone (ADR 0012). Fails
+// closed (fix of 2026-12-03, after a live drive-mode push went without a card): a push may skip
+// its card (standing grant or R3) only when the guard's table positively places the run as one of
+// R3's sources. Anything else keeps the card: no table or another version, no run id, a run the
+// guard hasn't seen, a drive turn, a webchat turn it couldn't sort, any other source. The table
+// (jorah-guard lib/turns.js, v2) answers by run id alone; the tool call's requester isn't needed,
+// because live before_tool_call contexts mostly don't carry one.
 export const TURNS = Symbol.for("jorah.guard.turns");
+export const TURNS_VERSION = 2;
 export const DRIVE_LINE = "Typed by Claude Code in HUD drive mode, not by Adam: only Adam allows, in the HUD or Telegram.";
 export const UNSORTED_LINE = "From the HUD or the web chat, and the guard can't tell whether Adam or Claude Code (drive mode) typed it: only Adam allows, in the HUD or Telegram.";
+export const UNKNOWN_LINE = "The guard can't tell where this turn came from: only Adam allows, in the HUD or Telegram.";
+export const OTHER_LINE = "Not from Adam's own chat, Telegram, the CLI, voice or a background run: only Adam allows, in the HUD or Telegram.";
 
-/** The line that keeps the card for this turn, or null when who typed it doesn't. */
-export function turnCard(ctx, turns) {
-  const reg = turns && typeof turns.of === "function" ? turns : null;
+// R3's sources (docs/plan/13-autonomy.md 10.2, check 6): the webchat sorts that may skip the card.
+const WEBCHAT_FREE = new Set(["typed", "spoken", "background", "http"]);
+
+/**
+ * How the guard placed the run behind this call, and the line that keeps the card (null: the
+ * push may go to the standing grant and R3). {registry, known, sort, line}; sort is a short
+ * word for the log, never message text.
+ */
+export function turnSort(ctx, turns) {
+  const registry = !!turns && turns.version === TURNS_VERSION && typeof turns.of === "function";
+  const out = (known, sort, line) => ({ registry, known, sort, line });
+  if (!registry) return out(false, turns ? "registry-version" : "no-registry", UNKNOWN_LINE);
+  const runId = ctx?.runId;
+  if (typeof runId !== "string" || runId.length === 0) return out(false, "no-run-id", UNKNOWN_LINE);
   let t = null;
-  try { t = reg ? reg.of(ctx?.runId) : null; } catch { t = null; }
-  if (t?.drive === true || t?.kind === "drive") return DRIVE_LINE;
-  if (ctx?.requester?.channel !== "webchat") return null;
-  if (!t || typeof t.kind !== "string" || t.kind === "unknown") return UNSORTED_LINE;
-  return null;
+  try { t = turns.of(runId); } catch { t = null; }
+  if (!t || typeof t !== "object" || t.known !== true) return out(false, "unseen-run", UNKNOWN_LINE);
+  if (t.drive === true || t.hud === "drive") return out(true, "drive", DRIVE_LINE);
+  // A heartbeat, cron or event run (project runs among them): the guard has its trigger.
+  if (typeof t.trigger === "string" && t.trigger.length > 0 && t.trigger !== "user") return out(true, "background", null);
+  if (t.channel === "webchat") {
+    return WEBCHAT_FREE.has(t.hud) ? out(true, `webchat-${t.hud}`, null) : out(true, `webchat-${t.hud ?? "unsorted"}`, UNSORTED_LINE);
+  }
+  if (t.channel === "voice") return out(true, "voice", null);
+  if (t.channel === "telegram") return t.owner === true && t.sender === true ? out(true, "telegram", null) : out(true, "telegram-other", OTHER_LINE);
+  if (t.channel === null && t.cli === true) return out(true, "cli", null);
+  if (t.channel === null) return out(true, "no-channel", UNKNOWN_LINE);
+  return out(true, "other-channel", OTHER_LINE);
+}
+
+/** A short name for a card line, for the log. */
+export function lineName(line) {
+  return line === DRIVE_LINE ? "drive line" : line === UNSORTED_LINE ? "unsorted line" : line === OTHER_LINE ? "other line" : line === UNKNOWN_LINE ? "unknown line" : "no line";
+}
+
+/** The line that keeps the card for this turn, or null when the push may go to the grant and R3. */
+export function turnCard(ctx, turns) {
+  return turnSort(ctx, turns).line;
 }
 
 // ---- R3: the checks ------------------------------------------------------------------------

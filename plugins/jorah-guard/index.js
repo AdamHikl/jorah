@@ -19,6 +19,7 @@ import { CARD_TIMEOUT_MS, CardBook, EXPIRED_TEXT, callKey } from "./lib/cards.js
 import { isRoomChat, parseRooms, roomFor } from "./lib/rooms.js";
 import { OwnerBook, checkOwnerRun, ownerLine, ownerSettings } from "./lib/owner-book.js";
 import { laneAfter, laneBefore, laneLines, loadLanes } from "./lib/lane-shadow.js";
+import { capPut, turnTable } from "./lib/turns.js";
 
 const PRIORITY = 1000;
 // The hook's own budget (OpenClaw's default is 15 s, and a timeout blocks the call): the second
@@ -301,11 +302,13 @@ export default {
     // MCP tools called through the search wrapper arrive without a requester (P5.4, agentmemory on
     // jorah-dev), though the same run's other calls carry one. The run id is set by the Gateway, not
     // the model, so a missing requester is taken from the same run; with no match it stays missing.
-    const runs = new Map(); // runId -> requester
+    // These run maps are the process's one shared table (lib/turns.js): every registration of the
+    // guard writes the same maps, and jorah-github reads them for its push card.
+    const turnMaps = turnTable().maps;
+    const runs = turnMaps.runs; // runId -> requester
     const remember = (ctx) => {
       if (!ctx?.runId || !ctx?.requester) return;
-      runs.set(ctx.runId, ctx.requester);
-      if (runs.size > 500) runs.delete(runs.keys().next().value);
+      capPut(runs, ctx.runId, ctx.requester);
     };
     const withRequester = (ctx) =>
       ctx && !ctx.requester && ctx.runId && runs.has(ctx.runId) ? { ...ctx, requester: runs.get(ctx.runId) } : ctx;
@@ -318,18 +321,16 @@ export default {
       if (typeof runId !== "string" || !runId) return;
       runs.delete(runId);
       if (!requester) return;
-      runs.set(runId, requester);
-      if (runs.size > 500) runs.delete(runs.keys().next().value);
+      capPut(runs, runId, requester);
     };
     const isChild = (key) => childSession(key, (k) => state.parentOf(k));
 
     // The run's trigger ("user", "heartbeat", "cron", ...) reaches before_agent_run but not
     // before_tool_call (OpenClaw 2026.10.9), so it is kept per run id, which the Gateway sets.
-    const triggers = new Map(); // runId -> trigger
+    const triggers = turnMaps.triggers; // runId -> trigger
     const rememberTrigger = (ctx) => {
       if (!ctx?.runId || typeof ctx.trigger !== "string") return;
-      triggers.set(ctx.runId, ctx.trigger.slice(0, 40));
-      if (triggers.size > 500) triggers.delete(triggers.keys().next().value);
+      capPut(triggers, ctx.runId, ctx.trigger.slice(0, 40));
     };
 
     // Spoken-turn marker for webchat turns (2026-11-22): OpenClaw 2026.10.9 refuses plugin approval
@@ -369,22 +370,17 @@ export default {
     // How each webchat run was sorted in before_agent_run (ADR 0011): "typed" (Adam in the HUD),
     // "spoken", "drive", "background", "http" or "unknown". Tool calls take it by run id; a run missing here
     // (never seen, or forgotten after 500 newer ones) is not Adam's typing.
-    const hudRuns = new Map(); // runId -> kind
+    // Each run start sets or clears its entries, so a run id seen again keeps no older sort.
+    const hudRuns = turnMaps.hud; // runId -> kind
     const rememberHud = (runId, kind) => {
       if (typeof runId !== "string" || !runId) return;
       hudRuns.delete(runId);
-      hudRuns.set(runId, kind);
-      if (hudRuns.size > 500) hudRuns.delete(hudRuns.keys().next().value);
+      if (kind) capPut(hudRuns, runId, kind);
     };
     // Webchat runs with HUD drive mode's marker near the start, even when hudKind said "spoken".
-    const driveRuns = new Set();
-    // jorah-github is a separate plugin in the same Gateway process and has no conversation access,
-    // so it reads how the guard sorted a run from here (2026-12-03): a drive turn, or a HUD turn the
-    // guard couldn't sort, keeps its push card even when R3 passes. Missing means it keeps the card.
-    globalThis[Symbol.for("jorah.guard.turns")] = Object.freeze({
-      version: 1,
-      of: (runId) => (typeof runId === "string" && runId ? { kind: hudRuns.get(runId) ?? null, drive: driveRuns.has(runId) } : null),
-    });
+    // jorah-github reads all of these through the shared table (lib/turns.js, v2): only a run the
+    // guard placed as one of R3's sources may push without a card; anything else keeps it.
+    const driveRuns = turnMaps.drive;
     // The line as sent, by run id. OpenClaw 2026.11.6 gives before_agent_run the prompt with other
     // plugins' context around it (cli-runner promptForHooks: memory-core's standing intents and
     // active memory before the line, runtime context and part of the system prompt after), so a
@@ -734,7 +730,8 @@ export default {
           log({ kind: "owner", verdict: "owner", session: key ?? null, agent: ctx?.agentId ?? null, mode: ownerCfg.mode, hud: hud ?? null, reason: o.reason, ...(o.retried ? { retried: true } : {}) });
           if (ownerCfg.mode === "enforce" && hud === "typed" && !o.owner) hud = "unsigned";
         }
-        if (hud) rememberHud(ctx?.runId, hud);
+        rememberHud(ctx?.runId, hud);
+        if (typeof ctx?.runId === "string") driveRuns.delete(ctx.runId);
         if (r?.channel === "webchat" && typeof ctx?.runId === "string" && driveMarked([rawPrompt, prompt, composed, ownTypedText(composed)])) capSet(driveRuns, ctx.runId);
         rememberSpoken(ctx, key, hud === "spoken");
         // Only Adam's own typed turns count (Telegram, the CLI, the HUD); voice, drive mode,

@@ -1429,7 +1429,7 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
         return { verdict: "block", reason: `This chat also read ${short(others.join(", "), 60)}, so code can't be pushed to ${project} from it. Ask again in a new chat.` };
       }
       // jorah-github then asks Adam with its own card. Under R3 it may skip that card, but never in
-      // a drive turn or a HUD turn the guard couldn't sort: it reads index.js's turn registry.
+      // a drive turn or any run the guard can't place: it reads lib/turns.js's table (v2, by run id).
       return { verdict: "allow" };
     }
 

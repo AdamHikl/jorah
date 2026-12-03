@@ -10,8 +10,9 @@ import { PROBE_BRANCH, check, logCardless, prFacts, prFlow, privatePushDecision,
 import {
   CARDLESS_CLOSING, CARD_CLOSING, DRIVE_LINE, FACTS_END, FACTS_START, actionsCheck, branchCheck, cardlessRecord, collaboratorsCheck, decide, dependencies, diffFacts,
   factsBlock, frozenCheck, gitleaksCheck, hostsIn, isBuildFile, isLockfile, isManifest, lifecycleScripts, pathsCheck, prBody, privateCheck, reasonLine,
-  rulesCheck, runsCode, scanChain, selfRepoCheck, sizesCheck, TURNS, turnCard, UNSORTED_LINE,
+  rulesCheck, runsCode, scanChain, selfRepoCheck, sizesCheck, TURNS, turnCard, turnSort, OTHER_LINE, UNKNOWN_LINE, UNSORTED_LINE,
 } from "../private-push.js";
+import guardPlugin from "../../jorah-guard/index.js";
 
 const g = (cwd, ...args) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
 const A = "a".repeat(40);
@@ -391,37 +392,69 @@ test("logCardless appends one private JSON line per push or pull request", () =>
   assert.equal(statSync(w.config.cardlessLog).mode & 0o777, 0o600);
 });
 
-// ---- who typed the turn (2026-12-03): a drive turn never pushes without a card ----------------
+// ---- who typed the turn (2026-12-03, fail closed): a push skips its card only on the guard's proof --
 
+// The guard's table (jorah-guard lib/turns.js, v2): facts by run id, never the tool call's requester.
+const fact = (f) => ({ known: true, channel: null, owner: false, sender: false, cli: false, trigger: "user", hud: null, drive: false, ...f });
 const TURN_BOOK = {
-  "run-typed": { kind: "typed", drive: false },
-  "run-drive": { kind: "drive", drive: true },
-  "run-drive-spoken": { kind: "spoken", drive: true }, // a drive line that also says "[Spoken turn."
-  "run-unknown": { kind: "unknown", drive: false },
-  "run-spoken": { kind: "spoken", drive: false },
-  "run-background": { kind: "background", drive: false },
+  "run-typed": fact({ channel: "webchat", owner: true, hud: "typed" }),
+  "run-drive": fact({ channel: "webchat", owner: true, hud: "drive", drive: true }),
+  "run-drive-spoken": fact({ channel: "webchat", owner: true, hud: "spoken", drive: true }), // a drive line that also says "[Spoken turn."
+  "run-unknown": fact({ channel: "webchat", owner: true, hud: "unknown" }),
+  "run-unsigned": fact({ channel: "webchat", owner: true, hud: "unsigned" }),
+  "run-webchat-nohud": fact({ channel: "webchat", owner: true }),
+  "run-spoken": fact({ channel: "webchat", hud: "spoken" }),
+  "run-http": fact({ channel: "webchat", hud: "http" }),
+  "run-background": fact({ trigger: "heartbeat" }),
+  "run-cron-webchat": fact({ channel: "webchat", trigger: "cron", hud: "background" }),
+  "run-telegram": fact({ channel: "telegram", owner: true, sender: true }),
+  "run-telegram-other": fact({ channel: "telegram", owner: false, sender: true }),
+  "run-voice": fact({ channel: "voice" }),
+  "run-cli": fact({ owner: true, cli: true }),
+  "run-no-channel": fact({}),
+  "run-discord": fact({ channel: "discord", owner: true, sender: true }),
+  "run-not-known": { ...fact({ channel: "webchat", hud: "typed" }), known: false },
 };
-const turns = { version: 1, of: (id) => TURN_BOOK[id] ?? null };
+const turns = { version: 2, of: (id) => TURN_BOOK[id] ?? (typeof id === "string" && id ? { known: false } : null) };
+const only = (runId) => ({ runId, sessionKey: "agent:main:main", agentId: "main" }); // as live: no requester
 const hud = (runId) => ({ runId, requester: { channel: "webchat", senderIsOwner: true } });
 
-test("turnCard: drive turns and unsorted webchat turns keep the card; other turns are left to R3", () => {
+test("turnSort: drive and everything the guard can't place keep the card; R3's sources are left to R3", () => {
+  // The live 16:56 case: a drive run, and the tool call carries only its run id.
+  assert.equal(turnCard(only("run-drive"), turns), DRIVE_LINE);
+  assert.equal(turnCard(only("run-drive-spoken"), turns), DRIVE_LINE, "the spoken marker doesn't hide the drive marker");
   assert.equal(turnCard(hud("run-drive"), turns), DRIVE_LINE);
-  assert.equal(turnCard(hud("run-drive-spoken"), turns), DRIVE_LINE, "the spoken marker doesn't hide the drive marker");
-  assert.equal(turnCard({ runId: "run-drive" }, turns), DRIVE_LINE, "the guard's drive record wins even without a requester");
+  // R3's sources, placed by the guard: no line, with or without a requester on the call.
+  for (const id of ["run-typed", "run-spoken", "run-http", "run-background", "run-cron-webchat", "run-telegram", "run-voice", "run-cli"]) {
+    assert.equal(turnCard(only(id), turns), null, id);
+  }
   assert.equal(turnCard(hud("run-typed"), turns), null);
-  assert.equal(turnCard(hud("run-spoken"), turns), null);
-  assert.equal(turnCard(hud("run-background"), turns), null);
-  // A webchat turn the guard couldn't sort, never saw, or no guard at all: the card stays.
-  assert.equal(turnCard(hud("run-unknown"), turns), UNSORTED_LINE);
-  assert.equal(turnCard(hud("run-never-seen"), turns), UNSORTED_LINE);
-  assert.equal(turnCard(hud(undefined), turns), UNSORTED_LINE);
-  assert.equal(turnCard(hud("run-typed"), undefined), UNSORTED_LINE);
-  assert.equal(turnCard(hud("run-typed"), { of() { throw new Error("x"); } }), UNSORTED_LINE);
-  assert.equal(turnCard(hud("run-typed"), { of: () => ({ kind: 7 }) }), UNSORTED_LINE);
-  // Not webchat: drive mode can't send there, so R3 decides as before (voice, Telegram, CLI, jobs).
-  assert.equal(turnCard({ runId: "x", requester: { channel: "voice" } }, undefined), null);
-  assert.equal(turnCard({ runId: "x", requester: { channel: "telegram", senderId: "1" } }, turns), null);
-  assert.equal(turnCard({}, undefined), null);
+  // Webchat runs the guard couldn't sort, or sorted as not Adam's.
+  for (const id of ["run-unknown", "run-unsigned", "run-webchat-nohud"]) assert.equal(turnCard(only(id), turns), UNSORTED_LINE, id);
+  // Known runs from somewhere else.
+  assert.equal(turnCard(only("run-telegram-other"), turns), OTHER_LINE);
+  assert.equal(turnCard(only("run-discord"), turns), OTHER_LINE);
+  assert.equal(turnCard(only("run-no-channel"), turns), UNKNOWN_LINE);
+  // Missing information never means "no card".
+  assert.equal(turnCard(only("run-typed"), undefined), UNKNOWN_LINE, "registry missing");
+  assert.equal(turnCard(only("run-typed"), { version: 1, of: (id) => TURN_BOOK[id] }), UNKNOWN_LINE, "registry v1");
+  assert.equal(turnCard(only("run-typed"), { version: 3, of: (id) => TURN_BOOK[id] }), UNKNOWN_LINE, "registry from a newer guard");
+  assert.equal(turnCard(only("run-typed"), { version: 2 }), UNKNOWN_LINE, "no of()");
+  assert.equal(turnCard(only(undefined), turns), UNKNOWN_LINE, "no run id");
+  assert.equal(turnCard({}, turns), UNKNOWN_LINE);
+  assert.equal(turnCard(undefined, turns), UNKNOWN_LINE);
+  assert.equal(turnCard(only("run-never-seen"), turns), UNKNOWN_LINE, "a run the guard never saw");
+  assert.equal(turnCard(only("run-not-known"), turns), UNKNOWN_LINE, "facts without known: true");
+  assert.equal(turnCard(only("run-typed"), { version: 2, of() { throw new Error("x"); } }), UNKNOWN_LINE);
+  assert.equal(turnCard(only("run-typed"), { version: 2, of: () => "typed" }), UNKNOWN_LINE);
+  // The old fail-open cases: a requester on the call no longer stands in for the guard's answer.
+  assert.equal(turnCard({ runId: "x", requester: { channel: "voice" } }, undefined), UNKNOWN_LINE);
+  assert.equal(turnCard({ runId: "x", requester: { channel: "telegram", senderId: "1", senderIsOwner: true } }, turns), UNKNOWN_LINE);
+  // What the log line gets.
+  assert.deepEqual(turnSort(only("run-drive"), turns), { registry: true, known: true, sort: "drive", line: DRIVE_LINE });
+  assert.deepEqual(turnSort(only("run-typed"), undefined), { registry: false, known: false, sort: "no-registry", line: UNKNOWN_LINE });
+  assert.deepEqual(turnSort(only("run-never-seen"), turns), { registry: true, known: false, sort: "unseen-run", line: UNKNOWN_LINE });
+  assert.equal(turnSort(only("run-typed"), turns).sort, "webchat-typed");
 });
 
 async function hookWorld(privatePush) {
@@ -432,10 +465,12 @@ async function hookWorld(privatePush) {
   return { w, hooks, tools, logs };
 }
 
-async function withTurns(fetchImpl, fn) {
+const NONE = Symbol("no registry");
+async function withTurns(fetchImpl, fn, table = turns) {
   const saved = { fetch: globalThis.fetch, turns: globalThis[TURNS] };
   globalThis.fetch = fetchImpl;
-  globalThis[TURNS] = turns;
+  if (table === NONE) delete globalThis[TURNS];
+  else globalThis[TURNS] = table;
   try { return await fn(); } finally {
     globalThis.fetch = saved.fetch;
     if (saved.turns === undefined) delete globalThis[TURNS];
@@ -445,28 +480,30 @@ async function withTurns(fetchImpl, fn) {
 
 const PUSH = { toolName: "github_push_branch", params: { project: "proj", branch: "jorah/task" } };
 const PR = { toolName: "github_open_pr", params: { project: "proj", branch: "jorah/task", title: "T", body: "B" } };
+const firstLine = (card) => card.requireApproval.description.split("\n")[0];
 
 test("R3 in the hook: a drive turn with every check passing gets one card saying Claude Code typed it, and no cardless record", async () => {
   const { w, hooks, tools, logs } = await hookWorld(true);
   await withTurns(api().fetchImpl, async () => {
-    for (const runId of ["run-drive", "run-drive-spoken"]) {
-      const card = await hooks.before_tool_call(PUSH, hud(runId));
-      assert.ok(card?.requireApproval, `${runId}: a card`);
-      assert.equal(card.requireApproval.description.split("\n")[0], DRIVE_LINE);
+    for (const ctx of [only("run-drive"), only("run-drive-spoken"), hud("run-drive")]) {
+      const card = await hooks.before_tool_call(PUSH, ctx);
+      assert.ok(card?.requireApproval, `${ctx.runId}: a card`);
+      assert.equal(firstLine(card), DRIVE_LINE);
       assert.match(card.requireApproval.description, /Push branch jorah\/task from ~\/work\/proj to AdamHikl\/proj/);
       assert.equal(card.requireApproval.pluginId, "jorah-github");
       assert.equal(card.requireApproval.severity, "critical");
     }
     // The control: the same push typed by Adam in the HUD goes without a card, as before.
-    assert.equal(await hooks.before_tool_call(PUSH, hud("run-typed")), undefined);
+    assert.equal(await hooks.before_tool_call(PUSH, only("run-typed")), undefined);
   });
-  assert.ok(logs.some((l) => /keeps its card \(drive turn\)/.test(l)));
+  assert.equal(logs.filter((l) => l === "jorah-github: push decision: registry yes, run known yes, sort drive, card: drive line").length, 3);
+  assert.ok(logs.includes("jorah-github: push decision: registry yes, run known yes, sort webchat-typed, R3"));
   assert.equal(logs.filter((l) => /under the private-repo rule/.test(l)).length, 1, "only Adam's typed push went under R3");
 
   // A pull request: the drive card, then after Adam allows it the pull request opens as a carded one.
   await withTurns(api({ ref: w.head }).fetchImpl, async () => {
-    const card = await hooks.before_tool_call(PR, hud("run-drive"));
-    assert.equal(card.requireApproval.description.split("\n")[0], DRIVE_LINE);
+    const card = await hooks.before_tool_call(PR, only("run-drive"));
+    assert.equal(firstLine(card), DRIVE_LINE);
     const out = await tools.github_open_pr.execute("call-1", PR.params);
     assert.equal(out.details.ok, true, out.content[0].text);
   });
@@ -474,7 +511,7 @@ test("R3 in the hook: a drive turn with every check passing gets one card saying
 
   // Adam's typed pull request with every check passing: no card, and the cardless record.
   await withTurns(api({ ref: w.head }).fetchImpl, async () => {
-    assert.equal(await hooks.before_tool_call(PR, hud("run-typed")), undefined);
+    assert.equal(await hooks.before_tool_call(PR, only("run-typed")), undefined);
     const out = await tools.github_open_pr.execute("call-2", PR.params);
     assert.equal(out.details.ok, true, out.content[0].text);
   });
@@ -483,24 +520,88 @@ test("R3 in the hook: a drive turn with every check passing gets one card saying
   assert.equal(JSON.parse(lines[0]).kind, "pr");
 });
 
-test("R3 in the hook: a webchat turn the guard couldn't sort keeps the card; voice and jobs are unchanged", async () => {
-  const { hooks } = await hookWorld(true);
+test("R3 in the hook: anything the guard can't place keeps the card; Adam's HUD, Telegram, voice, the CLI and background runs reach R3", async () => {
+  const { hooks, logs } = await hookWorld(true);
   await withTurns(api().fetchImpl, async () => {
-    const card = await hooks.before_tool_call(PUSH, hud("run-unknown"));
-    assert.equal(card.requireApproval.description.split("\n")[0], UNSORTED_LINE);
-    assert.equal(await hooks.before_tool_call(PUSH, { runId: "v", requester: { channel: "voice", senderIsOwner: true } }), undefined);
-    assert.equal(await hooks.before_tool_call(PUSH, { runId: "run-background" }), undefined);
+    assert.equal(firstLine(await hooks.before_tool_call(PUSH, only("run-unknown"))), UNSORTED_LINE);
+    assert.equal(firstLine(await hooks.before_tool_call(PUSH, only(undefined))), UNKNOWN_LINE, "no run id");
+    assert.equal(firstLine(await hooks.before_tool_call(PUSH, only("run-never-seen"))), UNKNOWN_LINE, "unknown run id");
+    assert.equal(firstLine(await hooks.before_tool_call(PUSH, only("run-discord"))), OTHER_LINE);
+    for (const id of ["run-typed", "run-telegram", "run-voice", "run-cli", "run-background"]) {
+      assert.equal(await hooks.before_tool_call(PUSH, only(id)), undefined, `${id}: R3`);
+    }
   });
+  assert.ok(logs.includes("jorah-github: push decision: registry yes, run known no, sort unseen-run, card: unknown line"));
+  assert.ok(logs.includes("jorah-github: push decision: registry yes, run known yes, sort telegram, R3"));
+  // Registry missing or of another version: the card, even for Adam's typed run.
+  for (const table of [NONE, { version: 1, of: (id) => ({ kind: "typed", drive: false, id }) }]) {
+    await withTurns(api().fetchImpl, async () => {
+      const card = await hooks.before_tool_call(PUSH, only("run-typed"));
+      assert.equal(firstLine(card), UNKNOWN_LINE);
+    }, table);
+  }
+  assert.ok(logs.includes("jorah-github: push decision: registry no, run known no, sort no-registry, card: unknown line"));
+  assert.ok(logs.includes("jorah-github: push decision: registry no, run known no, sort registry-version, card: unknown line"));
+  for (const l of logs.filter((x) => x.includes("push decision"))) assert.doesNotMatch(l, /proj|jorah\/task|b\.txt/, "no names or files in the decision line");
 });
 
 test("R3 in the hook: with privatePush off every push keeps today's card", async () => {
   const { hooks, logs } = await hookWorld(false);
   await withTurns(api().fetchImpl, async () => {
-    const typed = await hooks.before_tool_call(PUSH, hud("run-typed"));
+    const typed = await hooks.before_tool_call(PUSH, only("run-typed"));
     assert.match(typed.requireApproval.description, /^Push branch jorah\/task from ~\/work\/proj to AdamHikl\/proj\n/);
     assert.doesNotMatch(typed.requireApproval.description, /Typed by Claude Code|R3|rule/);
-    const drive = await hooks.before_tool_call(PUSH, hud("run-drive"));
-    assert.equal(drive.requireApproval.description.split("\n")[0], DRIVE_LINE);
+    const drive = await hooks.before_tool_call(PUSH, only("run-drive"));
+    assert.equal(firstLine(drive), DRIVE_LINE);
   });
   assert.ok(!logs.some((l) => /under the private-repo rule/.test(l)));
+  assert.ok(logs.includes("jorah-github: push decision: registry yes, run known yes, sort webchat-typed, card: privatePush off"));
+});
+
+// As live: the guard's real hooks sort the turns (registered twice, as on the PC at startup, with
+// the FIRST registration's hooks handling them), then jorah-github's hook gets a call with only a
+// run id. One card, from jorah-github; the guard itself lets the push through to it.
+test("guard and jorah-github together: a drive turn keeps its card with the guard registered twice", async () => {
+  const saved = globalThis[TURNS];
+  delete globalThis[TURNS];
+  try {
+    const here = new URL(".", import.meta.url).pathname;
+    const guard = () => {
+      const hooks = {};
+      guardPlugin.register({
+        pluginConfig: { stateDir: mkdtempSync(join(tmpdir(), "jorah-guard-x-")), matrixFile: join(here, "..", "..", "..", "config", "permission-matrix.json"), workspace: "/home/jorah/workspace" },
+        logger: { info() {}, warn() {} },
+        on: (name, fn) => { (hooks[name] ??= []).push(fn); },
+        registerCommand() {},
+      });
+      return (name, ev, ctx) => hooks[name][0](ev, ctx);
+    };
+    const first = guard();
+    guard(); // the second registration, whose hooks never run
+    // before_agent_run as OpenClaw 2026.11.6 gives it: channel and trigger on the context, the
+    // sender on the event, no requester.
+    const start = (runId, prompt) => {
+      const ctx = { runId, agentId: "main", sessionKey: "agent:main:main", sessionId: "s1", channel: "webchat", trigger: "user" };
+      first("before_prompt_build", { prompt, messages: [] }, ctx);
+      first("before_agent_run", { prompt, senderIsOwner: true }, ctx);
+    };
+    start("live-drive", "[Typed by Claude Code in HUD drive mode.]\n\npush jorah/task of proj");
+    start("live-typed", "push jorah/task of proj");
+    const { hooks, logs } = await hookWorld(true);
+    await withTurns(api().fetchImpl, async () => {
+      // The guard's own hook first (priority 1000): it allows, because jorah-github shows the card.
+      assert.equal(first("before_tool_call", PUSH, only("live-drive")), undefined);
+      const card = await hooks.before_tool_call(PUSH, only("live-drive"));
+      assert.equal(firstLine(card), DRIVE_LINE);
+      // Adam's typed turn, same path: R3 as before.
+      assert.equal(first("before_tool_call", PUSH, only("live-typed")), undefined);
+      assert.equal(await hooks.before_tool_call(PUSH, only("live-typed")), undefined);
+      // A run the guard never saw: the card.
+      assert.equal(firstLine(await hooks.before_tool_call(PUSH, only("live-unseen"))), UNKNOWN_LINE);
+    }, globalThis[TURNS]);
+    assert.ok(logs.includes("jorah-github: push decision: registry yes, run known yes, sort drive, card: drive line"));
+  } finally {
+    if (saved === undefined) delete globalThis[TURNS];
+    else globalThis[TURNS] = saved;
+  }
 });

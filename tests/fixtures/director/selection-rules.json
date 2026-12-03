@@ -1,0 +1,142 @@
+{
+ "schema": "jorah-video/selection-rules-fixture@1",
+ "phrases": "phrases.json",
+ "cases": [
+  {
+   "name": "valid",
+   "selection": {
+    "schema": "jorah-video/selection@1",
+    "author": "director",
+    "requested_at": "2026-12-03T10:00:00Z",
+    "segments": [
+     {
+      "phrase_ids": [
+       "p0001",
+       "p0002",
+       "p0003"
+      ],
+      "beat": "Hook",
+      "reason": "Up front."
+     },
+     {
+      "phrase_ids": [
+       "p0005",
+       "p0006"
+      ],
+      "beat": "Rules",
+      "reason": "The rules."
+     },
+     {
+      "phrase_ids": [
+       "p0007",
+       "p0008"
+      ],
+      "beat": "More",
+      "reason": "Second clip."
+     }
+    ],
+    "chapters": [
+     {
+      "at_phrase": "p0001",
+      "title": "Start"
+     },
+     {
+      "at_phrase": "p0005",
+      "title": "Rules"
+     },
+     {
+      "at_phrase": "p0007",
+      "title": "More rules"
+     }
+    ]
+   },
+   "plugin": "ok",
+   "worker": "ok"
+  },
+  {
+   "name": "non-consecutive segment",
+   "selection": {
+    "schema": "jorah-video/selection@1",
+    "author": "director",
+    "requested_at": "2026-12-03T10:00:00Z",
+    "segments": [
+     {
+      "phrase_ids": [
+       "p0001",
+       "p0003"
+      ],
+      "beat": "Hook",
+      "reason": "Skips p0002."
+     }
+    ],
+    "chapters": []
+   },
+   "plugin": "segments[0] is not consecutive phrases of one clip",
+   "worker": "segment p0001..p0003 is not consecutive phrases of one clip"
+  },
+  {
+   "name": "segment across clips",
+   "selection": {
+    "schema": "jorah-video/selection@1",
+    "author": "director",
+    "requested_at": "2026-12-03T10:00:00Z",
+    "segments": [
+     {
+      "phrase_ids": [
+       "p0006",
+       "p0007"
+      ],
+      "beat": "Rules",
+      "reason": "Two clips."
+     }
+    ],
+    "chapters": []
+   },
+   "plugin": "segments[0] is not consecutive phrases of one clip",
+   "worker": "segment p0006..p0007 is not consecutive phrases of one clip"
+  },
+  {
+   "name": "two chapters in one segment",
+   "selection": {
+    "schema": "jorah-video/selection@1",
+    "author": "director",
+    "requested_at": "2026-12-03T10:00:00Z",
+    "segments": [
+     {
+      "phrase_ids": [
+       "p0001",
+       "p0002",
+       "p0003"
+      ],
+      "beat": "Hook",
+      "reason": "Up front."
+     },
+     {
+      "phrase_ids": [
+       "p0005",
+       "p0006"
+      ],
+      "beat": "Rules",
+      "reason": "The rules."
+     }
+    ],
+    "chapters": [
+     {
+      "at_phrase": "p0001",
+      "title": "Start"
+     },
+     {
+      "at_phrase": "p0002",
+      "title": "Power"
+     },
+     {
+      "at_phrase": "p0005",
+      "title": "Rules"
+     }
+    ]
+   },
+   "plugin": "chapters[1] must start a segment",
+   "worker": "ok"
+  }
+ ]
+}

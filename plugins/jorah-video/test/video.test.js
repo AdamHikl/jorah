@@ -175,4 +175,6 @@ test("the manifest lists exactly the registered tools, and the guard knows each"
   assert.ok(matrix.read.includes("video_status"));
   assert.ok(matrix.read.includes("video_select"));
   assert.ok(matrix.taintRead.includes("video_transcript"));
+  for (const n of ["video_apply", "video_music"]) assert.ok(matrix.read.includes(n), n);
+  assert.ok(matrix.taintRead.includes("video_review"));
 });

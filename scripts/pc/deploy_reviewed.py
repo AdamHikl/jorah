@@ -35,6 +35,9 @@ DRIFT = ["/usr/bin/python3", "-I", f"{TREE}/services/jorah-watchdog/drift.py"]
 LIVE = {f"{d}/{n}": f"/home/jorah/{d}/{n}" for d in ("workspace", "workspace-deep", "workspace-background")
         for n in ("AGENTS.md", "SOUL.md", "IDENTITY.md")}
 LIVE["workspace/DEEP.md"] = "/home/jorah/workspace/DEEP.md"  # deep's rules since 2026-11-25
+# The video director's rules and its copy of the strategy (ADR 0016; drift.py reviewed_strategy).
+LIVE["workspace/DIRECTOR.md"] = "/home/jorah/workspace/DIRECTOR.md"
+LIVE["workspace/youtube/strategy.md"] = "/home/jorah/workspace/youtube/strategy.md"
 # Project rooms (#37): each room's workspace, as config/rooms.json names it.
 LIVE.update({f"rooms/arm/{n}": f"/home/jorah/rooms/arm/{n}" for n in ("AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md")})
 # Main's reviewed skills (drift.py reviewed_skill): workspace/skills/<name>/SKILL.md.

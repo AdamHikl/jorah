@@ -1,0 +1,104 @@
+{
+ "phrases": [
+  {
+   "clip": "c1",
+   "end": 4.1,
+   "id": "p0001",
+   "start": 0.0,
+   "text": "This little PC runs my assistant all day.",
+   "word_range": [
+    0,
+    7
+   ]
+  },
+  {
+   "clip": "c1",
+   "end": 8.3,
+   "id": "p0002",
+   "start": 4.1,
+   "text": "It draws 45 W at idle, so it can stay on.",
+   "word_range": [
+    8,
+    18
+   ]
+  },
+  {
+   "clip": "c1",
+   "end": 12.28,
+   "id": "p0003",
+   "start": 8.3,
+   "text": "Here is how the setup works.",
+   "word_range": [
+    19,
+    24
+   ]
+  },
+  {
+   "clip": "c1",
+   "end": 15.0,
+   "id": "p0004",
+   "start": 12.28,
+   "text": "And a long aside about the fan noise.",
+   "word_range": [
+    25,
+    32
+   ]
+  },
+  {
+   "clip": "c1",
+   "end": 19.5,
+   "id": "p0005",
+   "start": 15.0,
+   "text": "Three rules keep it safe.",
+   "word_range": [
+    33,
+    37
+   ]
+  },
+  {
+   "clip": "c1",
+   "end": 27.28,
+   "id": "p0006",
+   "start": 19.5,
+   "text": "Rule one: it never reads its own keys.",
+   "word_range": [
+    38,
+    45
+   ]
+  },
+  {
+   "clip": "c2",
+   "end": 6.1,
+   "id": "p0007",
+   "start": 0.0,
+   "text": "Rule two: every push needs a yes,",
+   "word_range": [
+    0,
+    6
+   ]
+  },
+  {
+   "clip": "c2",
+   "end": 12.28,
+   "id": "p0008",
+   "start": 6.1,
+   "text": "and rule three: it logs what it does.",
+   "word_range": [
+    7,
+    14
+   ]
+  },
+  {
+   "clip": "c2",
+   "end": 15.0,
+   "id": "p0009",
+   "start": 12.28,
+   "text": "Thanks for watching, see you next time.",
+   "word_range": [
+    15,
+    21
+   ]
+  }
+ ],
+ "schema": "jorah-video/phrases@1"
+}

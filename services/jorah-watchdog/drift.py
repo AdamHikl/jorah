@@ -23,7 +23,8 @@ hashes on the Mac from the commit, so the manifest never just trusts what is on 
 Never reads files that hold secrets: it hashes only manifest paths, which come from git (secrets are
 never committed), and refuses the name patterns in SECRET_NAMES even then. In the live workspaces
 only AGENTS.md, SOUL.md, IDENTITY.md and DEEP.md may be recorded, plus main's reviewed skills
-(workspace/skills/<name>/SKILL.md): never USER.md, MEMORY.md or memory/. Files not in the manifest
+(workspace/skills/<name>/SKILL.md), DIRECTOR.md and youtube/strategy.md in main's workspace: never
+USER.md, MEMORY.md or memory/. Files not in the manifest
 are listed by name and never opened.
 """
 
@@ -45,6 +46,9 @@ TREE = "/opt/jorah"
 LIVE_ALLOWED = ("/home/jorah/workspace/", "/home/jorah/workspace-deep/", "/home/jorah/workspace-background/")
 # DEEP.md since 2026-11-25: deep's rules, in main's workspace.
 LIVE_NAMES = ("AGENTS.md", "SOUL.md", "IDENTITY.md", "DEEP.md")
+# The video director's rules (ADR 0016): in main's workspace only, as is its strategy copy
+# (reviewed_strategy).
+MAIN_ONLY_NAMES = ("DIRECTOR.md",)
 # Project rooms (#37): each room's workspace holds only reviewed rules files, USER.md among them (a
 # room's USER.md is in git and holds nothing private, unlike main's).
 ROOMS_ALLOWED = ("/home/jorah/rooms/arm/",)
@@ -80,7 +84,17 @@ def allowed_path(path, tree=TREE, live_allowed=LIVE_ALLOWED, rooms=ROOMS_ALLOWED
         return True
     folder, name = os.path.dirname(path) + "/", os.path.basename(path)
     return ((folder in live_allowed and name in LIVE_NAMES) or (folder in rooms and name in ROOM_NAMES)
-            or reviewed_skill(path, live_allowed))
+            or (folder in _main_workspaces(live_allowed) and name in MAIN_ONLY_NAMES)
+            or reviewed_skill(path, live_allowed) or reviewed_strategy(path, live_allowed))
+
+
+def _main_workspaces(live_allowed):
+    return [base for base in live_allowed if base.rstrip("/").endswith("/workspace")]
+
+
+def reviewed_strategy(path, live_allowed=LIVE_ALLOWED):
+    """Exactly main's workspace/youtube/strategy.md: the director's copy of the channel strategy."""
+    return any(path == base.rstrip("/") + "/youtube/strategy.md" for base in _main_workspaces(live_allowed))
 
 
 def reviewed_skill(path, live_allowed=LIVE_ALLOWED):

@@ -1,0 +1,11 @@
+{
+ "schema": "jorah-video/step-music@1",
+ "slug": "demo-video",
+ "take": "t-demo",
+ "mood": "calm-tech",
+ "energy": 2,
+ "intro_max_s": 12,
+ "outro": {
+  "chapter": 3
+ }
+}

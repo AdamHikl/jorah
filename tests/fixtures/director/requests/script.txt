@@ -1,0 +1,9 @@
+This little PC runs my assistant all day.
+It draws 45 W at idle, so it can stay on.
+Here is how the setup works.
+
+Three rules keep it safe.
+Rule one: it never reads its own keys.
+Rule two: every push needs a yes, and rule three: it logs what it does.
+And a long aside about the fan noise.
+Thanks for watching, see you next time.

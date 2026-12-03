@@ -59,7 +59,6 @@ const REVERSAL = {
   project_start: "ask Jorah to pause the project",
   supply_save: "ask Jorah to remove or correct the supply record",
   supply_restore: "ask Jorah to delete the supply record again (supply_forget)",
-  youtube_pack: "ask Jorah to delete the pack it saved",
 };
 const LEDGER_CLASSES = ["schedule", "ownWordsWrite", "localWrite"];
 

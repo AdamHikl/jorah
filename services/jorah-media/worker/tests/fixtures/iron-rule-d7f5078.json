@@ -1,0 +1,316 @@
+{
+ "default": {
+  "argv": [
+   [
+    "roughcut",
+    "prepare",
+    "--root",
+    "<tmp>/srv",
+    "--slug",
+    "ep01",
+    "<tmp>/srv/spool/ep01"
+   ],
+   [
+    "roughcut",
+    "run",
+    "--root",
+    "<tmp>/srv",
+    "--slug",
+    "ep01",
+    "<tmp>/srv/spool/ep01"
+   ],
+   [
+    "leakgate",
+    "render",
+    "<tmp>/srv/projects/ep01/render/final.mp4",
+    "--transcript",
+    "<tmp>/srv/projects/ep01/render/master.srt",
+    "--out",
+    "<tmp>/srv/projects/ep01/evidence/leak-gate.json"
+   ],
+   [
+    "leakgate",
+    "cleared",
+    "<tmp>/srv/renders/.ep01.partial/gates.json",
+    "<tmp>/srv/renders/.ep01.partial/master.mp4"
+   ]
+  ],
+  "edit": {
+   "edl.json": "67e6bb592da133a4c175d1dc035077a721b834fe643297e2147c075e4bd8a3f9",
+   "phrases.json": "a9d0fcb38a0f0b2acc09d2b0c6cf074e9302c222585ac8c5ba9d98603921b370",
+   "selection.json": "1f3f8e6af6a1eec751f02d2242da7fe26310e4b6e7133c2f48479a35978ec930",
+   "takes_packed.md": "4dc7a08e6260f7891e6e9ecd7d18c240cf396911e1bfc2d089939f546d87765f"
+  },
+  "inputs_keys": [
+   "gate_watch",
+   "overlays",
+   "overrides",
+   "request",
+   "take",
+   "thumbnail"
+  ],
+  "message": "ready for Adam's review in Studio",
+  "render_files": {
+   "gates.json": "{\n \"checked_at\": \"2026-12-01T10:00:00Z\",\n \"hits\": [],\n \"problems\": [],\n \"render\": {\n  \"duration_s\": 12.0,\n  \"path\": \"<tmp>/srv/projects/ep01/render/final.mp4\",\n  \"sha256\": \"0db7011da9f069f38edaba29985d472c559a46e0a0c488571a07360932eac47b\"\n },\n \"schema\": \"jorah-media/leak-gate@1\",\n \"status\": \"pass\"\n}\n",
+   "master.srt": "1\n00:00:00,000 --> 00:00:01,000\nHello\n",
+   "roughcut-gates.json": "{\n \"gates\": [\n  {\n   \"detail\": \"\",\n   \"name\": \"duration\",\n   \"status\": \"pass\"\n  },\n  {\n   \"detail\": \"\",\n   \"name\": \"loudness\",\n   \"status\": \"pass\"\n  }\n ],\n \"ok\": true,\n \"schema\": \"jorah-video/gates@1\"\n}\n"
+  },
+  "render_json": "{\n \"captions\": \"master.srt\",\n \"created_at\": \"1970-01-12T13:46:40Z\",\n \"cut\": {\n  \"of_phrases\": 5,\n  \"phrases\": 3,\n  \"seconds\": 8.0,\n  \"segments\": 3,\n  \"sha256\": \"1f3f8e6af6a1eec751f02d2242da7fe26310e4b6e7133c2f48479a35978ec930\",\n  \"source\": \"auto\"\n },\n \"duration_s\": 12.0,\n \"folder\": \"renders/ep01\",\n \"leak_gate\": \"pass\",\n \"overlays\": {\n  \"applied\": 0,\n  \"file\": \"absent\"\n },\n \"schema\": \"jorah-media/render@1\",\n \"sha256\": \"0db7011da9f069f38edaba29985d472c559a46e0a0c488571a07360932eac47b\",\n \"take\": \"ep01\",\n \"thumbnails\": {\n  \"reason\": \"no edit/thumbnail.json (the text and the frame) yet\",\n  \"status\": \"missing\"\n },\n \"video\": \"master.mp4\"\n}\n",
+  "renders": [
+   "ep01",
+   "ep01/gates.json",
+   "ep01/master.mp4",
+   "ep01/master.srt",
+   "ep01/render.json",
+   "ep01/roughcut-gates.json"
+  ],
+  "second_pass_argv": [],
+  "state": "ready",
+  "state_keys": [
+   "attempts",
+   "cut",
+   "history",
+   "inputs",
+   "leak_gate",
+   "message",
+   "render",
+   "retry_at",
+   "review_ready",
+   "roughcut_gates",
+   "stage",
+   "state",
+   "take",
+   "updated_at"
+  ]
+ },
+ "edit-chapters": {
+  "argv": [
+   [
+    "roughcut",
+    "prepare",
+    "--root",
+    "<tmp>/srv",
+    "--slug",
+    "ep01",
+    "<tmp>/srv/spool/ep01"
+   ],
+   [
+    "roughcut",
+    "run",
+    "--root",
+    "<tmp>/srv",
+    "--slug",
+    "ep01",
+    "<tmp>/srv/spool/ep01"
+   ],
+   [
+    "leakgate",
+    "render",
+    "<tmp>/srv/projects/ep01/render/final.mp4",
+    "--transcript",
+    "<tmp>/srv/projects/ep01/render/master.srt",
+    "--out",
+    "<tmp>/srv/projects/ep01/evidence/leak-gate.json"
+   ],
+   [
+    "graphics",
+    "thumbnails",
+    "--frame",
+    "<tmp>/srv/renders/.ep01.partial/master.mp4",
+    "--at",
+    "3.5",
+    "--text",
+    "My first video",
+    "--highlight",
+    "first",
+    "--focus",
+    "0.3,0.5",
+    "--ffmpeg",
+    "/usr/bin/ffmpeg",
+    "--check-video",
+    "-o",
+    "<tmp>/srv/projects/ep01/render/thumbnails"
+   ],
+   [
+    "leakgate",
+    "render",
+    "<tmp>/srv/projects/ep01/render/thumbnails/thumbnails-check.mp4",
+    "--transcript",
+    "<tmp>/srv/projects/ep01/render/thumbnails/thumbnails-check.srt",
+    "--out",
+    "<tmp>/srv/projects/ep01/evidence/thumbnails-leak-gate.json"
+   ],
+   [
+    "leakgate",
+    "cleared",
+    "<tmp>/srv/renders/.ep01.partial/gates.json",
+    "<tmp>/srv/renders/.ep01.partial/master.mp4"
+   ]
+  ],
+  "edit": {
+   "edl.json": "2ddddf97f42cf852f33292e381b0b3ba31a0119feb42cd5c4affd9403895874e",
+   "overlays.json": "cd931692c78b082a2c82ff89693fcc96565bb5af7c45c3684d5a1a88cbada15d",
+   "phrases.json": "a9d0fcb38a0f0b2acc09d2b0c6cf074e9302c222585ac8c5ba9d98603921b370",
+   "selection.json": "f70797c24df9ac044625569c2a23e5dd1784aee0f3541c7d98603ce5feef14a3",
+   "takes_packed.md": "4dc7a08e6260f7891e6e9ecd7d18c240cf396911e1bfc2d089939f546d87765f",
+   "thumbnail.json": "0c0f42d4089bbe939f63bff860897383e919470e49290de99e8d225bc33bb6e4"
+  },
+  "inputs_keys": [
+   "gate_watch",
+   "overlays",
+   "overrides",
+   "request",
+   "take",
+   "thumbnail"
+  ],
+  "message": "ready for Adam's review in Studio",
+  "render_files": {
+   "gates.json": "{\n \"checked_at\": \"2026-12-01T10:00:00Z\",\n \"hits\": [],\n \"problems\": [],\n \"render\": {\n  \"duration_s\": 12.0,\n  \"path\": \"<tmp>/srv/projects/ep01/render/final.mp4\",\n  \"sha256\": \"1b6bec35faedcd7e86d0c1435a3e1f35c2c808b59c532041327bc5ff291c006a\"\n },\n \"schema\": \"jorah-media/leak-gate@1\",\n \"status\": \"pass\"\n}\n",
+   "master.srt": "1\n00:00:00,000 --> 00:00:01,000\nHello\n",
+   "roughcut-gates.json": "{\n \"gates\": [\n  {\n   \"detail\": \"\",\n   \"name\": \"duration\",\n   \"status\": \"pass\"\n  },\n  {\n   \"detail\": \"\",\n   \"name\": \"loudness\",\n   \"status\": \"pass\"\n  }\n ],\n \"ok\": true,\n \"schema\": \"jorah-video/gates@1\"\n}\n",
+   "thumbnail-1.jpg": "\ufffd\ufffd\ufffd fake jpeg",
+   "thumbnail-2.jpg": "\ufffd\ufffd\ufffd fake jpeg",
+   "thumbnail-3.jpg": "\ufffd\ufffd\ufffd fake jpeg",
+   "thumbnails-gates.json": "{\n \"checked_at\": \"2026-12-01T10:00:00Z\",\n \"hits\": [],\n \"problems\": [],\n \"render\": {\n  \"duration_s\": 12.0,\n  \"path\": \"<tmp>/srv/projects/ep01/render/thumbnails/thumbnails-check.mp4\",\n  \"sha256\": \"e3b56de1d58ba68ff9f1f1f50c3b7ece7f4aba975290f9e695bbbb24121883b0\"\n },\n \"schema\": \"jorah-media/leak-gate@1\",\n \"status\": \"pass\"\n}\n"
+  },
+  "render_json": "{\n \"captions\": \"master.srt\",\n \"created_at\": \"1970-01-12T13:46:40Z\",\n \"cut\": {\n  \"of_phrases\": 5,\n  \"phrases\": 3,\n  \"seconds\": 8.4,\n  \"segments\": 2,\n  \"sha256\": \"f70797c24df9ac044625569c2a23e5dd1784aee0f3541c7d98603ce5feef14a3\",\n  \"source\": \"existing\"\n },\n \"duration_s\": 12.0,\n \"folder\": \"renders/ep01\",\n \"leak_gate\": \"pass\",\n \"overlays\": {\n  \"applied\": 2,\n  \"file\": \"present\"\n },\n \"schema\": \"jorah-media/render@1\",\n \"sha256\": \"1b6bec35faedcd7e86d0c1435a3e1f35c2c808b59c532041327bc5ff291c006a\",\n \"take\": \"ep01\",\n \"thumbnails\": {\n  \"files\": [\n   \"thumbnail-1.jpg\",\n   \"thumbnail-2.jpg\",\n   \"thumbnail-3.jpg\"\n  ],\n  \"leak_gate\": \"pass\",\n  \"sha256\": {\n   \"thumbnail-1.jpg\": \"9a44b46ca3566ef3e0573cfc90389f28653f7b2a8b8852b7c6ff623451ae6eb9\",\n   \"thumbnail-2.jpg\": \"9a44b46ca3566ef3e0573cfc90389f28653f7b2a8b8852b7c6ff623451ae6eb9\",\n   \"thumbnail-3.jpg\": \"9a44b46ca3566ef3e0573cfc90389f28653f7b2a8b8852b7c6ff623451ae6eb9\"\n  },\n  \"status\": \"present\"\n },\n \"video\": \"master.mp4\"\n}\n",
+  "renders": [
+   "ep01",
+   "ep01/gates.json",
+   "ep01/master.mp4",
+   "ep01/master.srt",
+   "ep01/render.json",
+   "ep01/roughcut-gates.json",
+   "ep01/thumbnail-1.jpg",
+   "ep01/thumbnail-2.jpg",
+   "ep01/thumbnail-3.jpg",
+   "ep01/thumbnails-gates.json"
+  ],
+  "second_pass_argv": [],
+  "state": "ready",
+  "state_keys": [
+   "attempts",
+   "cut",
+   "history",
+   "inputs",
+   "leak_gate",
+   "message",
+   "render",
+   "retry_at",
+   "review_ready",
+   "roughcut_gates",
+   "stage",
+   "state",
+   "take",
+   "updated_at"
+  ]
+ },
+ "music": {
+  "argv": [
+   [
+    "roughcut",
+    "prepare",
+    "--root",
+    "<tmp>/srv",
+    "--slug",
+    "ep01",
+    "--music-lock",
+    "/opt/jorah/config/video/music.lock",
+    "<tmp>/srv/spool/ep01"
+   ],
+   [
+    "roughcut",
+    "music-rank",
+    "--root",
+    "<tmp>/srv",
+    "--slug",
+    "ep01",
+    "--music-lock",
+    "/opt/jorah/config/video/music.lock",
+    "<tmp>/srv/spool/ep01"
+   ],
+   [
+    "roughcut",
+    "run",
+    "--root",
+    "<tmp>/srv",
+    "--slug",
+    "ep01",
+    "--music-lock",
+    "/opt/jorah/config/video/music.lock",
+    "<tmp>/srv/spool/ep01"
+   ],
+   [
+    "leakgate",
+    "render",
+    "<tmp>/srv/projects/ep01/render/final.mp4",
+    "--transcript",
+    "<tmp>/srv/projects/ep01/render/master.srt",
+    "--out",
+    "<tmp>/srv/projects/ep01/evidence/leak-gate.json"
+   ],
+   [
+    "leakgate",
+    "cleared",
+    "<tmp>/srv/renders/.ep01.partial/gates.json",
+    "<tmp>/srv/renders/.ep01.partial/master.mp4"
+   ]
+  ],
+  "edit": {
+   "edl.json": "b8f75642ed56da03612b1898af4825ac9ebefae2dcb736224ec5379e04813b2f",
+   "music-brief.json": "1c3ce963343c70de9536e77dff50b697c9bbd9576e269218fd28ee5f744b35f1",
+   "music-candidates.json": "270063c98a7f4b0ff8281061cb2552575a953d45fc6eeee90622e4c7455a2d6d",
+   "music.json": "15039280b9a9e70f3910341450aa571a403126fadf71f67e7aa64dae02108511",
+   "phrases.json": "a9d0fcb38a0f0b2acc09d2b0c6cf074e9302c222585ac8c5ba9d98603921b370",
+   "selection.json": "1f3f8e6af6a1eec751f02d2242da7fe26310e4b6e7133c2f48479a35978ec930",
+   "takes_packed.md": "4dc7a08e6260f7891e6e9ecd7d18c240cf396911e1bfc2d089939f546d87765f"
+  },
+  "inputs_keys": [
+   "gate_watch",
+   "music",
+   "music_lock",
+   "music_pick",
+   "overlays",
+   "overrides",
+   "request",
+   "take",
+   "thumbnail"
+  ],
+  "message": "ready for Adam's review in Studio",
+  "render_files": {
+   "gates.json": "{\n \"checked_at\": \"2026-12-01T10:00:00Z\",\n \"hits\": [],\n \"problems\": [],\n \"render\": {\n  \"duration_s\": 12.0,\n  \"path\": \"<tmp>/srv/projects/ep01/render/final.mp4\",\n  \"sha256\": \"0db7011da9f069f38edaba29985d472c559a46e0a0c488571a07360932eac47b\"\n },\n \"schema\": \"jorah-media/leak-gate@1\",\n \"status\": \"pass\"\n}\n",
+   "master.srt": "1\n00:00:00,000 --> 00:00:01,000\nHello\n",
+   "music.json": "{\n \"cues\": [\n  {\n   \"end_s\": 8.0,\n   \"id\": \"intro\",\n   \"start_s\": 0.0,\n   \"track\": \"a6c9f2159901bb2b828293b36bde52b23e52b2f01f7bc9899512707226ec89d2\"\n  },\n  {\n   \"end_s\": 30.0,\n   \"id\": \"outro\",\n   \"start_s\": 20.0,\n   \"track\": \"a6c9f2159901bb2b828293b36bde52b23e52b2f01f7bc9899512707226ec89d2\"\n  }\n ],\n \"edited\": true,\n \"schema\": \"jorah-media/render-music@1\",\n \"take\": \"ep01\",\n \"tracks\": [\n  {\n   \"artist\": \"Someone\",\n   \"credit\": null,\n   \"file\": \"audio-library-no-attribution/calm/Quiet - Someone.mp3\",\n   \"licence\": \"audio-library-no-attribution\",\n   \"sha256\": \"a6c9f2159901bb2b828293b36bde52b23e52b2f01f7bc9899512707226ec89d2\",\n   \"source\": \"YouTube Audio Library\",\n   \"title\": \"Quiet\"\n  }\n ]\n}\n",
+   "roughcut-gates.json": "{\n \"gates\": [\n  {\n   \"detail\": \"\",\n   \"name\": \"duration\",\n   \"status\": \"pass\"\n  },\n  {\n   \"detail\": \"\",\n   \"name\": \"loudness\",\n   \"status\": \"pass\"\n  }\n ],\n \"ok\": true,\n \"schema\": \"jorah-video/gates@1\"\n}\n"
+  },
+  "render_json": "{\n \"captions\": \"master.srt\",\n \"created_at\": \"1970-01-12T13:46:40Z\",\n \"cut\": {\n  \"of_phrases\": 5,\n  \"phrases\": 3,\n  \"seconds\": 8.0,\n  \"segments\": 3,\n  \"sha256\": \"1f3f8e6af6a1eec751f02d2242da7fe26310e4b6e7133c2f48479a35978ec930\",\n  \"source\": \"auto\"\n },\n \"duration_s\": 12.0,\n \"folder\": \"renders/ep01\",\n \"leak_gate\": \"pass\",\n \"music\": {\n  \"cues\": 2,\n  \"record\": \"music.json\",\n  \"sha256\": \"523ae91f84a327c57d230d9cc410deff6c73993efef872baf6b6ed719d614190\"\n },\n \"overlays\": {\n  \"applied\": 0,\n  \"file\": \"absent\"\n },\n \"schema\": \"jorah-media/render@1\",\n \"sha256\": \"0db7011da9f069f38edaba29985d472c559a46e0a0c488571a07360932eac47b\",\n \"take\": \"ep01\",\n \"thumbnails\": {\n  \"reason\": \"no edit/thumbnail.json (the text and the frame) yet\",\n  \"status\": \"missing\"\n },\n \"video\": \"master.mp4\"\n}\n",
+  "renders": [
+   "ep01",
+   "ep01/gates.json",
+   "ep01/master.mp4",
+   "ep01/master.srt",
+   "ep01/music.json",
+   "ep01/render.json",
+   "ep01/roughcut-gates.json"
+  ],
+  "second_pass_argv": [],
+  "state": "ready",
+  "state_keys": [
+   "attempts",
+   "cut",
+   "history",
+   "inputs",
+   "leak_gate",
+   "message",
+   "music",
+   "render",
+   "retry_at",
+   "review_ready",
+   "roughcut_gates",
+   "stage",
+   "state",
+   "take",
+   "updated_at"
+  ]
+ }
+}

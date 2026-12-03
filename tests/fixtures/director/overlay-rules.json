@@ -1,0 +1,2699 @@
+{
+ "schema": "jorah-video/overlay-rules-fixture@1",
+ "about": "Overlays step cases (contract 2.2) against the fixture take: the cut keeps p0001-p0003, p0005-p0008, the script has 8 lines. verdict is the plugin's (lib/steps.js), reason its exact refusal. both: roughcut's overlays.load refuses it too; both false means only the plugin refuses (caps, text rules, node counts, the cut and the script, still and insert).",
+ "cases": [
+  {
+   "name": "title_card minimal",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": "T"
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "title_card every key at its cap",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "kicker": "xxxxxxxxxxxxxxxxxxxxxxxx",
+    "subtitle": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "accent": "teal"
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "title_card title 61",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].title is too long (max 60)",
+   "both": false
+  },
+  {
+   "name": "title_card kicker 25",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": "T",
+    "kicker": "xxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].kicker is too long (max 24)",
+   "both": false
+  },
+  {
+   "name": "title_card subtitle 81",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": "T",
+    "subtitle": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].subtitle is too long (max 80)",
+   "both": false
+  },
+  {
+   "name": "title_card title not text",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": 5
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].title must be text",
+   "both": false
+  },
+  {
+   "name": "title_card title blank",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": "   "
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].title is empty",
+   "both": false
+  },
+  {
+   "name": "title_card without title",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].title is missing",
+   "both": true
+  },
+  {
+   "name": "title_card unknown key",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": "T",
+    "extra": 1
+   },
+   "verdict": "refused",
+   "reason": "overlays[0] has an unknown key",
+   "both": true
+  },
+  {
+   "name": "title_card with mode",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": "T",
+    "mode": "full"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0] has an unknown key",
+   "both": true
+  },
+  {
+   "name": "title_card with src",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": "T",
+    "src": "assets/a.png"
+   },
+   "verdict": "refused",
+   "reason": "overlays are text only (no still, insert or src)",
+   "both": true
+  },
+  {
+   "name": "title_card bad accent",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": "T",
+    "accent": "pink"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].accent must be one of teal, blue, green, amber, red, violet",
+   "both": true
+  },
+  {
+   "name": "title_card accent is a list",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "title_card",
+    "title": "T",
+    "accent": [
+     "teal"
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].accent must be one of teal, blue, green, amber, red, violet",
+   "both": true
+  },
+  {
+   "name": "lower_third minimal",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "lower_third",
+    "name": "Adam"
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "lower_third every key at its cap",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "lower_third",
+    "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "role": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "accent": "blue",
+    "side": "left"
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "lower_third side right",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "lower_third",
+    "name": "Adam",
+    "side": "right"
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "lower_third name 41",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "lower_third",
+    "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].name is too long (max 40)",
+   "both": false
+  },
+  {
+   "name": "lower_third role 49",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "lower_third",
+    "name": "Adam",
+    "role": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].role is too long (max 48)",
+   "both": false
+  },
+  {
+   "name": "lower_third side center",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "lower_third",
+    "name": "Adam",
+    "side": "center"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].side must be left or right",
+   "both": false
+  },
+  {
+   "name": "lower_third without name",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "lower_third",
+    "role": "Host"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].name is missing",
+   "both": true
+  },
+  {
+   "name": "number_card minimal",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "number_card",
+    "figure": "45 W",
+    "caption": "Power at idle"
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "number_card every key at its cap",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "number_card",
+    "figure": "xxxxxxxxxxxx",
+    "caption": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "kicker": "xxxxxxxxxxxxxxxxxxxxxxxx",
+    "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "accent": "green"
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "number_card figure 13",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "number_card",
+    "figure": "xxxxxxxxxxxxx",
+    "caption": "c"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].figure is too long (max 12)",
+   "both": false
+  },
+  {
+   "name": "number_card caption 61",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "number_card",
+    "figure": "1",
+    "caption": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].caption is too long (max 60)",
+   "both": false
+  },
+  {
+   "name": "number_card kicker 25",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "number_card",
+    "figure": "1",
+    "caption": "c",
+    "kicker": "xxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].kicker is too long (max 24)",
+   "both": false
+  },
+  {
+   "name": "number_card note 61",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "number_card",
+    "figure": "1",
+    "caption": "c",
+    "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].note is too long (max 60)",
+   "both": false
+  },
+  {
+   "name": "number_card without caption",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "number_card",
+    "figure": "1"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].caption is missing",
+   "both": true
+  },
+  {
+   "name": "number_card without figure",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "number_card",
+    "caption": "c"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].figure is missing",
+   "both": true
+  },
+  {
+   "name": "before_after pair",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "90 W"
+    },
+    "after": {
+     "value": "45 W"
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "before_after pair with subs at their cap",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "sub": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "after": {
+     "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "sub": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "before_after rows, one",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "rows": [
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W"
+     }
+    ]
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "before_after rows, six at their cap",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "rows": [
+     {
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "before": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "after": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "before": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "after": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "before": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "after": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "before": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "after": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "before": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "after": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "before": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "after": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    ]
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "before_after every other key at its cap",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "90 W"
+    },
+    "after": {
+     "value": "45 W"
+    },
+    "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "before_label": "xxxxxxxxxxxxxxxx",
+    "after_label": "xxxxxxxxxxxxxxxx",
+    "show": "before",
+    "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "accent": "amber"
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "before_after show both",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "90 W"
+    },
+    "after": {
+     "value": "45 W"
+    },
+    "show": "both"
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "before_after title 61",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "90 W"
+    },
+    "after": {
+     "value": "45 W"
+    },
+    "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].title is too long (max 60)",
+   "both": false
+  },
+  {
+   "name": "before_after before_label 17",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "90 W"
+    },
+    "after": {
+     "value": "45 W"
+    },
+    "before_label": "xxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].before_label is too long (max 16)",
+   "both": false
+  },
+  {
+   "name": "before_after after_label 17",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "90 W"
+    },
+    "after": {
+     "value": "45 W"
+    },
+    "after_label": "xxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].after_label is too long (max 16)",
+   "both": false
+  },
+  {
+   "name": "before_after note 61",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "90 W"
+    },
+    "after": {
+     "value": "45 W"
+    },
+    "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].note is too long (max 60)",
+   "both": false
+  },
+  {
+   "name": "before_after value 61",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "after": {
+     "value": "b"
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].before.value is too long (max 60)",
+   "both": false
+  },
+  {
+   "name": "before_after sub 61",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "a"
+    },
+    "after": {
+     "value": "b",
+     "sub": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].after.sub is too long (max 60)",
+   "both": false
+  },
+  {
+   "name": "before_after sub not text",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "a",
+     "sub": 5
+    },
+    "after": {
+     "value": "b"
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].before.sub must be text",
+   "both": false
+  },
+  {
+   "name": "before_after row label 49",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "rows": [
+     {
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "before": "90 W",
+      "after": "45 W"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].rows[0].label is too long (max 48)",
+   "both": false
+  },
+  {
+   "name": "before_after row before 49",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "rows": [
+     {
+      "label": "Power",
+      "before": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "after": "45 W"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].rows[0].before is too long (max 48)",
+   "both": false
+  },
+  {
+   "name": "before_after row after 49",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "rows": [
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].rows[0].after is too long (max 48)",
+   "both": false
+  },
+  {
+   "name": "before_after neither pair nor rows",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0] needs before and after, or rows, not both",
+   "both": true
+  },
+  {
+   "name": "before_after before only",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "90 W"
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0] needs before and after, or rows, not both",
+   "both": true
+  },
+  {
+   "name": "before_after after only",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "after": {
+     "value": "45 W"
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0] needs before and after, or rows, not both",
+   "both": true
+  },
+  {
+   "name": "before_after before with rows",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "90 W"
+    },
+    "rows": [
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0] needs before and after, or rows, not both",
+   "both": true
+  },
+  {
+   "name": "before_after after with rows",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "after": {
+     "value": "45 W"
+    },
+    "rows": [
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0] needs before and after, or rows, not both",
+   "both": true
+  },
+  {
+   "name": "before_after pair with rows",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "90 W"
+    },
+    "after": {
+     "value": "45 W"
+    },
+    "rows": [
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0] needs before and after, or rows, not both",
+   "both": true
+  },
+  {
+   "name": "before_after rows empty",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "rows": []
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].rows must be a list of 1 to 6",
+   "both": true
+  },
+  {
+   "name": "before_after rows, seven",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "rows": [
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W"
+     },
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W"
+     },
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W"
+     },
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W"
+     },
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W"
+     },
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W"
+     },
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].rows must be a list of 1 to 6",
+   "both": true
+  },
+  {
+   "name": "before_after row without after",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "rows": [
+     {
+      "label": "Power",
+      "before": "90 W"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].rows[0].after must be text",
+   "both": true
+  },
+  {
+   "name": "before_after row unknown key",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "rows": [
+     {
+      "label": "Power",
+      "before": "90 W",
+      "after": "45 W",
+      "x": "y"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].rows[0] has an unknown key",
+   "both": true
+  },
+  {
+   "name": "before_after pair unknown key",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "a",
+     "note": "b"
+    },
+    "after": {
+     "value": "c"
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].before has an unknown key",
+   "both": true
+  },
+  {
+   "name": "before_after before not an object",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": "90 W",
+    "after": {
+     "value": "45 W"
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].before must be an object",
+   "both": true
+  },
+  {
+   "name": "before_after value missing",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "sub": "a"
+    },
+    "after": {
+     "value": "45 W"
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].before.value must be text",
+   "both": true
+  },
+  {
+   "name": "before_after show after",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "before_after",
+    "before": {
+     "value": "90 W"
+    },
+    "after": {
+     "value": "45 W"
+    },
+    "show": "after"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].show must be both or before",
+   "both": true
+  },
+  {
+   "name": "diagram 2 nodes",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "n1"
+     },
+     {
+      "label": "n2"
+     }
+    ]
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "diagram 6 nodes",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "n1"
+     },
+     {
+      "label": "n2"
+     },
+     {
+      "label": "n3"
+     },
+     {
+      "label": "n4"
+     },
+     {
+      "label": "n5"
+     },
+     {
+      "label": "n6"
+     }
+    ]
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "diagram every key at its cap",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxx",
+      "sub": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "color": "amber"
+     },
+     {
+      "label": "b",
+      "color": "violet"
+     }
+    ],
+    "heading": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "kicker": "xxxxxxxxxxxxxxxxxxxxxxxx",
+    "accent": "red",
+    "step": 5
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "diagram step 0",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "n1"
+     },
+     {
+      "label": "n2"
+     }
+    ],
+    "step": 0
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "diagram 1 node",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "n1"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].nodes must be a list of 2 to 6",
+   "both": false
+  },
+  {
+   "name": "diagram 7 nodes",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "n1"
+     },
+     {
+      "label": "n2"
+     },
+     {
+      "label": "n3"
+     },
+     {
+      "label": "n4"
+     },
+     {
+      "label": "n5"
+     },
+     {
+      "label": "n6"
+     },
+     {
+      "label": "n7"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].nodes must be a list of 2 to 6",
+   "both": false
+  },
+  {
+   "name": "diagram nodes not a list",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": "a, b"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].nodes must be a list of 2 to 6",
+   "both": false
+  },
+  {
+   "name": "diagram node label 25",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "label": "b"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].nodes[0].label is too long (max 24)",
+   "both": false
+  },
+  {
+   "name": "diagram node sub 41",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "a",
+      "sub": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "label": "b"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].nodes[0].sub is too long (max 40)",
+   "both": false
+  },
+  {
+   "name": "diagram node bad color",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "a",
+      "color": "pink"
+     },
+     {
+      "label": "b"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].nodes[0].color must be one of teal, blue, green, amber, red, violet",
+   "both": false
+  },
+  {
+   "name": "diagram node unknown key",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "a"
+     },
+     {
+      "label": "b",
+      "x": 1
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].nodes[1] has an unknown key",
+   "both": false
+  },
+  {
+   "name": "diagram heading 61",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "n1"
+     },
+     {
+      "label": "n2"
+     }
+    ],
+    "heading": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].heading is too long (max 60)",
+   "both": false
+  },
+  {
+   "name": "diagram kicker 25",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "n1"
+     },
+     {
+      "label": "n2"
+     }
+    ],
+    "kicker": "xxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].kicker is too long (max 24)",
+   "both": false
+  },
+  {
+   "name": "diagram step 6",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "n1"
+     },
+     {
+      "label": "n2"
+     }
+    ],
+    "step": 6
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].step must be a number from 0 to 5",
+   "both": false
+  },
+  {
+   "name": "diagram bad accent",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "nodes": [
+     {
+      "label": "n1"
+     },
+     {
+      "label": "n2"
+     }
+    ],
+    "accent": "pink"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].accent must be one of teal, blue, green, amber, red, violet",
+   "both": true
+  },
+  {
+   "name": "diagram without nodes",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "diagram",
+    "heading": "h"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].nodes is missing",
+   "both": true
+  },
+  {
+   "name": "code_callout 1 line",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "lines": [
+     "just check 1"
+    ]
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "code_callout 8 lines",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "lines": [
+     "just check 1",
+     "just check 2",
+     "just check 3",
+     "just check 4",
+     "just check 5",
+     "just check 6",
+     "just check 7",
+     "just check 8"
+    ]
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "code_callout every key at its cap",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "lines": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ],
+    "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "caption": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "side": "right",
+    "step": 2.5
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "code_callout 9 lines",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "lines": [
+     "just check 1",
+     "just check 2",
+     "just check 3",
+     "just check 4",
+     "just check 5",
+     "just check 6",
+     "just check 7",
+     "just check 8",
+     "just check 9"
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].lines must be a list of 1 to 8",
+   "both": false
+  },
+  {
+   "name": "code_callout 0 lines",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "lines": []
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].lines must be a list of 1 to 8",
+   "both": false
+  },
+  {
+   "name": "code_callout line 61",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "lines": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].lines[0] is too long (max 60)",
+   "both": false
+  },
+  {
+   "name": "code_callout line not text",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "lines": [
+     5
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].lines[0] must be text",
+   "both": false
+  },
+  {
+   "name": "code_callout line with src",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "lines": [
+     "ok",
+     {
+      "src": "x"
+     }
+    ]
+   },
+   "verdict": "refused",
+   "reason": "overlays are text only (no still, insert or src)",
+   "both": false
+  },
+  {
+   "name": "code_callout title 41",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "lines": [
+     "just check 1"
+    ],
+    "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].title is too long (max 40)",
+   "both": false
+  },
+  {
+   "name": "code_callout caption 61",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "lines": [
+     "just check 1"
+    ],
+    "caption": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].caption is too long (max 60)",
+   "both": false
+  },
+  {
+   "name": "code_callout without lines",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "title": "t"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].lines is missing",
+   "both": true
+  },
+  {
+   "name": "code_callout with accent",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "code_callout",
+    "lines": [
+     "just check 1"
+    ],
+    "accent": "teal"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0] has an unknown key",
+   "both": true
+  },
+  {
+   "name": "anchor phrase, no to and no duration_s",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "phrase": "p0002"
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "anchor line",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "duration_s": 3
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "anchor last line",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 8
+    },
+    "duration_s": 3
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "to as a phrase",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "phrase": "p0002"
+    },
+    "to": {
+     "phrase": "p0003"
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "to as a line",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "to": {
+     "line": 2
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "from a phrase to a line",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "phrase": "p0005"
+    },
+    "to": {
+     "line": 6
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "duration_s, lead_s and tail_s at their limits",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "duration_s": 60,
+    "lead_s": 1,
+    "tail_s": 2
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "duration_s 1, lead_s and tail_s 0",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "duration_s": 1,
+    "lead_s": 0,
+    "tail_s": 0
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "id of 32",
+   "overlay": {
+    "id": "axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "line past the script",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 9
+    }
+   },
+   "verdict": "refused",
+   "reason": "line 9 is outside the script's 8 lines",
+   "both": false
+  },
+  {
+   "name": "phrase not in the cut",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "phrase": "p0004"
+    }
+   },
+   "verdict": "refused",
+   "reason": "phrase p0004 is not in the cut",
+   "both": false
+  },
+  {
+   "name": "phrase id of 7 digits",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "phrase": "p0000001"
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].from.phrase is not a phrase id",
+   "both": false
+  },
+  {
+   "name": "line 0",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 0
+    }
+   },
+   "verdict": "refused",
+   "reason": "line 0 is outside the script's 8 lines",
+   "both": true
+  },
+  {
+   "name": "line as text",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": "3"
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].from.line must be a whole number",
+   "both": true
+  },
+  {
+   "name": "line true",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": true
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].from.line must be a whole number",
+   "both": true
+  },
+  {
+   "name": "line 2.5",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 2.5
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].from.line must be a whole number",
+   "both": true
+  },
+  {
+   "name": "phrase not an id",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "phrase": "x1"
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].from.phrase is not a phrase id",
+   "both": true
+  },
+  {
+   "name": "anchor with both kinds",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "phrase": "p0005",
+     "line": 1
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].from must be {\"phrase\": id} or {\"line\": n}",
+   "both": true
+  },
+  {
+   "name": "anchor empty",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {}
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].from must be {\"phrase\": id} or {\"line\": n}",
+   "both": true
+  },
+  {
+   "name": "anchor a timestamp",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "time": 3
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].from must be {\"phrase\": id} or {\"line\": n}",
+   "both": true
+  },
+  {
+   "name": "anchor a bare string",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": "p0005"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].from must be {\"phrase\": id} or {\"line\": n}",
+   "both": true
+  },
+  {
+   "name": "to with both kinds",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "to": {
+     "phrase": "p0005",
+     "line": 2
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].to must be {\"phrase\": id} or {\"line\": n}",
+   "both": true
+  },
+  {
+   "name": "without from",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "duration_s": 3
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].from is missing",
+   "both": true
+  },
+  {
+   "name": "to and duration_s",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "to": {
+     "line": 2
+    },
+    "duration_s": 3
+   },
+   "verdict": "refused",
+   "reason": "overlays[0] gives both to and duration_s",
+   "both": true
+  },
+  {
+   "name": "duration_s 0.5",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "duration_s": 0.5
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].duration_s must be a number from 1 to 60",
+   "both": true
+  },
+  {
+   "name": "duration_s 61",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "duration_s": 61
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].duration_s must be a number from 1 to 60",
+   "both": true
+  },
+  {
+   "name": "duration_s as text",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "duration_s": "3"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].duration_s must be a number from 1 to 60",
+   "both": true
+  },
+  {
+   "name": "duration_s true",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "duration_s": true
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].duration_s must be a number from 1 to 60",
+   "both": true
+  },
+  {
+   "name": "lead_s 1.5",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "lead_s": 1.5
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].lead_s must be a number from 0 to 1",
+   "both": true
+  },
+  {
+   "name": "tail_s 2.5",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "tail_s": 2.5
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].tail_s must be a number from 0 to 2",
+   "both": true
+  },
+  {
+   "name": "tail_s negative",
+   "overlay": {
+    "id": "x",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    },
+    "tail_s": -0.1
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].tail_s must be a number from 0 to 2",
+   "both": true
+  },
+  {
+   "name": "without id",
+   "overlay": {
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].id must be 1-32 of a-z, 0-9, _ or -",
+   "both": true
+  },
+  {
+   "name": "id with a capital",
+   "overlay": {
+    "id": "Bad",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].id must be 1-32 of a-z, 0-9, _ or -",
+   "both": true
+  },
+  {
+   "name": "id of 33",
+   "overlay": {
+    "id": "axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "type": "title_card",
+    "title": "T",
+    "from": {
+     "line": 1
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].id must be 1-32 of a-z, 0-9, _ or -",
+   "both": true
+  },
+  {
+   "name": "id used twice",
+   "overlays": [
+    {
+     "id": "x",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "x",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 2
+     }
+    }
+   ],
+   "verdict": "refused",
+   "reason": "overlays[1].id is used twice",
+   "both": true
+  },
+  {
+   "name": "overlay not an object",
+   "overlays": [
+    "title_card"
+   ],
+   "verdict": "refused",
+   "reason": "overlays[0] must be an object",
+   "both": true
+  },
+  {
+   "name": "without type",
+   "overlay": {
+    "id": "x",
+    "title": "T",
+    "from": {
+     "line": 1
+    }
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].type must be one of title_card, lower_third, number_card, before_after, diagram, code_callout",
+   "both": true
+  },
+  {
+   "name": "type a number",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": 5,
+    "title": "T"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].type must be one of title_card, lower_third, number_card, before_after, diagram, code_callout",
+   "both": true
+  },
+  {
+   "name": "type a list",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": [
+     "title_card"
+    ],
+    "title": "T"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].type must be one of title_card, lower_third, number_card, before_after, diagram, code_callout",
+   "both": true
+  },
+  {
+   "name": "type a nested list",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": [
+     [
+      "title_card"
+     ]
+    ],
+    "title": "T"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].type must be one of title_card, lower_third, number_card, before_after, diagram, code_callout",
+   "both": true
+  },
+  {
+   "name": "type an object",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": {
+     "title_card": 1
+    },
+    "title": "T"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].type must be one of title_card, lower_third, number_card, before_after, diagram, code_callout",
+   "both": true
+  },
+  {
+   "name": "type unknown",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "video",
+    "title": "T"
+   },
+   "verdict": "refused",
+   "reason": "overlays[0].type must be one of title_card, lower_third, number_card, before_after, diagram, code_callout",
+   "both": true
+  },
+  {
+   "name": "type still",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "still",
+    "src": "assets/a.png"
+   },
+   "verdict": "refused",
+   "reason": "overlays are text only (no still, insert or src)",
+   "both": false
+  },
+  {
+   "name": "type insert",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "insert",
+    "src": "assets/a.mp4"
+   },
+   "verdict": "refused",
+   "reason": "overlays are text only (no still, insert or src)",
+   "both": false
+  },
+  {
+   "name": "type still in pip",
+   "overlay": {
+    "id": "x",
+    "from": {
+     "phrase": "p0005"
+    },
+    "duration_s": 3,
+    "type": "still",
+    "src": "assets/a.png",
+    "mode": "pip",
+    "corner": "top_left"
+   },
+   "verdict": "refused",
+   "reason": "overlays are text only (no still, insert or src)",
+   "both": false
+  },
+  {
+   "name": "no overlays",
+   "overlays": [],
+   "verdict": "ok"
+  },
+  {
+   "name": "20 overlays",
+   "overlays": [
+    {
+     "id": "o00",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o01",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o02",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o03",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o04",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o05",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o06",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o07",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o08",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o09",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o10",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o11",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o12",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o13",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o14",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o15",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o16",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o17",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o18",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o19",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    }
+   ],
+   "verdict": "ok"
+  },
+  {
+   "name": "21 overlays",
+   "overlays": [
+    {
+     "id": "o00",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o01",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o02",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o03",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o04",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o05",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o06",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o07",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o08",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o09",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o10",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o11",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o12",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o13",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o14",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o15",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o16",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o17",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o18",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o19",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    },
+    {
+     "id": "o20",
+     "type": "title_card",
+     "title": "T",
+     "from": {
+      "line": 1
+     }
+    }
+   ],
+   "verdict": "refused",
+   "reason": "overlays must be a list of 0 to 20",
+   "both": false
+  }
+ ]
+}

@@ -93,6 +93,25 @@ class Drift(unittest.TestCase):
                                                                       "source": "workspace/DEEP.md"}}))
         self.assertTrue(ok, lines)
 
+    def test_directors_rules_and_strategy_copy_only_in_mains_workspace(self):
+        os.makedirs(Path(self.live, "youtube"))
+        Path(self.live, "DIRECTOR.md").write_text("director rules\n")
+        Path(self.live, "youtube/strategy.md").write_text("strategy\n")
+        ok, lines = self.record(self.payload({
+            f"{self.live}DIRECTOR.md": {"sha256": sha("director rules\n"), "source": "workspace/DIRECTOR.md"},
+            f"{self.live}youtube/strategy.md": {"sha256": sha("strategy\n"), "source": "workspace/youtube/strategy.md"}}))
+        self.assertTrue(ok, lines)
+        other = str(self.root / "home/jorah/workspace-deep") + "/"
+        for path in (f"{other}DIRECTOR.md", f"{other}youtube/strategy.md", f"{self.live}youtube/plan.md",
+                     f"{self.live}youtube/demo/observed/plan.md", f"{self.live}youtube/demo/strategy.md",
+                     f"{self.live}youtube/strategy.md/x", f"{self.live}Youtube/strategy.md",
+                     f"{self.live}memory/youtube/strategy.md"):
+            self.assertFalse(drift.allowed_path(path, self.tree, (self.live, other), ()), path)
+        self.assertTrue(drift.reviewed_strategy("/home/jorah/workspace/youtube/strategy.md"))
+        self.assertFalse(drift.reviewed_strategy("/home/jorah/workspace-deep/youtube/strategy.md"))
+        self.assertTrue(drift.allowed_path("/home/jorah/workspace/DIRECTOR.md"))
+        self.assertFalse(drift.allowed_path("/home/jorah/workspace-background/DIRECTOR.md"))
+
     def test_live_rules_file_can_be_recorded(self):
         ok, _ = self.record(self.payload({f"{self.live}AGENTS.md": {"sha256": sha("rules\n"),
                                                                     "source": "workspace/AGENTS.md"}}))

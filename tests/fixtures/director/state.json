@@ -1,0 +1,139 @@
+{
+ "schema": "jorah-media/worker@1",
+ "takes": {
+  "t-demo": {
+   "attempts": 0,
+   "cut": {
+    "of_phrases": 9,
+    "phrases": 7,
+    "seconds": 37.44,
+    "segments": 3,
+    "sha256": "3f465429f89a35ca9f892b34a52c9f81e31ff3e9e5ba6cc1c91fee3fe1ccd4cb",
+    "source": "jorah"
+   },
+   "history": [
+    {
+     "at": "2026-12-03T10:00:00Z",
+     "message": "audio, silences and transcript",
+     "stage": "transcribe",
+     "state": "working"
+    },
+    {
+     "at": "2026-12-03T10:00:00Z",
+     "message": "jorah cut, about 37 s",
+     "stage": "cut",
+     "state": "working"
+    },
+    {
+     "at": "2026-12-03T10:00:00Z",
+     "message": "music: ranking the shelf for a calm-tech track",
+     "stage": "cut",
+     "state": "working"
+    },
+    {
+     "at": "2026-12-03T10:00:00Z",
+     "message": "music: none, as asked",
+     "stage": "cut",
+     "state": "working"
+    },
+    {
+     "at": "2026-12-03T10:00:00Z",
+     "message": "4K render and roughcut's checks",
+     "stage": "render",
+     "state": "working"
+    },
+    {
+     "at": "2026-12-03T10:00:00Z",
+     "message": "reading every frame and the transcript",
+     "stage": "leak_gate",
+     "state": "working"
+    },
+    {
+     "at": "2026-12-03T10:00:00Z",
+     "message": "building the render folder",
+     "stage": "publish",
+     "state": "working"
+    },
+    {
+     "at": "2026-12-03T10:00:00Z",
+     "message": "ready for Adam's review in Studio",
+     "stage": "review",
+     "state": "ready"
+    }
+   ],
+   "inputs": {
+    "gate_watch": {},
+    "music": "7482797a912c5afa911bbaa65a1413de0a4d4e6d3889135cb5727843fa931a10",
+    "music_lock": null,
+    "music_pick": "1dc9e21c6f0fed390506bbb30a981722d51a5feb935718d94f377daebb240e9a",
+    "overlays": "f153af4c228d01653726f079e7c4ed7e61ebef519cb78da1ea0d53fca629c465",
+    "overrides": null,
+    "request": "22b8f1fed41fa00b6c25baeb30950695e63199febcc0bc9048f7c60f1be10ce3",
+    "script": "d6c22f4fdc900b4fc6bac16426d6a4dc544b6706f4a8bbcaee2009e657c4109a",
+    "take": "a6b8227ba68f49d1873c7b830db7db2a92ac6c8c4f9c9359364629e760f460f6",
+    "thumbnail": null,
+    "thumbnail_set": "ab82bec75da158a4e67f876fbaa5b5fcb7ddb6bdd701cb572a861592b85c8f3d"
+   },
+   "leak_gate": {
+    "hits": 0,
+    "problems": [],
+    "rules": [],
+    "status": "pass"
+   },
+   "message": "ready for Adam's review in Studio",
+   "music": {
+    "candidates": 2,
+    "pick": "none",
+    "rejected": {
+     "recent": 1,
+     "too_short": 1
+    }
+   },
+   "plan_check": {
+    "file": "evidence/plan-check.json",
+    "status": "ok",
+    "stills": 3
+   },
+   "render": {
+    "captions": "master.srt",
+    "duration_s": 37.44,
+    "folder": "renders/t-demo",
+    "overlays": {
+     "applied": 3,
+     "file": "present"
+    },
+    "sha256": "4c85b352b97a1e84bb9bb6cd83cb55342cd3c98632eddc26f442f109991f2117",
+    "thumbnails": {
+     "files": [
+      "thumbnail-1.jpg",
+      "thumbnail-2.jpg",
+      "thumbnail-3.jpg"
+     ],
+     "leak_gate": "pass",
+     "sha256": {
+      "thumbnail-1.jpg": "a1f20e0875a5bc101b22fa40c104e90b2644e31ed588e999208ad43413dcc8ec",
+      "thumbnail-2.jpg": "bd250657b375f1e3067401c53d6b8b833069e77004982956c2dec853652d475e",
+      "thumbnail-3.jpg": "c60cd1c9f7ffd713449aca56e870e49817b59c82559371d835be67e83fd69859"
+     },
+     "status": "present"
+    },
+    "video": "master.mp4"
+   },
+   "retry_at": null,
+   "review_ready": true,
+   "roughcut_gates": {
+    "not_pass": [],
+    "ok": true
+   },
+   "stage": "review",
+   "state": "ready",
+   "take": "t-demo",
+   "updated_at": "2026-12-03T10:00:00Z"
+  }
+ },
+ "worker": {
+  "heartbeat_at": "2026-12-03T10:00:00Z",
+  "pid": 4242,
+  "started_at": "2026-12-03T10:00:00Z"
+ }
+}

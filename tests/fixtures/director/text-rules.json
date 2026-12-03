@@ -1,0 +1,757 @@
+{
+ "schema": "jorah-video/text-rules-fixture@1",
+ "verdicts": {
+  "ok": "accepted",
+  "chars": "holds a character that isn't allowed",
+  "link": "holds a link",
+  "handle": "holds a handle",
+  "leak": "pack TEXT_LEAKS",
+  "too_long": "over max (after the collapse)",
+  "script_breaks": "the script has line breaks other than \\n",
+  "empty": "is empty (after the trim)"
+ },
+ "cases": [
+  {
+   "name": "plain title passes",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "Three rules keep it safe",
+   "verdict": "ok",
+   "normalised": "Three rules keep it safe"
+  },
+  {
+   "name": "spaces collapse and trim",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "  The   3 rules ",
+   "verdict": "ok",
+   "normalised": "The 3 rules"
+  },
+  {
+   "name": "RLO bidi override",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "safe\u202etxt.exe",
+   "verdict": "chars",
+   "reason": "chapters[0].title holds a character that isn't allowed"
+  },
+  {
+   "name": "ZWSP zero-width space",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "safe\u200bty",
+   "verdict": "chars",
+   "reason": "chapters[0].title holds a character that isn't allowed"
+  },
+  {
+   "name": "tag character",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "safe\udb40\udc41",
+   "verdict": "chars",
+   "reason": "chapters[0].title holds a character that isn't allowed"
+  },
+  {
+   "name": "variation selector",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "safe\ufe0f",
+   "verdict": "chars",
+   "reason": "chapters[0].title holds a character that isn't allowed"
+  },
+  {
+   "name": "lone surrogate",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "safe\ud800",
+   "verdict": "chars",
+   "reason": "chapters[0].title holds a character that isn't allowed"
+  },
+  {
+   "name": "tab is Cc, refused before the collapse",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "a\tb",
+   "verdict": "chars",
+   "reason": "chapters[0].title holds a character that isn't allowed"
+  },
+  {
+   "name": "newline refused outside the pack description",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "a\nb",
+   "verdict": "chars",
+   "reason": "chapters[0].title holds a character that isn't allowed"
+  },
+  {
+   "name": "carriage return",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "a\rb",
+   "verdict": "chars",
+   "reason": "chapters[0].title holds a character that isn't allowed"
+  },
+  {
+   "name": "angle bracket",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "a <b> c",
+   "verdict": "chars",
+   "reason": "chapters[0].title holds a character that isn't allowed"
+  },
+  {
+   "name": "backtick",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "run `ls`",
+   "verdict": "chars",
+   "reason": "chapters[0].title holds a character that isn't allowed"
+  },
+  {
+   "name": "pipe",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "a | b",
+   "verdict": "chars",
+   "reason": "chapters[0].title holds a character that isn't allowed"
+  },
+  {
+   "name": "U+2028 is whitespace in a step field",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "a\u2028b",
+   "verdict": "ok",
+   "normalised": "a b",
+   "note": "Zl, not Cc/Cf: \\s matches it in JS and Python, so it collapses to a space"
+  },
+  {
+   "name": "https link",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "see https://youtu.be/abc",
+   "verdict": "link",
+   "reason": "chapters[0].title holds a link"
+  },
+  {
+   "name": "www link",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "see www.example.org",
+   "verdict": "link",
+   "reason": "chapters[0].title holds a link"
+  },
+  {
+   "name": "bare domain",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "visit example.com now",
+   "verdict": "link",
+   "reason": "chapters[0].title holds a link"
+  },
+  {
+   "name": "youtu.be without scheme passes the narrow rule",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "youtu.be/abc",
+   "verdict": "ok",
+   "note": ".be is not in the narrow TLD list; the pack's wide rule catches it"
+  },
+  {
+   "name": "nested link (co.uk)",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "example.co.uk",
+   "verdict": "link",
+   "reason": "chapters[0].title holds a link"
+  },
+  {
+   "name": "link inside a link",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "a.b.example.dev/x?u=evil.io",
+   "verdict": "link",
+   "reason": "chapters[0].title holds a link"
+  },
+  {
+   "name": "tailnet name",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "pc.tail1234.ts.net",
+   "verdict": "link",
+   "reason": "chapters[0].title holds a link"
+  },
+  {
+   "name": "NFKC fullwidth www",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "\uff57\uff57\uff57.example.org",
+   "verdict": "link",
+   "reason": "chapters[0].title holds a link"
+  },
+  {
+   "name": "NFKC fullwidth dot domain",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "example\uff0ecom",
+   "verdict": "link",
+   "reason": "chapters[0].title holds a link"
+  },
+  {
+   "name": "handle",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "thanks @jorah_ai",
+   "verdict": "handle",
+   "reason": "chapters[0].title holds a handle"
+  },
+  {
+   "name": "handle at start",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "@jorah thanks",
+   "verdict": "handle",
+   "reason": "chapters[0].title holds a handle"
+  },
+  {
+   "name": "NFKC fullwidth at sign",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "thanks \uff20jorah_ai",
+   "verdict": "handle",
+   "reason": "chapters[0].title holds a handle"
+  },
+  {
+   "name": "@ with a Greek Eta passes the ASCII handle rule",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "@\u0397andle",
+   "verdict": "ok",
+   "note": "Eta is not in [A-Za-z0-9_.]; the pack's wide rule catches it"
+  },
+  {
+   "name": "an @ right after a letter is not a handle",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "a@bc",
+   "verdict": "ok",
+   "note": "the @ follows a letter, so the ASCII rule needs a non-word before it"
+  },
+  {
+   "name": "too long",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "verdict": "too_long",
+   "reason": "chapters[0].title is too long (max 80)"
+  },
+  {
+   "name": "exactly the cap",
+   "family": "step_text",
+   "field": "chapters[0].title",
+   "max": 80,
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "verdict": "ok",
+   "normalised": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "name": "install.sh passes in a code line",
+   "family": "code_line",
+   "field": "overlays[2].lines[0]",
+   "max": 60,
+   "input": "./install.sh --check",
+   "verdict": "ok",
+   "normalised": "./install.sh --check"
+  },
+  {
+   "name": "install.sh is a link elsewhere",
+   "family": "step_text",
+   "field": "overlays[2].title",
+   "max": 40,
+   "input": "./install.sh",
+   "verdict": "link",
+   "reason": "overlays[2].title holds a link"
+  },
+  {
+   "name": "code line URL",
+   "family": "code_line",
+   "field": "overlays[2].lines[0]",
+   "max": 60,
+   "input": "curl https://example.io/x",
+   "verdict": "link",
+   "reason": "overlays[2].lines[0] holds a link"
+  },
+  {
+   "name": "code line www",
+   "family": "code_line",
+   "field": "overlays[2].lines[0]",
+   "max": 60,
+   "input": "open www.example.org",
+   "verdict": "link",
+   "reason": "overlays[2].lines[0] holds a link"
+  },
+  {
+   "name": "code line scoped package is a handle",
+   "family": "code_line",
+   "field": "overlays[2].lines[0]",
+   "max": 60,
+   "input": "npm i @scope/pkg",
+   "verdict": "handle",
+   "reason": "overlays[2].lines[0] holds a handle"
+  },
+  {
+   "name": "code line too long",
+   "family": "code_line",
+   "field": "overlays[2].lines[0]",
+   "max": 60,
+   "input": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "verdict": "too_long",
+   "reason": "overlays[2].lines[0] is too long (max 60)"
+  },
+  {
+   "name": "pack title passes",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "My assistant runs on a 45 W PC",
+   "verdict": "ok"
+  },
+  {
+   "name": "pack youtu.be",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "watch youtu.be/abc",
+   "verdict": "link",
+   "reason": "titles[0] holds a link"
+  },
+  {
+   "name": "pack wide domain",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "more on example.de",
+   "verdict": "link",
+   "reason": "titles[0] holds a link"
+  },
+  {
+   "name": "pack Greek Eta handle",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "by @\u0397andle",
+   "verdict": "handle",
+   "reason": "titles[0] holds a handle"
+  },
+  {
+   "name": "pack fullwidth at sign",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "by \uff20jorah",
+   "verdict": "handle",
+   "reason": "titles[0] holds a handle"
+  },
+  {
+   "name": "pack IP address",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "served from 192.168.1.20 at home",
+   "verdict": "leak",
+   "note": "TEXT_LEAKS; the reason text is pack.py's own"
+  },
+  {
+   "name": "pack key-like string",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "token sk-xxxxxxxxxxxxxxxxxxxx",
+   "verdict": "leak",
+   "note": "TEXT_LEAKS; the reason text is pack.py's own"
+  },
+  {
+   "name": "pack fullwidth IP address (NFKC)",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "served from １９２．１６８．１．２０ at home",
+   "verdict": "leak",
+   "note": "fullwidth digits and full stops: TEXT_LEAKS matches only the NFKC form"
+  },
+  {
+   "name": "pack fullwidth key-like string (NFKC)",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "token ｓｋ－ｘｘｘｘｘｘｘｘｘｘｘｘｘｘｘｘｘｘｘｘ",
+   "verdict": "leak",
+   "note": "TEXT_LEAKS matches only the NFKC form"
+  },
+  {
+   "name": "pack RLO",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "safe\u202etitle",
+   "verdict": "chars",
+   "reason": "titles[0] holds a character that isn't allowed"
+  },
+  {
+   "name": "pack too long",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+   "verdict": "too_long",
+   "reason": "titles[0] is too long (max 60)"
+  },
+  {
+   "name": "pack title at 60 characters",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+   "verdict": "ok"
+  },
+  {
+   "name": "pack title at 61 characters",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+   "verdict": "too_long",
+   "reason": "titles[0] is too long (max 60)"
+  },
+  {
+   "name": "pack title of 60 emoji (code points, not UTF-16 units)",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+   "verdict": "ok"
+  },
+  {
+   "name": "pack title of 61 emoji",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+   "verdict": "too_long",
+   "reason": "titles[0] is too long (max 60)"
+  },
+  {
+   "name": "pack Cyrillic domain",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "more on \u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444",
+   "verdict": "link",
+   "reason": "titles[0] holds a link",
+   "note": "non-ASCII labels: the wide rule's edges are Unicode-aware, not ASCII \\b"
+  },
+  {
+   "name": "pack CJK domain",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "more on \u4f8b\u5b50.\u4e2d\u56fd",
+   "verdict": "link",
+   "reason": "titles[0] holds a link"
+  },
+  {
+   "name": "pack Devanagari domain (letters and marks)",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "more on \u0909\u0926\u093e\u0939\u0930\u0923.\u092d\u093e\u0930\u0924",
+   "verdict": "link",
+   "reason": "titles[0] holds a link"
+  },
+  {
+   "name": "pack labels joined by an underscore",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "more on my_site.com",
+   "verdict": "link",
+   "reason": "titles[0] holds a link"
+  },
+  {
+   "name": "pack fullwidth domain (NFKC)",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "more on \uff45\uff58\uff41\uff4d\uff50\uff4c\uff45\uff0e\uff44\uff45",
+   "verdict": "link",
+   "reason": "titles[0] holds a link"
+  },
+  {
+   "name": "pack prose: a version",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "Jorah v2.0 is out",
+   "verdict": "ok"
+  },
+  {
+   "name": "pack prose: e.g.",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "Small rules, e.g. this one",
+   "verdict": "ok"
+  },
+  {
+   "name": "pack prose: a decimal",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "It runs 3.5 hours a day",
+   "verdict": "ok"
+  },
+  {
+   "name": "pack prose: Czech sentences with a space",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "Hotovo. Dal\u0161\u00ed krok je jednoduch\u00fd",
+   "verdict": "ok"
+  },
+  {
+   "name": "pack prose: Czech word.Next without a space",
+   "family": "pack_text",
+   "field": "titles[0]",
+   "max": 60,
+   "input": "Je to konec.Dal\u0161\u00ed krok",
+   "verdict": "link",
+   "reason": "titles[0] holds a link",
+   "note": "refused before this change too (the contract's pattern matches konec.Dal)"
+  },
+  {
+   "name": "description keeps newlines",
+   "family": "pack_description",
+   "field": "description",
+   "max": 2000,
+   "input": "Line one.\n\nLine two.",
+   "verdict": "ok"
+  },
+  {
+   "name": "description allows a backtick and a pipe",
+   "family": "pack_description",
+   "field": "description",
+   "max": 2000,
+   "input": "Run `just check` | done",
+   "verdict": "ok"
+  },
+  {
+   "name": "description angle bracket",
+   "family": "pack_description",
+   "field": "description",
+   "max": 2000,
+   "input": "a < b",
+   "verdict": "chars",
+   "reason": "description holds a character that isn't allowed"
+  },
+  {
+   "name": "description carriage return",
+   "family": "pack_description",
+   "field": "description",
+   "max": 2000,
+   "input": "Line one.\r\nLine two.",
+   "verdict": "chars",
+   "reason": "description holds a character that isn't allowed"
+  },
+  {
+   "name": "description link",
+   "family": "pack_description",
+   "field": "description",
+   "max": 2000,
+   "input": "Code: github.com/someone/repo",
+   "verdict": "link",
+   "reason": "description holds a link"
+  },
+  {
+   "name": "description too long",
+   "family": "pack_description",
+   "field": "description",
+   "max": 2000,
+   "input": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "verdict": "too_long",
+   "reason": "description is too long (max 2000)"
+  },
+  {
+   "name": "description Cyrillic domain",
+   "family": "pack_description",
+   "field": "description",
+   "max": 2000,
+   "input": "Code: \u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444/x",
+   "verdict": "link",
+   "reason": "description holds a link"
+  },
+  {
+   "name": "description prose keeps passing",
+   "family": "pack_description",
+   "field": "description",
+   "max": 2000,
+   "input": "Jorah v2.0, e.g. this one, runs 3.5 hours.\n\nHotovo. Dal\u0161\u00ed krok.",
+   "verdict": "ok"
+  },
+  {
+   "name": "description empty",
+   "family": "pack_description",
+   "field": "description",
+   "max": 2000,
+   "input": "",
+   "verdict": "empty",
+   "reason": "description is empty"
+  },
+  {
+   "name": "description whitespace only",
+   "family": "pack_description",
+   "field": "description",
+   "max": 2000,
+   "input": " \n  \n ",
+   "verdict": "empty",
+   "reason": "description is empty"
+  },
+  {
+   "name": "script with \\n only",
+   "family": "script",
+   "field": "script",
+   "max": 65536,
+   "input": "one\ntwo\n",
+   "verdict": "ok"
+  },
+  {
+   "name": "script with \\r\\n",
+   "family": "script",
+   "field": "script",
+   "max": 65536,
+   "input": "one\r\ntwo\r\n",
+   "verdict": "ok",
+   "note": "a trailing \\r is stripped from each line"
+  },
+  {
+   "name": "script with U+2028",
+   "family": "script",
+   "field": "script",
+   "max": 65536,
+   "input": "one\u2028two\n",
+   "verdict": "script_breaks",
+   "reason": "the script has line breaks other than \\n"
+  },
+  {
+   "name": "script with a form feed",
+   "family": "script",
+   "field": "script",
+   "max": 65536,
+   "input": "one\ftwo\n",
+   "verdict": "script_breaks",
+   "reason": "the script has line breaks other than \\n"
+  },
+  {
+   "name": "script with NEL",
+   "family": "script",
+   "field": "script",
+   "max": 65536,
+   "input": "one\u0085two\n",
+   "verdict": "script_breaks",
+   "reason": "the script has line breaks other than \\n"
+  }
+ ],
+ "number_tokens": [
+  {
+   "name": "trailing dot stripped",
+   "input": "We cut it to 3.",
+   "tokens": [
+    "3"
+   ]
+  },
+  {
+   "name": "thousands comma kept",
+   "input": "1,000 users in 2026.",
+   "tokens": [
+    "1,000",
+    "2026"
+   ]
+  },
+  {
+   "name": "percent kept",
+   "input": "99.5% uptime",
+   "tokens": [
+    "99.5%"
+   ]
+  },
+  {
+   "name": "date splits on dashes",
+   "input": "measured 2026-11-20",
+   "tokens": [
+    "2026",
+    "11",
+    "20"
+   ]
+  },
+  {
+   "name": "version",
+   "input": "v1.2.3, then",
+   "tokens": [
+    "1.2.3"
+   ]
+  },
+  {
+   "name": "unit after a space",
+   "input": "45 W at idle",
+   "tokens": [
+    "45"
+   ]
+  },
+  {
+   "name": "no number",
+   "input": "three rules",
+   "tokens": []
+  },
+  {
+   "name": "fullwidth digits become ASCII (NFKC)",
+   "input": "\uff19\uff10% faster",
+   "tokens": [
+    "90%"
+   ]
+  },
+  {
+   "name": "other decimal digits are numbers too",
+   "input": "\u0663 rules",
+   "tokens": [
+    "\u0663"
+   ]
+  }
+ ]
+}

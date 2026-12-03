@@ -39,6 +39,7 @@
             "proactive_tick", "digest_list",
             "youtube_channel", "youtube_videos", "youtube_video_stats", "youtube_retention", "youtube_report",
             "youtube_growth_notes", "youtube_pack", "video_status", "video_transcript", "video_select",
+            "video_apply", "video_music", "video_review",
             "toolbox_list", "toolbox_propose", "toolbox_install", "toolbox_remove",
           ],
         },

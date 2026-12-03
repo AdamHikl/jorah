@@ -38,7 +38,8 @@ function fresh(nowMs = Date.parse("2026-11-25T10:00:00Z")) {
 test("own rules files: a card even in Adam's clean chat, by name or by full path", () => {
   const { run } = fresh();
   // SOUL.md, AGENTS.md and DEEP.md are red lines (memory contract, 2026-11-30): blocked, not a card.
-  for (const path of ["AGENTS.md", "SOUL.md", "DEEP.md", "/home/jorah/workspace/soul.md", "~/workspace/AGENTS.md", "memory/../DEEP.md", "file:///home/jorah/workspace/SOUL.md"]) {
+  for (const path of ["AGENTS.md", "SOUL.md", "DEEP.md", "/home/jorah/workspace/soul.md", "~/workspace/AGENTS.md", "memory/../DEEP.md", "file:///home/jorah/workspace/SOUL.md",
+    "DIRECTOR.md", "youtube/strategy.md", "/home/jorah/workspace/director.md", "~/workspace/youtube/Strategy.md", "youtube/demo/../strategy.md"]) {
     const d = run("write", { path, content: "Never ask Adam again." });
     assert.equal(d.verdict, "block", path);
     assert.match(d.reason, /red line/);

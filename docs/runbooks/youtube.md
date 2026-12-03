@@ -17,7 +17,7 @@ steps. Studio edits (phase B, #32) and uploads (phase C, #33) are separate.
 | `youtube_retention` (same) | Up to 100 retention points: share of the video, share still watching, compared with similar videos | taintRead |
 | `youtube_report` (video id, milestone 48h/7d/28d) | The stored milestone report (#34), from the private store only | taintRead |
 | `youtube_growth_notes` (month) | The stored monthly growth notes (#34), every claim tagged | taintRead |
-| `youtube_pack` | Builds the upload pack in the outbox, only after the leak gate passed on that exact file | localWrite |
+| `youtube_pack` (slug, take; nothing else) | Builds the upload pack in the outbox from the director's pack step, only after the leak gate passed on that exact file. A card every time | confirmAlways |
 
 - **Unknown is null, never 0.** A number YouTube hid, didn't send or failed to give is null, and the
   answer lists it under `unknown`. The Analytics API has no thumbnail impressions, so
@@ -39,9 +39,18 @@ steps. Studio edits (phase B, #32) and uploads (phase C, #33) are separate.
   upload Private first), `music.txt` when the render folder holds a `music.json` (each track's
   title, artist, licence, source and hash, with the CC BY credit in the description; built and
   unit-tested, not installed) and `pack.json`. The CLI checks YouTube's limits (chapters from 0:00, at least
-  3, 10 s apart; titles up to 100 characters; tags up to 500; description up to 5000 bytes;
+  3, 10 s apart; titles up to 60 characters, 100 in a v1 spec; tags up to 500; description up to 5000 bytes;
   thumbnails JPEG/PNG up to 2 MB; a valid SRT) and refuses emails, IPs, tailnet names and key-like
   text in the words. It builds in a `.partial` folder and renames it, so a refusal leaves nothing.
+- **The pack card.** `youtube_pack` takes only `slug` and `take`. The titles, description and tags
+  come from the director's `youtube/<slug>/observed/steps/pack.json`, so Jorah never writes pack
+  text. A take with no director plan can't be packed by the tool: Jorah hands it to the director,
+  which writes plan.md and the step files for it. The card shows the pack step's first 12 hex
+  characters, the three titles whole (at most 60 characters each, so all three fit under the
+  Gateway's 512 code points), the tag count, the start of the description and a last line telling
+  Adam to read `description.txt` for the rest. A v1 spec (the old titles, description and tags
+  given directly, titles up to 100 characters) is still accepted by the CLI when a build session
+  runs it by hand; no tool sends one.
 - **The leak gate contract** (#29, fixed in #26): the render folder holds `gates.json`, the leak
   gate's own record as `jorah-leakgate render --out` writes it: `schema`
   `jorah-media/leak-gate@1`, `status` `pass`, `hits` `[]` and `render.sha256` equal to the final
@@ -125,8 +134,10 @@ keeps the outbox, the token and the store.
 
 The plugin needs an entry in `/etc/jorah/install-allowlist.json` (`plugin`, `jorah-youtube`,
 `local-path`). It is linked from `/opt/jorah/plugins/jorah-youtube`, listed in `plugins.allow`, and
-its seven tools are on main's `tools.sandbox.tools.alsoAllow`. The guard's live matrix puts the six
-reads under `taintRead` and `youtube_pack` under `localWrite`. The steps, checks and undo are in
+its seven tools are on main's `tools.sandbox.tools.alsoAllow`. The guard's matrix puts the six
+reads under `taintRead`. `youtube_pack` was under `localWrite`; since the director build (ADR 0016
+step 6b, source only, not deployed yet) it is under `confirmAlways`, so Adam approves every pack on
+a card. The steps, checks and undo are in
 `docs/evidence/31/gateway-plugin-2026-11-30.md`. After a plugin change, restart with
 `systemctl start jorah-gateway-recycle.service`, which waits until Jorah is idle.
 

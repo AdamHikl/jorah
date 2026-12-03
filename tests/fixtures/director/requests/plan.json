@@ -1,0 +1,8 @@
+{
+ "schema": "jorah-video/plan@1",
+ "slug": "demo-video",
+ "cut_lines": [
+  7
+ ],
+ "script_sha256": "d6c22f4fdc900b4fc6bac16426d6a4dc544b6706f4a8bbcaee2009e657c4109a"
+}

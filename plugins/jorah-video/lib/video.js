@@ -4,7 +4,7 @@
 // rule, and every component under the root is lstat-ed: a symlink anywhere refuses the call, so a
 // planted link can't make these tools read or write outside the media root.
 
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 
@@ -39,10 +39,11 @@ export function safePath(root, parts) {
   return p;
 }
 
-/** A regular file, no link, at most max bytes → its text, or null when it isn't there. */
-export function readCapped(path, max) {
+/** A regular file, no link, at most max bytes → {bytes, truncated}, or null when it isn't there.
+ * O_NONBLOCK so a FIFO is refused by the fstat instead of waited on. */
+export function readBytes(path, max) {
   let fd;
-  try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW); } catch (e) {
+  try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (e) {
     if (e.code === "ENOENT") return null;
     throw new VideoError(e.code === "ELOOP" ? "a link; refused" : "unreadable");
   }
@@ -53,8 +54,14 @@ export function readCapped(path, max) {
     const buf = Buffer.alloc(n);
     let got = 0;
     while (got < n) { const r = readSync(fd, buf, got, n - got, got); if (!r) break; got += r; }
-    return { text: buf.subarray(0, Math.min(got, max)).toString("utf8"), truncated: st.size > max };
+    return { bytes: buf.subarray(0, Math.min(got, max)), truncated: st.size > max || got > max };
   } finally { closeSync(fd); }
+}
+
+/** A regular file, no link, at most max bytes → its text, or null when it isn't there. */
+export function readCapped(path, max) {
+  const r = readBytes(path, max);
+  return r && { text: r.bytes.toString("utf8"), truncated: r.truncated };
 }
 
 function readJson(path) {
@@ -123,8 +130,14 @@ export function status(root, take, kill) {
   const worker = { running, started_at: iso(w.started_at), heartbeat_at: iso(w.heartbeat_at) };
   const names = Object.keys(st.takes).filter((k) => TAKE.test(k)).sort();
   const takes = {};
-  for (const k of names) if (take === undefined || k === take) takes[k] = shapeTake(st.takes[k]);
-  const out = { worker, takes };
+  for (const k of names) {
+    if (take !== undefined && k !== take) continue;
+    const t = st.takes[k];
+    takes[k] = shapeTake(t);
+    takes[k].music = shapeMusic(root, k, t && typeof t === "object" ? t.music : undefined);
+    if (t && typeof t === "object" && "plan_check" in t) takes[k].plan_check = shapePlanCheckState(t.plan_check);
+  }
+  const out = { worker, music_shelf: shelfSummary(root), takes };
   if (running !== true) out.unknown = running === false
     ? "the media worker isn't running: a take shown as working is not moving"
     : "can't tell whether the media worker is running";
@@ -188,4 +201,150 @@ export function writeRequest(root, take, segs, now = new Date()) {
   writeFileSync(tmp, JSON.stringify(body, null, 1) + "\n", { mode: 0o644, flag: "wx" });
   renameSync(tmp, dest);
   return body;
+}
+
+// ---- The director flow (ADR 0016): workspace readers, request files, the music shelf ----
+
+export const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
+export const MOOD = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export const WORKSPACE_MAX = 64 * 1024;
+const AUDIO_EXT = [".mp3", ".wav", ".m4a", ".flac"];
+// roughcut music.py REJECT_KEYS: the only rejection counts video_status passes on.
+export const REJECT_KEYS = ["no_record", "missing_file", "hash_mismatch", "vocals", "vocals_unknown", "unmeasured", "too_short", "recent"];
+const MAX_SHELF_MOODS = 50;
+
+/** Strict UTF-8: bad bytes throw. The BOM is kept, as Python's decode keeps it. */
+export function utf8(bytes) {
+  try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); } catch {
+    throw new VideoError("not UTF-8");
+  }
+}
+
+/** <ws>/<parts…> in the workspace → its bytes, or null when it isn't there. Every part is lstat-ed
+ * (a link refuses), the last must be a regular file, and a file over max refuses (never cut short). */
+export function readWorkspaceFile(ws, parts, max = WORKSPACE_MAX) {
+  const path = safePath(ws, parts);
+  let st;
+  try { st = lstatSync(path); } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw new VideoError("unreadable");
+  }
+  if (!st.isFile()) throw new VideoError("not a regular file");
+  const r = readBytes(path, max);
+  if (r === null) return null;
+  if (r.truncated) throw new VideoError("too large");
+  return r.bytes;
+}
+
+/** A small JSON file in the media root → the parsed value, null when absent; VideoError otherwise. */
+export function readMediaJson(root, parts, max = 256 * 1024) {
+  const r = readBytes(safePath(root, parts), max);
+  if (r === null) return null;
+  if (r.truncated) throw new VideoError("too large");
+  try { return JSON.parse(utf8(r.bytes)); } catch { throw new VideoError("not JSON"); }
+}
+
+/** requests/<take>/, made when missing (requests/ itself is the install's). */
+export function requestDir(root, take) {
+  const reqs = safePath(root, ["requests"]);
+  let st;
+  try { st = lstatSync(reqs); } catch { throw new VideoError("requests/ is missing (the install's worker part makes it)"); }
+  if (!st.isDirectory()) throw new VideoError("requests/ is not a folder");
+  return makeDir(root, ["requests", take]);
+}
+
+/** <base>/<parts…> as a real folder: a missing one is made (not recursively) and lstat-ed again. */
+export function makeDir(base, parts) {
+  const dir = safePath(base, parts);
+  try { mkdirSync(dir, { mode: 0o755 }); } catch (e) { if (e.code !== "EEXIST") throw new VideoError("can't make a folder"); }
+  const st = lstatSync(dir);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new VideoError("bad path");
+  return dir;
+}
+
+/** Writes dir/name atomically: a new temp file (wx, 0644) renamed over the name. */
+export function writeAtomic(dir, name, data) {
+  const tmp = join(dir, `.${name}.${randomBytes(6).toString("hex")}.tmp`);
+  try {
+    writeFileSync(tmp, data, { mode: 0o644, flag: "wx" });
+    renameSync(tmp, join(dir, name));
+  } catch {
+    try { unlinkSync(tmp); } catch { /* already gone */ }
+    throw new VideoError(`can't write ${name}`);
+  }
+}
+
+/** A request file as the worker reads them: JSON with 1-space indent and a final newline. */
+export const requestBytes = (body) => JSON.stringify(body, null, 1) + "\n";
+
+function moodSlug(name) {
+  const s = name.trim().toLowerCase().replaceAll(" ", "-");
+  return MOOD.test(s) ? s : null;
+}
+
+const realDir = (p) => { try { const st = lstatSync(p); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; } };
+
+/** music/<licence>/<mood>/*.{mp3,wav,m4a,flac} → Map(mood → tracks), across licences. Links are
+ * skipped, as roughcut skips them. Throws VideoError when the shelf can't be read. */
+export function musicShelf(root) {
+  const dir = safePath(root, ["music"]);
+  if (!realDir(dir)) throw new VideoError("the music shelf can't be read");
+  const counts = new Map();
+  try {
+    for (const lic of readdirSync(dir).sort()) {
+      const ld = join(dir, lic);
+      if (!realDir(ld)) continue;
+      for (const mood of readdirSync(ld).sort()) {
+        const md = join(ld, mood);
+        const m = moodSlug(mood);
+        if (!m || !realDir(md)) continue;
+        let n = 0;
+        for (const f of readdirSync(md)) {
+          if (!AUDIO_EXT.some((x) => f.toLowerCase().endsWith(x))) continue;
+          try { if (lstatSync(join(md, f)).isFile()) n += 1; } catch { /* gone */ }
+        }
+        counts.set(m, (counts.get(m) ?? 0) + n);
+      }
+    }
+  } catch (e) {
+    if (e instanceof VideoError) throw e;
+    throw new VideoError("the music shelf can't be read");
+  }
+  return counts;
+}
+
+/** video_status's music_shelf: [{mood, tracks}] (at most 50 moods) or "unknown". */
+export function shelfSummary(root) {
+  try {
+    return [...musicShelf(root)].sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, MAX_SHELF_MOODS)
+      .map(([mood, tracks]) => ({ mood, tracks }));
+  } catch (e) {
+    if (!(e instanceof VideoError)) throw e;
+    return "unknown";
+  }
+}
+
+/** A take's music for video_status: the brief's presence and state.music, shaped; or "unknown". */
+export function shapeMusic(root, take, m) {
+  let brief;
+  try { lstatSync(safePath(root, ["requests", take, "music.json"])); brief = "present"; } catch (e) {
+    if (e?.code !== "ENOENT") return "unknown";
+    brief = "absent";
+  }
+  if (m === undefined || m === null) return { brief, candidates: null, pick: "absent", rejected: {} };
+  if (typeof m !== "object" || Array.isArray(m)) return "unknown";
+  const rejected = {};
+  if (m.rejected && typeof m.rejected === "object")
+    for (const k of REJECT_KEYS) if (Number.isInteger(m.rejected[k]) && m.rejected[k] >= 0) rejected[k] = m.rejected[k];
+  return { brief,
+    candidates: Number.isInteger(m.candidates) && m.candidates >= 0 && m.candidates <= 5 ? m.candidates : null,
+    pick: m.pick === "none" ? "none" : Number.isInteger(m.pick) && m.pick >= 1 && m.pick <= 5 ? m.pick : "absent",
+    rejected };
+}
+
+/** state.plan_check → {status, stills}; the worker's reason text never passes. */
+export function shapePlanCheckState(pc) {
+  if (!pc || typeof pc !== "object") return { status: "unknown", stills: null };
+  return { status: ["ok", "failed"].includes(pc.status) ? pc.status : "unknown",
+    stills: Number.isInteger(pc.stills) && pc.stills >= 0 && pc.stills <= 40 ? pc.stills : null };
 }

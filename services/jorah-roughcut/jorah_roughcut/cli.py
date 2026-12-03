@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import compile_edl, drive as drive_mod, overlays as overlays_mod, export_otio, gates, render as render_mod, take as take_mod
-from . import music as music_mod, transcribe, write_json_atomic
+from . import music as music_mod, plan_lines as plan_lines_mod, transcribe, write_json_atomic
 
 SYSTEM_CONFIG = Path("/etc/jorah-media/ingest.json")
 DEFAULT_ROOT = Path("/srv/jorah-media")
@@ -245,6 +245,16 @@ def _rank_into(args, cfg: dict, proj: Path, brief: dict, lock: dict, cache_dir: 
     return 0
 
 
+def _cmd_plan_lines(args, cfg: dict) -> int:
+    proj = _resolve_project(args, cfg, args.take_dir)
+    try:
+        res = plan_lines_mod.plan_lines(proj)
+    except plan_lines_mod.PlanLinesError as e:
+        raise SystemExit(f"plan-lines: {e}") from None
+    print(json.dumps(res))
+    return 0
+
+
 def _cmd_status(args, cfg: dict) -> int:
     proj = _resolve_project(args, cfg)
     state_path = proj / "state.json"
@@ -311,6 +321,12 @@ def main(argv=None) -> int:
     mrp.add_argument("--model", default=None, help="faster-whisper model directory")
     mrp.add_argument("--language", default=None, help="Accepted for the worker's shared roughcut_args; unused")
 
+    plp = sub.add_parser("plan-lines", help="Which script lines the cut in edit/edl.json keeps (read-only)")
+    _add_common(plp, suppress=True)
+    plp.add_argument("take_dir", type=Path, help="Spooled take directory")
+    for flag in ("--transcriber", "--model", "--language"):
+        plp.add_argument(flag, default=None, help="Accepted for the worker's shared roughcut_args; unused")
+
     stp = sub.add_parser("status")
     _add_common(stp, suppress=True)
     stp.add_argument("--json", action="store_true")
@@ -338,6 +354,7 @@ def main(argv=None) -> int:
         "status": _cmd_status,
         "music-scan": _cmd_music_scan,
         "music-rank": _cmd_music_rank,
+        "plan-lines": _cmd_plan_lines,
     }
     return handlers[args.cmd](args, cfg)
 

@@ -1,0 +1,25 @@
+{
+ "master_sha256": "4c85b352b97a1e84bb9bb6cd83cb55342cd3c98632eddc26f442f109991f2117",
+ "missing": [],
+ "schema": "jorah-video/contact-sheet@1",
+ "stills": [
+  {
+   "file": "01-hook-0000000.jpg",
+   "kind": "hook",
+   "ref": 1,
+   "t": 0.0
+  },
+  {
+   "file": "02-overlay-0013980.jpg",
+   "kind": "overlay",
+   "ref": 1,
+   "t": 13.98
+  },
+  {
+   "file": "03-chapter-0024960.jpg",
+   "kind": "chapter",
+   "ref": 3,
+   "t": 24.96
+  }
+ ]
+}

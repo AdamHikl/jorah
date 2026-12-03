@@ -1,0 +1,46 @@
+{
+ "schema": "jorah-video/selection@1",
+ "author": "director",
+ "requested_at": "2026-12-03T10:00:00Z",
+ "segments": [
+  {
+   "phrase_ids": [
+    "p0001",
+    "p0002",
+    "p0003"
+   ],
+   "beat": "Hook",
+   "reason": "The promise and the power figure up front."
+  },
+  {
+   "phrase_ids": [
+    "p0005",
+    "p0006"
+   ],
+   "beat": "Rules",
+   "reason": "The fan aside is dropped; the rules start here."
+  },
+  {
+   "phrase_ids": [
+    "p0007",
+    "p0008"
+   ],
+   "beat": "Rules, continued",
+   "reason": "Rules two and three from the second clip."
+  }
+ ],
+ "chapters": [
+  {
+   "at_phrase": "p0001",
+   "title": "A small PC, always on"
+  },
+  {
+   "at_phrase": "p0005",
+   "title": "The 3 rules"
+  },
+  {
+   "at_phrase": "p0007",
+   "title": "Every push needs a yes"
+  }
+ ]
+}

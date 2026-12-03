@@ -8,10 +8,19 @@
 //
 // The four reads are jorah-guard taintRead tools (config/permission-matrix.json): titles and
 // traffic labels come from outside this process, so after one of these anything Jorah wants to do
-// needs Adam's tap. youtube_pack is a localWrite: it only writes into the outbox Adam opens from
-// Windows Explorer, and the CLI refuses it unless the leak gate (#29) passed for that exact file.
+// needs Adam's tap. youtube_pack is confirmAlways (ADR 0016): Adam approves it on a card that shows
+// the director's pack step. It only writes into the outbox Adam opens from Windows Explorer, and the
+// CLI refuses it unless the leak gate (#29) passed for that exact file.
 // Nothing here uploads, edits or deletes on YouTube (phases B and C are separate issues).
+//
+// youtube_pack takes only {slug, take}. The titles, description and tags come from the director's
+// pack step (<workspace>/youtube/<slug>/observed/steps/pack.json) and the numbers they may use from
+// plan.md's Proof; the files and chapters come from the take's render folder. The CLI gets the step,
+// plan.md's text and the sha256 of the exact pack.json bytes read here (spec v2), and checks it all.
 
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
 import { runCli } from "./lib/cli.js";
 import * as shape from "./lib/shape.js";
 
@@ -20,6 +29,14 @@ const DATE_PARAM = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
 const VIDEO = /^(latest|[A-Za-z0-9_-]{11})$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const NAME = "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$";
+const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
+const TAKE = new RegExp(NAME);
+const STEP_PACK = "jorah-video/step-pack@1";
+const STEP_KEYS = new Set(["schema", "slug", "take", "titles", "description", "tags"]);
+const STEP_MAX = 64 * 1024;
+const TITLE_MAX = 60;      // code points, after the collapse (lead's ruling B); the CLI checks it again
+const PLAN_MAX = 64 * 1024;
+const STDIN_MAX = 200000;   // what the CLI reads of its stdin
 const UNKNOWN_NOTE = "A null number is unknown (YouTube didn't give it), not zero: say \"unknown\".";
 
 const reply = (body) => ({ content: [{ type: "text", text: JSON.stringify(body) }], details: { status: body.status } });
@@ -38,13 +55,80 @@ export function videoArgs(cmd, p) {
   return argv;
 }
 
-/** The pack spec from known keys only; the CLI checks every value again. */
-export function packSpec(p) {
-  const keys = ["render", "slug", "video", "titles", "description", "chapters", "tags", "captions", "thumbnails"];
-  const spec = { v: 1 };
-  for (const k of keys) if (p?.[k] !== undefined) spec[k] = p[k];
-  if (Array.isArray(spec.chapters)) spec.chapters = spec.chapters.map((c) => ({ at: c?.at, title: c?.title }));
-  return spec;
+class Unreadable extends Error {}
+
+/**
+ * <workspace>/<parts…> → the file's bytes, or null when it isn't there. Every part is lstat-ed and a
+ * link anywhere is refused; the last part must be a regular file, opened O_NOFOLLOW|O_NONBLOCK and
+ * fstat-ed again, so a FIFO or a device is refused, never waited on. Over max is refused, never cut
+ * short. Anything else throws Unreadable.
+ */
+export function readWorkspaceFile(workspace, parts, max) {
+  let p = workspace;
+  for (const [i, part] of parts.entries()) {
+    p = join(p, part);
+    let st;
+    try { st = lstatSync(p); } catch (e) {
+      if (e.code === "ENOENT") return null;
+      throw new Unreadable();
+    }
+    if (st.isSymbolicLink() || (i < parts.length - 1 ? !st.isDirectory() : !st.isFile())) throw new Unreadable();
+  }
+  let fd;
+  try { fd = openSync(p, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch { throw new Unreadable(); }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > max) throw new Unreadable();
+    const buf = Buffer.alloc(max + 1);
+    let got = 0;
+    while (got < buf.length) { const r = readSync(fd, buf, got, buf.length - got, null); if (!r) break; got += r; }
+    if (got > max) throw new Unreadable();
+    return buf.subarray(0, got);
+  } catch (e) {
+    throw e instanceof Unreadable ? e : new Unreadable();
+  } finally { closeSync(fd); }
+}
+
+// ignoreBOM keeps a BOM in the text, so the CLI hashes the same bytes as the file.
+const utf8 = (bytes) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+
+/**
+ * The pack spec v2 for {slug, take}: {spec} or {reason}. Reasons are fixed words only; nothing from
+ * the files is echoed. The CLI checks every value again (text rules, numbers against plan.md's Proof).
+ */
+export function packSpec(workspace, p) {
+  const slug = p?.slug, take = p?.take;
+  if (typeof take !== "string" || !TAKE.test(take)) return { reason: "take must be a take name" };
+  if (typeof slug !== "string" || !SLUG.test(slug)) return { reason: "slug must be a slug" };
+  const folder = ["youtube", slug, "observed"];
+  let bytes, step;
+  try { bytes = readWorkspaceFile(workspace, [...folder, "steps", "pack.json"], STEP_MAX); } catch { return { reason: "the step file can't be read" }; }
+  if (bytes === null) return { reason: "write the pack step first" };
+  let text;
+  try { text = utf8(bytes); } catch { return { reason: "the step file can't be read" }; }
+  try { step = JSON.parse(text); } catch { return { reason: "the step file is not valid JSON" }; }
+  if (!step || typeof step !== "object" || Array.isArray(step)) return { reason: "the step file is not valid JSON" };
+  if (Object.keys(step).some((k) => !STEP_KEYS.has(k))) return { reason: "the step file has an unknown key" };
+  if (step.schema !== STEP_PACK) return { reason: "the step file is not a pack step" };
+  if (step.slug !== slug || step.take !== take) return { reason: "the step file names another slug or take" };
+  // The card shows each title whole, so a long one stops here. Any other shape is the CLI's to refuse.
+  if (Array.isArray(step.titles) && step.titles.length === 3) {
+    for (const [i, t] of step.titles.entries()) {
+      if (typeof t === "string" && [...t.replace(/\s+/g, " ").trim()].length > TITLE_MAX) return { reason: `titles[${i}] is too long (max ${TITLE_MAX})` };
+    }
+  }
+  let plan;
+  try { plan = readWorkspaceFile(workspace, [...folder, "plan.md"], PLAN_MAX); } catch { return { reason: "plan.md can't be read" }; }
+  if (plan === null) return { reason: "plan.md can't be read" };   // as video_apply says it
+  try { plan = utf8(plan); } catch { return { reason: "plan.md can't be read" }; }
+  const spec = {
+    v: 2, slug, render: take,
+    pack: { titles: step.titles, description: step.description, tags: step.tags },
+    plan,
+    pack_step_sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  if (JSON.stringify(spec).length > STDIN_MAX) return { reason: "plan.md can't be read" };
+  return { spec };
 }
 
 export default {
@@ -63,6 +147,7 @@ export default {
     const packTimeoutMs = Number.isInteger(cfg.packTimeoutMs) ? Math.min(1800000, Math.max(30000, cfg.packTimeoutMs)) : 600000;
     const rendersDir = cfg.rendersDir ?? "/srv/jorah-media/renders";
     const outboxDir = cfg.outboxDir ?? "/srv/jorah-media/outbox";
+    const workspace = cfg.workspace ?? "/home/jorah/workspace";
     const log = (tool, status) => api.logger.info(`jorah-youtube: ${tool} ${status}`);
 
     async function read(tool, argv, map, extra = {}) {
@@ -154,34 +239,31 @@ export default {
       name: "youtube_pack",
       label: "Build the upload pack",
       description: "Build the upload pack for Adam's hand upload in YouTube Studio, in the outbox he opens from Windows Explorer. "
-        + "Only after the leak gate passed on this exact final file (it refuses otherwise; never try to get around that). "
-        + "Files are plain names inside one render folder. Give 3 titles (up to 100 characters), a description, chapters "
-        + "(first at 0:00, at least 3, 10 s apart), tags (500 characters in all), the .srt captions and 3 thumbnails (JPEG/PNG, up to 2 MB). "
-        + "It uploads nothing.",
+        + "Give the video's slug and the take. The titles, description and tags come from the director's pack step "
+        + "(youtube/<slug>/observed/steps/pack.json), every number in them must be in plan.md's ## 2. Proof, and the "
+        + "chapters, captions and thumbnails come from the take's render. Only after the director run has ended, and only "
+        + "after the leak gate passed on this exact final file (it refuses otherwise; never try to get around that). "
+        + "Adam approves it on a card. It uploads nothing.",
       parameters: {
         type: "object", additionalProperties: false,
-        required: ["render", "slug", "video", "titles", "description", "chapters", "tags", "captions", "thumbnails"],
+        required: ["slug", "take"],
         properties: {
-          render: { type: "string", pattern: NAME },
           slug: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,47}$" },
-          video: { type: "string", pattern: NAME },
-          titles: { type: "array", minItems: 3, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 100 } },
-          description: { type: "string", minLength: 1, maxLength: 4500 },
-          chapters: {
-            type: "array", minItems: 3, maxItems: 50,
-            items: { type: "object", additionalProperties: false, required: ["at", "title"],
-              properties: { at: { type: "string", pattern: "^(\\d{1,2}:)?\\d{1,2}:\\d{2}$" }, title: { type: "string", minLength: 1, maxLength: 80 } } },
-          },
-          tags: { type: "array", minItems: 1, maxItems: 30, items: { type: "string", minLength: 1, maxLength: 100 } },
-          captions: { type: "string", pattern: NAME },
-          thumbnails: { type: "array", minItems: 3, maxItems: 3, items: { type: "string", pattern: NAME } },
+          take: { type: "string", pattern: NAME },
         },
       },
       async execute(_id, p) {
-        const b = await runCli({ ...cli, timeoutMs: packTimeoutMs }, ["pack", "--renders", rendersDir, "--outbox", outboxDir], JSON.stringify(packSpec(p)));
+        const { spec, reason } = packSpec(workspace, p);
+        if (!spec) {
+          log("youtube_pack", "refused");
+          return reply({ v: 1, status: "refused", reason });
+        }
+        const b = await runCli({ ...cli, timeoutMs: packTimeoutMs }, ["pack", "--renders", rendersDir, "--outbox", outboxDir], JSON.stringify(spec));
         log("youtube_pack", b.status);
         if (b.status !== "ok") return failed(b);
-        return reply({ v: 1, status: "ok", ...shape.pack(b), note: "Tell Adam the pack's folder name; he opens the outbox in Windows Explorer and uploads by hand." });
+        const packStep = typeof b.pack_step_sha256 === "string" && /^[0-9a-f]{64}$/.test(b.pack_step_sha256) ? b.pack_step_sha256 : null;
+        return reply({ v: 1, status: "ok", ...shape.pack(b), pack_step_sha256: packStep,
+          note: "Tell Adam the pack's folder name; he opens the outbox in Windows Explorer and uploads by hand. pack.md's first line names the pack step it was built from." });
       },
     }), { name: "youtube_pack" });
   },

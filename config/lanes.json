@@ -104,6 +104,9 @@
     "video_status": [],
     "video_select": ["privateData"],
     "video_transcript": ["outsideText", "privateData"],
+    "video_apply": ["privateData"],
+    "video_music": ["privateData"],
+    "video_review": ["outsideText", "privateData"],
     "gateway": [],
     "nodes": [],
     "computer": [],
@@ -157,7 +160,7 @@
         "site_read", "sites_list", "phone_today",
         "sessions_history", "sessions_search",
         "youtube_channel", "youtube_videos", "youtube_video_stats", "youtube_retention", "youtube_report", "youtube_growth_notes",
-        "video_status", "video_select", "video_transcript",
+        "video_status", "video_select", "video_transcript", "video_apply", "video_music", "video_review",
         "project_digest", "project_preview", "coding_job_status",
         "session_status", "sessions_yield", "tool_search", "tool_describe"
       ],
@@ -198,7 +201,7 @@
         "project_set_level", "project_set_capabilities",
         "coding_job_start",
         "toolbox_list", "toolbox_propose", "toolbox_remove",
-        "youtube_pack", "video_status", "video_select"
+        "youtube_pack", "video_status", "video_select", "video_apply", "video_music"
       ],
       "jobKinds": ["chat", "room-chat", "project-runner", "proactive", "deep-consult"]
     }

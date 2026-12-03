@@ -14,15 +14,29 @@ Music (ADR 0016): when the render folder holds the worker's music record (`music
 `jorah-media/render-music@1`), the pack adds music.txt (each track's title, artist, licence, source
 and sha256, the proof for a claim), the Creative Commons credit in the description, a checklist
 line or two and a "music" list in pack.json. With no record the pack is exactly what it was.
+
+Spec v2 (ADR 0016, the director): the plugin sends the director's pack step (titles, description,
+tags), plan.md's text and the sha256 of the pack.json bytes it read. The files are the worker's fixed
+names (master.mp4, master.srt, thumbnail-1..3.jpg) and the chapters come from render.json: none
+(no chapters key) or 3 and more, as the cut step allows; with none the description has no chapter
+list. Each title is at most 60 characters (code points). The step's own text gets the text rules
+(text_rules.py), TEXT_LEAKS on the raw and the NFKC form, and every number in the titles and
+description must be in plan.md's Proof; then every v1 check runs as before. pack.md (the step's sha
+first) is added. A v1 spec gives exactly the pack it always gave (titles 1-100, at least 3 chapters),
+for a build session to run by hand; the youtube_pack tool sends only v2.
 """
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
 import stat
+import unicodedata
 from pathlib import Path
+
+from . import text_rules
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
@@ -61,6 +75,13 @@ CC_BY_URL = "creativecommons.org/licenses/by/4.0"
 SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
 MUSIC_EDITED = "Edited: trimmed, faded and mixed under narration."
 CHECK_MUSIC = "- [ ] Music: {n} track(s), listed in music.txt. I listened to the start and the end.\n"
+V2_KEYS = {"v", "slug", "render", "pack", "plan", "pack_step_sha256"}
+STEP_KEYS = {"titles", "description", "tags"}
+V2_FILES = {"video": "master.mp4", "captions": "master.srt", "thumbnails": ["thumbnail-1.jpg", "thumbnail-2.jpg", "thumbnail-3.jpg"]}
+PLAN_MAX = 64 * 1024
+PROOF = "## 2. Proof"
+CHAPTER_T_MAX = 100 * 3600   # chapter_seconds reads at most 99:59:59
+V2_TITLE_MAX = 60   # the director's titles (lead's ruling B); a v1 spec keeps 1-100
 CHECK_CC = ("- [ ] A Creative Commons track is in this video: check Studio for a copyright claim within 5 days"
             " of uploading (a dispute filed in that time keeps the revenue held).\n")
 
@@ -141,8 +162,11 @@ def chapter_seconds(at):
     return h * 3600 + mi * 60 + s
 
 
-def check_chapters(chapters):
-    """YouTube's rules: the first at 0:00, at least 3, ascending, each at least 10 s long."""
+def check_chapters(chapters, none_ok=False):
+    """YouTube's rules: the first at 0:00, at least 3, ascending, each at least 10 s long.
+    none_ok (a v2 spec only): an empty list is a video without chapters."""
+    if none_ok and chapters == []:
+        return []
     if not isinstance(chapters, list) or not 3 <= len(chapters) <= 50:
         raise PackRefused("chapters: 3 to 50 of them")
     out, last = [], None
@@ -266,11 +290,9 @@ def music_record(folder):
     return out or None
 
 
-def music_claim(folder):
-    """What the worker's render.json says about music: None when it says nothing (every render
-    without music, and renders from before music), else its {"cues", "record", "sha256"}.
-    A missing render.json says nothing, as before music. One that is a link, not a regular file,
-    over 256 KB or can't be parsed is refused: unknown is never "no music"."""
+def render_json(folder):
+    """renders/<take>/render.json → its JSON, or None when there is none. One that is a link, not a
+    regular file, over 256 KB or can't be parsed is refused."""
     path = folder / "render.json"
     try:
         info = os.lstat(path)
@@ -285,9 +307,17 @@ def music_claim(folder):
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         with os.fdopen(fd, "rb") as f:
-            doc = json.loads(f.read(MUSIC_MAX + 1).decode("utf-8"))
+            return json.loads(f.read(MUSIC_MAX + 1).decode("utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
         raise PackRefused("render.json can't be read") from None
+
+
+def music_claim(folder):
+    """What the worker's render.json says about music: None when it says nothing (every render
+    without music, and renders from before music), else its {"cues", "record", "sha256"}.
+    A missing render.json says nothing, as before music. One that is a link, not a regular file,
+    over 256 KB or can't be parsed is refused: unknown is never "no music"."""
+    doc = render_json(folder)
     if not isinstance(doc, dict) or "music" not in doc:
         return None
     claim = doc["music"]
@@ -314,12 +344,123 @@ def music_text(tracks):
     return "\n".join(blocks)
 
 
+def proof_section(plan):
+    """The text between plan.md's `## 2. Proof` heading and the next `## ` heading, or None."""
+    lines = [line[:-1] if line.endswith("\r") else line for line in plan.split("\n")]
+    start = None
+    for i, line in enumerate(lines):
+        if start is None:
+            if line.rstrip() == PROOF:
+                start = i + 1
+        elif line.startswith("## "):
+            return "\n".join(lines[start:i])
+    return None if start is None else "\n".join(lines[start:])
+
+
+def _numbers(text):
+    # NFKC so a fullwidth digit is a number too. A token echoed in a reason is digits, `,`, `.` and
+    # `%` only (any script's digits), and pack_step has refused an IP address before it gets here.
+    return text_rules.number_tokens(unicodedata.normalize("NFKC", text))
+
+
+def pack_step(spec):
+    """A v2 spec → the step's titles, description and tags after the text rules and the number check,
+    plus the sha256 of plan.md and of the pack step. Raises PackRefused with a fixed reason."""
+    if set(spec) != V2_KEYS:
+        raise PackRefused("the v2 pack spec has a missing or unknown key")
+    step_sha = spec["pack_step_sha256"]
+    if not isinstance(step_sha, str) or not SHA256.match(step_sha):
+        raise PackRefused("pack_step_sha256 must be 64 hex characters")
+    plan = spec["plan"]
+    try:
+        plan_bytes = plan.encode("utf-8") if isinstance(plan, str) else None
+    except UnicodeEncodeError:
+        plan_bytes = None
+    if plan_bytes is None or len(plan_bytes) > PLAN_MAX:
+        raise PackRefused("plan must be plan.md's text, at most 64 KB")
+    step = spec["pack"]
+    if not isinstance(step, dict) or not STEP_KEYS <= set(step):
+        raise PackRefused("the pack step must hold titles, description and tags")
+    if set(step) != STEP_KEYS:
+        raise PackRefused("the pack step has an unknown key")
+    titles, desc, tags = step["titles"], step["description"], step["tags"]
+    if not isinstance(titles, list) or len(titles) != 3:
+        raise PackRefused("titles: exactly 3 options")
+    if not isinstance(tags, list) or not 1 <= len(tags) <= 30:
+        raise PackRefused("tags: 1 to 30 of them")
+    try:
+        titles = [text_rules.text(t, f"titles[{i}]", V2_TITLE_MAX, "pack") for i, t in enumerate(titles)]
+        desc = text_rules.description(desc)
+        tags = [text_rules.text(t, f"tags[{i}]", 100, "pack") for i, t in enumerate(tags)]
+    except text_rules.TextRefused as e:
+        raise PackRefused(e.reason) from None
+    # Before the number check, which repeats a token in its reason: an IP must stop here, silently.
+    joined = "\n".join([*titles, desc, *tags])
+    leak = text_leak(joined) or text_leak(unicodedata.normalize("NFKC", joined))
+    if leak:
+        raise PackRefused(f"the titles, description or tags contain {leak}; the pack stops here")
+    proof = proof_section(plan)
+    if proof is None:
+        raise PackRefused("plan.md has no ## 2. Proof section")
+    allowed = set(_numbers(proof))
+    for field, value in [*((f"titles[{i}]", t) for i, t in enumerate(titles)), ("description", desc)]:
+        for tok in _numbers(value):
+            if len(tok) > text_rules.NUMBER_MAX:
+                raise PackRefused(f"{field} uses a number longer than 16 characters")
+            if tok not in allowed:
+                raise PackRefused(f"{field} uses the number {tok}, which isn't in plan.md's Proof")
+    return {"titles": titles, "description": desc, "tags": tags,
+            "plan_sha256": hashlib.sha256(plan_bytes).hexdigest(), "pack_step_sha256": step_sha}
+
+
+def render_chapters(folder):
+    """render.json's chapters ({t: seconds, title}) as the v1 spec's [{at: "m:ss", title}], t floored.
+    No chapters key (the worker writes none when the cut step has 0 chapters) or an empty list is a video
+    without chapters, []; 1 or 2 are refused, as the cut step allows 0 or 3 to 30."""
+    doc = render_json(folder)
+    if not isinstance(doc, dict):   # a director render always has one; none is not "no chapters"
+        raise PackRefused("render.json can't be read")
+    chapters = doc.get("chapters")
+    if chapters is None or chapters == []:
+        return []
+    if isinstance(chapters, list) and len(chapters) < 3:
+        raise PackRefused("this render has fewer than 3 chapters")
+    if not isinstance(chapters, list):
+        raise PackRefused("render.json's chapters are malformed")
+    out = []
+    for i, c in enumerate(chapters):
+        t = c.get("t") if isinstance(c, dict) else None
+        if (isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t)
+                or not 0 <= t < CHAPTER_T_MAX or not isinstance(c.get("title"), str)):
+            raise PackRefused("render.json's chapters are malformed")
+        # video_apply checked these titles (2.1); render.json is checked again, as it reaches
+        # description.txt and never the approval card. Numbers stay exempt here.
+        try:
+            title = text_rules.text(c["title"], f"chapters[{i}].title", 80, "step")
+        except text_rules.TextRefused as e:
+            raise PackRefused(e.reason) from None
+        out.append({"at": fmt_time(math.floor(t)), "title": title})
+    return out
+
+
+def pack_md(step, chapters, desc):
+    """pack.md: the pack step's sha first (the same 12 hex as the approval card), then the chapters."""
+    return (f"pack step {step['pack_step_sha256'][:12]}\n\n## Chapters\n"
+            + ("".join(f"{fmt_time(at)} {t}\n" for at, t in chapters) or "none\n")
+            + "\n## Titles\n" + "".join(f"{i}. {t}\n" for i, t in enumerate(step["titles"], 1))
+            + "\n## Description\n" + desc + "\n"
+            + "\n## Tags\n" + ", ".join(step["tags"]) + "\n"
+            + f"\nplan.md sha256 {step['plan_sha256']}\n")
+
+
 def build(spec, renders_dir, outbox_dir, now=None):
     """Checks everything first, writes into a hidden .partial folder, then renames it into place.
     Returns the result dict; raises PackRefused with a reason that holds no file contents."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    if not isinstance(spec, dict) or spec.get("v") != 1:
-        raise PackRefused("the pack spec must be {v: 1, ...}")
+    v = spec.get("v") if isinstance(spec, dict) else None
+    if v != 1 and not (type(v) is int and v == 2):
+        raise PackRefused("the pack spec must be {v: 1, ...} or {v: 2, ...}")
+    step = None
     renders, outbox = Path(renders_dir), Path(outbox_dir)
     render = spec.get("render")
     if not isinstance(render, str) or not NAME.match(render):
@@ -330,6 +471,10 @@ def build(spec, renders_dir, outbox_dir, now=None):
     slug = spec.get("slug")
     if not isinstance(slug, str) or not SLUG.match(slug):
         raise PackRefused("slug: lowercase letters, digits and -, up to 48")
+    if v != 1:
+        step = pack_step(spec)
+        spec = {**V2_FILES, "titles": step["titles"], "description": step["description"], "tags": step["tags"],
+                "chapters": render_chapters(folder)}
 
     video = _inside(folder, spec.get("video"), "video")
     if video.suffix.lower() not in VIDEO_EXT:
@@ -345,8 +490,11 @@ def build(spec, renders_dir, outbox_dir, now=None):
     if not isinstance(desc, str) or not desc.strip() or "<" in desc or ">" in desc:
         raise PackRefused("description: text without < or >")
     desc = re.sub(r"\n{3,}", "\n\n", desc.replace("\r\n", "\n")).strip()
-    chapters = check_chapters(spec.get("chapters"))
-    full_desc = desc + "\n\nChapters\n" + "\n".join(f"{fmt_time(at)} {t}" for at, t in chapters) + "\n"
+    chapters = check_chapters(spec.get("chapters"), none_ok=step is not None)
+    if chapters:
+        full_desc = desc + "\n\nChapters\n" + "\n".join(f"{fmt_time(at)} {t}" for at, t in chapters) + "\n"
+    else:   # a v2 video without chapters
+        full_desc = desc + "\n"
     music = music_record(folder)
     check_music_claim(folder, music)
     credited = [t for t in music or () if t["credit"] is not None]
@@ -399,10 +547,14 @@ def build(spec, renders_dir, outbox_dir, now=None):
         for i, (p, ext) in enumerate(thumbs, 1):
             shutil.copyfile(p, partial / f"thumbnail-{i}{ext}")
         checklist = CHECKLIST.format(name=name, built=now.strftime("%Y-%m-%d %H:%M UTC"), sha12=video_sha[:12])
+        if not chapters:
+            checklist = checklist.replace(" (chapters included)", "")
         if music:
             checklist += CHECK_MUSIC.format(n=len(music)) + (CHECK_CC if credited else "")
             (partial / "music.txt").write_text(music_text(music), encoding="utf-8")
         (partial / "disclosure-checklist.md").write_text(checklist, encoding="utf-8")
+        if step:
+            (partial / "pack.md").write_text(pack_md(step, chapters, desc), encoding="utf-8")
         listing = []
         for f in sorted(partial.iterdir()):
             listing.append({"name": f.name, "bytes": f.stat().st_size, "sha256": files.get(f.name) or sha256_of(f)})
@@ -410,6 +562,8 @@ def build(spec, renders_dir, outbox_dir, now=None):
                     "leak_gate": {"status": "pass", "sha256": video_sha}, "caption_cues": cues, "chapters": len(chapters), "files": listing}
         if music:
             manifest["music"] = [{k: t[k] for k in ("title", "artist", "licence", "sha256")} for t in music]
+        if step:
+            manifest["plan_sha256"], manifest["pack_step_sha256"] = step["plan_sha256"], step["pack_step_sha256"]
         (partial / "pack.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
         os.rename(partial, final)
     except BaseException:
@@ -419,4 +573,6 @@ def build(spec, renders_dir, outbox_dir, now=None):
               "chapters": len(chapters), "video_sha256": video_sha}
     if music:
         result["music"] = len(music)
+    if step:
+        result["pack_step_sha256"] = step["pack_step_sha256"]
     return result

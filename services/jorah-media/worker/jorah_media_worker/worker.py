@@ -25,6 +25,13 @@ For each take in /srv/jorah-media/spool whose take.json says `ready`, oldest fir
    render records them as missing or blocked); built in a hidden folder, checked with
    `jorah-leakgate cleared`, then renamed into place.
 
+The director's requests (ADR 0016 step 6, contract section 4): requests/<take>/overlays.json and
+script.txt are installed byte for byte into edit/ after the cut (text overlays only; the take
+waits 30 s after either was written), requests/<take>/thumbnail.json (three specs) makes one
+thumbnail per spec, and with a requests/<take>/plan.json marker render.json gets the EDL's
+chapters and, after publish, evidence/plan-check.json and a contact sheet of the master are
+written (the state's `plan_check`). A take without these files does exactly what it did before.
+
 Every stage and every stop goes into state/worker.json (`jorah-media/worker@1`), which studiod
 serves to the HUD and Jorah's video_status tool reads. A stop shows as `stopped` with its reason,
 a failure as `failed`: never as ready.
@@ -51,6 +58,27 @@ RENDER_SCHEMA = "jorah-media/render@1"
 LEAK_SCHEMA = "jorah-media/leak-gate@1"
 THUMB_SCHEMA = "jorah-video/thumbnail@1"
 THUMB_KEYS = {"schema", "text", "at", "highlight", "kicker", "focus"}
+THUMB_SET_SCHEMA = "jorah-video/thumbnail-set@1"
+PLAN_SCHEMA = "jorah-video/plan@1"
+PLAN_KEYS = {"schema", "slug", "cut_lines", "script_sha256"}
+PLAN_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
+PLAN_CHECK_SCHEMA = "jorah-video/plan-check@1"
+CONTACT_SCHEMA = "jorah-video/contact-sheet@1"
+# The only strings plan-check.json's `problems` holds (contract 2.8); the plugin copies this list.
+# An "unknown" count is not a problem by itself: it says a source was missing.
+PLAN_PROBLEMS = (
+    "roughcut plan-lines failed",
+    "an overlay asked for was not placed",
+    "fewer thumbnails were made than asked",
+    "fewer chapters were published than asked",
+    "render.json can't be read",
+)
+CONTACT_MAX = 40
+CONTACT_MAX_BYTES = 200 * 1024
+CONTACT_FILTER = "scale=640:-2:in_color_matrix=bt709:in_range=tv:out_range=pc"
+# requests/<take>/overlays.json and script.txt are written as a pair (script first); a take waits
+# this long after the last write so it never reads half of one.
+SETTLE_S = 30
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 HISTORY = 20
 
@@ -131,9 +159,10 @@ def read_json(path):
 
 
 def read_request(path, what="the cut request"):
-    """Jorah's request file: a regular file, not a link, at most 256 KB of JSON."""
+    """Jorah's request file: a regular file, not a link, at most 256 KB of JSON; never blocks on
+    a FIFO."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return None
     except OSError as e:
@@ -146,8 +175,63 @@ def read_request(path, what="the cut request"):
             raise sl.SelectionError(f"{what} is not a small regular file")
         try:
             return json.loads(f.read().decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):
             raise sl.SelectionError(f"{what} is not JSON") from None
+
+
+def read_request_bytes(path, what):
+    """A request file's exact bytes, with read_request's rules; never blocks on a FIFO."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        if e.errno == errno.ELOOP:
+            raise sl.SelectionError(f"{what} is a link; it is ignored") from None
+        raise sl.SelectionError(f"{what} can't be read") from None
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not (st.st_mode & 0o170000 == 0o100000) or st.st_size > sl.MAX_REQUEST_BYTES:
+            raise sl.SelectionError(f"{what} is not a small regular file")
+        data = f.read(sl.MAX_REQUEST_BYTES + 1)
+        if len(data) > sl.MAX_REQUEST_BYTES:
+            raise sl.SelectionError(f"{what} is not a small regular file")
+        return data
+
+
+def write_bytes(path, data, mode=0o644):
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def plan_marker_ok(doc):
+    """requests/<take>/plan.json as plan@1 (contract 2.6)."""
+    if not isinstance(doc, dict) or doc.get("schema") != PLAN_SCHEMA or set(doc) - PLAN_KEYS:
+        return False
+    if not isinstance(doc.get("slug"), str) or not PLAN_SLUG.match(doc["slug"]):
+        return False
+    cl = doc.get("cut_lines", [])
+    if not isinstance(cl, list) or not all(type(n) is int and n >= 1 for n in cl):
+        return False
+    h = doc.get("script_sha256")
+    return h is None or (isinstance(h, str) and re.fullmatch(r"[0-9a-f]{64}", h) is not None)
+
+
+def text_only(overlays):
+    """No still, no insert and no src at any depth: the director's overlays are text only."""
+    def has_src(v):
+        if isinstance(v, dict):
+            return "src" in v or any(has_src(x) for x in v.values())
+        if isinstance(v, list):
+            return any(has_src(x) for x in v)
+        return False
+    return all(isinstance(o, dict) and o.get("type") not in ("still", "insert") and not has_src(o)
+               for o in overlays)
 
 
 def _num(v):
@@ -173,6 +257,45 @@ def thumb_spec_problem(spec):
     return None
 
 
+def thumb_set_problem(doc):
+    """None if requests/<take>/thumbnail.json (thumbnail-set@1, three specs) is usable."""
+    if not isinstance(doc, dict) or doc.get("schema") != THUMB_SET_SCHEMA or set(doc) != {"schema", "specs"}:
+        return f"not {THUMB_SET_SCHEMA}"
+    specs = doc["specs"]
+    if not isinstance(specs, list) or len(specs) != 3:
+        return "specs must be exactly 3"
+    for i, spec in enumerate(specs):
+        bad = thumb_spec_problem(spec)
+        if bad:
+            return f"specs[{i}]: {bad}"
+        if len(spec["text"].split()) > 4:
+            return f"specs[{i}]: text must be at most 4 words"
+        for k in ("text", "highlight", "kicker"):
+            if isinstance(spec.get(k), str) and spec[k].startswith("-"):
+                return f"specs[{i}].{k} can't start with -"
+    return None
+
+
+def contact_times(duration, overlays, chapters):
+    """The contact sheet's stills (contract 2.9) as (t, kind, ref), in time order: a hook every
+    3 s over the first 30 s, each overlay's midpoint and each chapter start; a time within 0.5 s
+    of an earlier still is dropped, at most CONTACT_MAX."""
+    def inside(t):
+        return t >= 0 and (not _num(duration) or t < duration)
+    want = [(float(t), "hook", i + 1) for i, t in enumerate(range(0, 30, 3))]
+    for i, ov in enumerate(overlays):
+        if isinstance(ov, dict) and _num(ov.get("start")) and _num(ov.get("end")):
+            want.append((round((ov["start"] + ov["end"]) / 2, 3), "overlay", i))
+    for i, ch in enumerate(chapters):
+        if isinstance(ch, dict) and _num(ch.get("at")):
+            want.append((round(float(ch["at"]), 3), "chapter", i + 1))
+    out = []
+    for t, kind, ref in want:
+        if inside(t) and len(out) < CONTACT_MAX and all(abs(t - u) >= 0.5 for u, _, _ in out):
+            out.append((t, kind, ref))
+    return sorted(out, key=lambda s: s[0])
+
+
 def clean_line(text, cap=300):
     """The last meaningful line of a tool's error output, printable and short."""
     lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
@@ -191,6 +314,9 @@ def default_run(argv, timeout, cwd=None):
         return 124, "", f"timed out after {timeout} s"
     except OSError as e:
         return 127, "", f"can't start {Path(argv[0]).name}: {e.strerror}"
+
+
+CHANGED = "the request changed while the take ran; it runs again"
 
 
 class Stop(Exception):
@@ -302,6 +428,13 @@ class Worker:
                "overlays": sha_or_none(proj / "edit" / "overlays.json"),
                "thumbnail": sha_or_none(proj / "edit" / "thumbnail.json"),
                "gate_watch": watch}
+        # The director's requests, each key only while its file is there. `overlays` then holds
+        # the request's sha, the bytes install_requests puts in edit/, so the install alone never
+        # makes a second run.
+        for key, name in (("overlays", "overlays.json"), ("script", "script.txt"),
+                          ("thumbnail_set", "thumbnail.json")):
+            if os.path.lexists(req / name):
+                out[key] = sha_or_none(req / name)
         if self.has_music_brief(slug):          # absent keys: a take without a brief is as before
             out.update(music=sha_or_none(req / "music.json"),
                        music_pick=sha_or_none(req / "music-pick.json"),
@@ -311,6 +444,25 @@ class Worker:
     def has_music_brief(self, slug):
         """requests/<take>/music.json is there (a link counts, so the music step refuses it)."""
         return os.path.lexists(self.requests / slug / "music.json")
+
+    def settling(self, slug):
+        """requests/<take>/overlays.json or script.txt was written under SETTLE_S ago."""
+        for name in ("overlays.json", "script.txt"):
+            try:
+                st = os.lstat(self.requests / slug / name)
+            except OSError:
+                continue
+            if abs(self.clock() - st.st_mtime) < SETTLE_S:
+                return True
+        return False
+
+    def plan_marker(self, slug):
+        """requests/<take>/plan.json when it is a valid plan@1 marker, else None."""
+        try:
+            doc = read_request(self.requests / slug / "plan.json", "the plan marker")
+        except sl.SelectionError:
+            return None
+        return doc if plan_marker_ok(doc) else None
 
     def step(self, slug):
         rec = self.state["takes"].get(slug, {})
@@ -326,6 +478,8 @@ class Worker:
                 self.mark(slug, "intake", "waiting", "the intake has a question for Adam about this take")
             else:
                 self.mark(slug, "intake", "waiting", f"the intake is still working ({str(intake)[:20]})")
+            return
+        if self.settling(slug):
             return
         inputs = self.inputs(slug)
         same = rec.get("inputs") == inputs
@@ -370,6 +524,7 @@ class Worker:
         # 1. transcribe
         self.mark(slug, "transcribe", "working", "audio, silences and transcript", render=None,
                   leak_gate=None, roughcut_gates=None, **common)
+        self.state["takes"][slug].pop("plan_check", None)     # only a finished render has one
         res = self.roughcut("prepare", slug, "transcribe")
         if res.get("status") != "needs_selection":
             raise Fail("transcribe", f"roughcut prepare ended as {str(res.get('status'))[:30]}")
@@ -377,6 +532,7 @@ class Worker:
         # 2. cut
         cut = self.choose_cut(slug, proj)
         self.mark(slug, "cut", "working", f"{cut['source']} cut, about {cut['seconds']:.0f} s", cut=cut)
+        self.install_requests(slug, proj, inputs)
 
         # 2a. music, only with a brief
         self.choose_music(slug, proj)
@@ -412,7 +568,187 @@ class Worker:
         # 5. publish
         self.mark(slug, "publish", "working", "building the render folder")
         render = self.publish(slug, proj, final, srt, leak, cut)
-        self.mark(slug, "review", "ready", "ready for Adam's review in Studio", render=render)
+        # 6. the plan check and contact sheet, marker takes only; never a stop or a failure
+        pc = self.plan_check(slug, proj)
+        self.mark(slug, "review", "ready", "ready for Adam's review in Studio", render=render,
+                  **({"plan_check": pc} if pc is not None else {}))
+
+    def install_requests(self, slug, proj, inputs):
+        """requests/<take>/overlays.json and script.txt into edit/, byte for byte: the request
+        wins over a hand-made edit/ file. One that can't be used stops the take at `cut`, and so
+        does one that changed since `inputs` was taken (the take then runs again once settled)."""
+        edit, req_dir = proj / "edit", self.requests / slug
+        if (not any(os.path.lexists(req_dir / n) for n in ("overlays.json", "script.txt"))
+                and "script" not in inputs):
+            return
+        try:
+            if req_dir.is_symlink():
+                raise sl.SelectionError("the request folder is a link; it is ignored")
+            ov = read_request_bytes(req_dir / "overlays.json", "the overlay request")
+            script = read_request_bytes(req_dir / "script.txt", "the script request")
+            doc = None
+            if ov is not None:
+                try:
+                    doc = json.loads(ov.decode("utf-8"))
+                except (ValueError, UnicodeDecodeError, RecursionError):
+                    raise sl.SelectionError("the overlay request is not JSON") from None
+                if not isinstance(doc, dict) or not isinstance(doc.get("overlays"), list):
+                    raise sl.SelectionError("the overlay request has no overlays list")
+                if doc.get("script", "script.txt") != "script.txt":
+                    raise sl.SelectionError("the overlay request names a script other than script.txt")
+            if script is not None:
+                try:
+                    script.decode("utf-8")
+                except UnicodeDecodeError:
+                    raise sl.SelectionError("the script request is not UTF-8") from None
+        except sl.SelectionError as e:
+            raise Stop("cut", f"the overlay request can't be used: {e}") from None
+        # The bytes installed must be the ones `inputs` hashed (contract 4.1): a video_apply that
+        # lands while the take runs would otherwise give a ready render its inputs don't describe.
+        got_ov = (hashlib.sha256(ov).hexdigest() if ov is not None
+                  else sha_or_none(edit / "overlays.json"))
+        got_script = hashlib.sha256(script).hexdigest() if script is not None else None
+        if self.settling(slug) or got_ov != inputs.get("overlays") or got_script != inputs.get("script"):
+            raise Stop("cut", CHANGED)
+        if doc is not None and not text_only(doc["overlays"]):
+            raise Stop("cut", "overlay request is not text-only")
+        edit.mkdir(parents=True, exist_ok=True)
+        for name, data in (("script.txt", script), ("overlays.json", ov)):
+            if data is None:
+                continue
+            p = edit / name
+            if p.is_symlink() or not p.is_file() or p.read_bytes() != data:
+                if p.is_symlink():
+                    p.unlink()
+                write_bytes(p, data)
+
+    def plan_check(self, slug, proj):
+        """plan-check.json and the contact sheet for a take with a plan.json marker; the state's
+        `plan_check` value, or None without a marker. Nothing here stops or fails the take."""
+        try:
+            marker = self.plan_marker(slug)
+            if marker is None:
+                return None
+            return self._plan_check(slug, proj, marker)
+        except Exception as e:   # noqa: BLE001  (a broken check must never touch the review state)
+            self.log(f"{slug}: plan check failed: {clean_line(str(e), 160)}")
+            return {"status": "failed", "file": None, "stills": 0}
+
+    def _plan_check(self, slug, proj, marker):
+        ev, folder, req = proj / "evidence", self.renders / slug, self.requests / slug
+        ev.mkdir(parents=True, exist_ok=True)
+        out = ev / "plan-check.json"
+        out.unlink(missing_ok=True)
+        rj = read_json(folder / "render.json")
+        rj = rj if isinstance(rj, dict) else None
+        edl = read_json(proj / "edit" / "edl.json")
+        edl = edl if isinstance(edl, dict) else None
+        problems = []
+
+        try:
+            pl = self.roughcut("plan-lines", slug, "review")
+        except Fail:
+            pl = None
+        lines_ok = (isinstance(pl, dict) and pl.get("status") == "ok"
+                    and all(type(pl.get(k)) is int for k in ("total", "kept"))
+                    and isinstance(pl.get("kept_lines"), list)
+                    and all(type(n) is int for n in pl["kept_lines"]))
+        if not lines_ok and not (isinstance(pl, dict) and pl.get("status") == "no_script"):
+            problems.append(PLAN_PROBLEMS[0])
+        script = {"total": pl["total"] if lines_ok else "unknown", "kept": pl["kept"] if lines_ok else "unknown",
+                  "listed_cut": "unknown", "neither": "unknown"}
+        want_sha = marker.get("script_sha256")
+        if want_sha and want_sha == sha_or_none(proj / "edit" / "script.txt"):
+            cut_lines = set(marker.get("cut_lines") or [])
+            script["listed_cut"] = len(cut_lines)
+            if lines_ok:
+                kept = set(pl["kept_lines"])
+                script["neither"] = sum(1 for n in range(1, pl["total"] + 1) if n not in kept and n not in cut_lines)
+
+        def asked_count(name, key):
+            """The count in a request: 0 without the file (nothing was asked), "unknown" if unreadable."""
+            try:
+                doc = read_request(req / name, "the request")
+            except sl.SelectionError:
+                return "unknown"
+            if doc is None:
+                return None
+            return len(doc[key]) if isinstance(doc, dict) and isinstance(doc.get(key), list) else "unknown"
+
+        ov_asked = asked_count("overlays.json", "overlays")
+        ov_asked = "unknown" if ov_asked is None else ov_asked      # a hand-made edit/overlays.json
+        placed = len(edl.get("overlays") or []) if edl is not None else "unknown"
+        dropped = ov_asked - placed if type(ov_asked) is int and type(placed) is int else "unknown"
+        if type(dropped) is int and dropped > 0:
+            problems.append(PLAN_PROBLEMS[1])
+
+        th_asked = (3 if os.path.lexists(req / "thumbnail.json")
+                    else 1 if os.path.lexists(proj / "edit" / "thumbnail.json") else 0)
+        th = (rj or {}).get("thumbnails")
+        made = ("unknown" if rj is None else
+                len(th.get("files") or []) if isinstance(th, dict) and th.get("status") == "present" else 0)
+        if type(made) is int and made < th_asked:
+            problems.append(PLAN_PROBLEMS[2])
+
+        ch_asked = asked_count("selection.json", "chapters")
+        ch_asked = 0 if ch_asked is None else ch_asked
+        published = "unknown" if rj is None else len(rj.get("chapters") or [])
+        if type(ch_asked) is int and type(published) is int and published < ch_asked:
+            problems.append(PLAN_PROBLEMS[3])
+        cues = "unknown" if rj is None else ((rj.get("music") or {}).get("cues") or 0)
+        if rj is None:
+            problems.append(PLAN_PROBLEMS[4])
+
+        write_json(out, {"schema": PLAN_CHECK_SCHEMA, "take": slug, "slug": marker["slug"],
+                         "master_sha256": sha_or_none(folder / "master.mp4"),
+                         "created_at": now_iso(self.clock()), "script": script,
+                         "overlays": {"asked": ov_asked, "placed": placed, "dropped": dropped},
+                         "thumbnails": {"asked": th_asked, "made": made}, "music": {"cues": cues},
+                         "chapters": {"asked": ch_asked, "published": published}, "problems": problems})
+        stills = self.contact_sheet(proj, folder, rj, edl)
+        return {"status": "ok" if stills is not None else "failed", "file": "evidence/plan-check.json",
+                "stills": stills or 0}
+
+    def contact_sheet(self, proj, folder, rj, edl):
+        """evidence/contact/NN-<kind>-<ms7>.jpg and evidence/contact.json from the published
+        master, only while its sha is render.json's (the leak-gated file). The number of stills,
+        or None when there is no such master."""
+        ev = proj / "evidence"
+        cdir = ev / "contact"
+        if cdir.is_symlink() or (cdir.exists() and not cdir.is_dir()):
+            cdir.unlink()
+        shutil.rmtree(cdir, ignore_errors=True)
+        (ev / "contact.json").unlink(missing_ok=True)
+        master = folder / "master.mp4"
+        master_sha = sha_or_none(master)
+        if rj is None or master_sha is None or master_sha != rj.get("sha256"):
+            return None
+        cdir.mkdir()
+        edl = edl or {}
+        stills, missing = [], []
+        times = contact_times(rj.get("duration_s"), edl.get("overlays") or [], edl.get("chapters") or [])
+        for n, (t, kind, ref) in enumerate(times, 1):
+            name = f"{n:02d}-{kind}-{round(t * 1000):07d}.jpg"
+            dest = cdir / name
+            argv = [self.cfg["ffmpeg"], "-nostdin", "-hide_banner", "-v", "error", "-y", "-ss", f"{t:.3f}",
+                    "-i", str(master), "-frames:v", "1", "-vf", CONTACT_FILTER, "-q:v", "5",
+                    "-f", "image2", "-c:v", "mjpeg", str(dest)]
+            code, _, _ = self.run_cmd(argv, 300, cwd=str(self.root / "state"))
+            try:
+                st = os.lstat(dest)
+                good = code == 0 and st.st_mode & 0o170000 == 0o100000 and 0 < st.st_size <= CONTACT_MAX_BYTES
+            except OSError:
+                good = False
+            if good:
+                os.chmod(dest, 0o644)
+                stills.append({"file": name, "kind": kind, "t": t, "ref": ref})
+            else:
+                if os.path.lexists(dest):
+                    os.unlink(dest)
+                missing.append(name)
+        write_json(ev / "contact.json", {"schema": CONTACT_SCHEMA, "master_sha256": master_sha,
+                                         "stills": stills, "missing": missing})
+        return len(stills)
 
     def choose_cut(self, slug, proj):
         """Jorah's request if there is one; else the cut already in edit/; else the default cut.
@@ -505,13 +841,16 @@ class Worker:
             return {"status": "unknown", "problems": ["the leak gate checked a different file"]}
         return rec
 
-    def thumbnails(self, proj, folder, master):
+    def thumbnails(self, slug, proj, folder, master):
         """#28's `jorah-graphics thumbnails` from edit/thumbnail.json (the text and the frame), its
         6 s check clip through the leak gate, and only on pass thumbnail-1..3 into the render
-        folder. Anything else is recorded as missing or blocked; the cut is published either way."""
+        folder. Anything else is recorded as missing or blocked; the cut is published either way.
+        With the director's requests/<take>/thumbnail.json (three specs) see thumbnail_set."""
         g = self.cfg["graphics"]
         if not g:
             return {"status": "missing", "reason": "no graphics command configured"}
+        if os.path.lexists(self.requests / slug / "thumbnail.json"):
+            return self.thumbnail_set(slug, proj, folder, master)
         spec = read_json(proj / "edit" / "thumbnail.json")
         if spec is None:
             return {"status": "missing", "reason": "no edit/thumbnail.json (the text and the frame) yet"}
@@ -519,10 +858,59 @@ class Worker:
         if bad:
             return {"status": "missing", "reason": f"edit/thumbnail.json: {bad}"}
         work = proj / "render" / "thumbnails"
+        bad, rec = self.thumb_run(proj, spec, master, work, "thumbnails-leak-gate.json")
+        if bad:
+            return bad
+        names = [f"thumbnail-{i}.jpg" for i in (1, 2, 3)]
+        files = {}
+        for n in names:
+            shutil.copyfile(work / n, folder / n)
+            os.chmod(folder / n, 0o644)
+            files[n] = sha256_file(folder / n)
+        write_json(folder / "thumbnails-gates.json", rec)
+        return {"status": "present", "files": names, "sha256": files, "leak_gate": "pass"}
+
+    def thumbnail_set(self, slug, proj, folder, master):
+        """Three graphics runs, one per spec, into render/thumbnails-<i>/, each check clip through
+        the leak gate; thumbnail-<i>.jpg comes from run i (the bleed, panel and zoom layouts).
+        All three must pass, or the set is blocked."""
+        try:
+            data = read_request_bytes(self.requests / slug / "thumbnail.json", "the thumbnail request")
+            try:
+                doc = None if data is None else json.loads(data.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError, RecursionError):
+                raise sl.SelectionError("the thumbnail request is not JSON") from None
+        except sl.SelectionError as e:
+            return {"status": "missing", "reason": f"requests thumbnail.json: {e}"}
+        want = self.state["takes"].get(slug, {}).get("inputs", {}).get("thumbnail_set")
+        if (hashlib.sha256(data).hexdigest() if data is not None else None) != want:
+            raise Stop("publish", CHANGED)
+        bad = thumb_set_problem(doc)
+        if bad:
+            return {"status": "missing", "reason": f"requests thumbnail.json: {bad}"}
+        recs = []
+        for i, spec in enumerate(doc["specs"], 1):
+            bad, rec = self.thumb_run(proj, spec, master, proj / "render" / f"thumbnails-{i}",
+                                      f"thumbnails-leak-gate-{i}.json")
+            if bad:
+                return bad
+            recs.append(rec)
+        names = [f"thumbnail-{i}.jpg" for i in (1, 2, 3)]
+        files = {}
+        for i, n in enumerate(names, 1):
+            shutil.copyfile(proj / "render" / f"thumbnails-{i}" / n, folder / n)
+            os.chmod(folder / n, 0o644)
+            files[n] = sha256_file(folder / n)
+        write_json(folder / "thumbnails-gates.json", {"set": recs})
+        return {"status": "present", "files": names, "sha256": files, "leak_gate": "pass"}
+
+    def thumb_run(self, proj, spec, master, work, gate_name):
+        """One `jorah-graphics thumbnails` run for one spec and its check clip's leak gate:
+        (None, the gate's record) on pass, else (the missing or blocked result, None)."""
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True)
-        argv = list(g) + ["thumbnails", "--frame", str(master), "--at", repr(float(spec["at"])),
-                          "--text", spec["text"]]
+        argv = list(self.cfg["graphics"]) + ["thumbnails", "--frame", str(master), "--at", repr(float(spec["at"])),
+                                             "--text", spec["text"]]
         for k in ("highlight", "kicker"):
             if spec.get(k):
                 argv += [f"--{k}", spec[k]]
@@ -534,19 +922,13 @@ class Worker:
         check, check_srt = work / "thumbnails-check.mp4", work / "thumbnails-check.srt"
         made = all((work / n).is_file() and not (work / n).is_symlink() for n in names)
         if code != 0 or not made or not check.is_file() or not check_srt.is_file():
-            return {"status": "missing", "reason": f"the thumbnail command failed: {clean_line(err, 160)}"}
-        rec = self.leak_gate(proj, check, check_srt, "thumbnails-leak-gate.json")
+            return {"status": "missing", "reason": f"the thumbnail command failed: {clean_line(err, 160)}"}, None
+        rec = self.leak_gate(proj, check, check_srt, gate_name)
         if rec.get("status") != "pass" or rec.get("hits"):
             return {"status": "blocked", "leak_gate": rec.get("status") if rec.get("status") in
                     ("fail", "unknown") else "unknown",
-                    "reason": "the leak gate did not pass the thumbnails' check clip"}
-        files = {}
-        for n in names:
-            shutil.copyfile(work / n, folder / n)
-            os.chmod(folder / n, 0o644)
-            files[n] = sha256_file(folder / n)
-        write_json(folder / "thumbnails-gates.json", rec)
-        return {"status": "present", "files": names, "sha256": files, "leak_gate": "pass"}
+                    "reason": "the leak gate did not pass the thumbnails' check clip"}, None
+        return None, rec
 
     def music_record(self, slug, proj, edl, folder):
         """renders/<take>/music.json when edit/music.json has a cue; nothing otherwise. The EDL's
@@ -589,7 +971,7 @@ class Worker:
             rg = read_json(proj / "evidence" / "gates.json")
             if rg is not None:
                 write_json(partial / "roughcut-gates.json", rg)
-            thumbs = self.thumbnails(proj, partial, master)
+            thumbs = self.thumbnails(slug, proj, partial, master)
             edl = read_json(proj / "edit" / "edl.json")
             if not isinstance(edl, dict) and self.has_music_brief(slug):
                 # With a brief the render may have music: an unreadable EDL is unknown, never "no music".
@@ -603,6 +985,15 @@ class Worker:
                       "duration_s": leak.get("render", {}).get("duration_s"), "cut": cut,
                       "leak_gate": "pass", "thumbnails": thumbs, "overlays": overlays,
                       "created_at": now_iso(self.clock())}
+            chapters = edl.get("chapters") or []
+            if chapters and self.plan_marker(slug) is not None:
+                # Marker takes only (contract 2.7): an old edit/selection.json with chapters keeps
+                # today's render.json.
+                try:
+                    render["chapters"] = [{"t": round(float(c["at"]), 3), "title": str(c["title"])}
+                                          for c in chapters]
+                except (KeyError, TypeError, ValueError):
+                    raise Stop("publish", "the EDL's chapters can't be read") from None
             if music_cues:
                 # Only with music, so a render without it keeps today's render.json. The pack
                 # refuses when this says music but music.json is gone or changed.

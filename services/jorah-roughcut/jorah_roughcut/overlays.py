@@ -136,7 +136,7 @@ def validate(doc) -> list[dict]:
         seen.add(oid)
         where = f"overlay {oid}"
         typ = ov.get("type")
-        if typ not in TYPES:
+        if not isinstance(typ, str) or typ not in TYPES:
             raise OverlayError(f"{where}: type must be one of {sorted(TYPES)}")
         modes, required, optional = TYPES[typ]
         params = set(ov) - COMMON
@@ -157,7 +157,7 @@ def validate(doc) -> list[dict]:
             _num(ov, "lead_s", 0.0, 1.0, where)
         if "tail_s" in ov:
             _num(ov, "tail_s", 0.0, 2.0, where)
-        if "accent" in ov and ov["accent"] not in ACCENTS:
+        if "accent" in ov and (not isinstance(ov["accent"], str) or ov["accent"] not in ACCENTS):
             raise OverlayError(f"{where}: accent must be one of {sorted(ACCENTS)}")
         mode = ov.get("mode", modes[0])
         if mode not in modes:

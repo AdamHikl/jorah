@@ -20,6 +20,7 @@ import { isRoomChat, parseRooms, roomFor } from "./lib/rooms.js";
 import { OwnerBook, checkOwnerRun, ownerLine, ownerSettings } from "./lib/owner-book.js";
 import { laneAfter, laneBefore, laneLines, loadLanes } from "./lib/lane-shadow.js";
 import { capPut, turnTable } from "./lib/turns.js";
+import { packCard } from "./lib/pack-card.js";
 
 const PRIORITY = 1000;
 // The hook's own budget (OpenClaw's default is 15 s, and a timeout blocks the call): the second
@@ -54,6 +55,18 @@ export const outcomeOf = (decision) =>
 // Only ids; nothing else of the result is kept. A cron job with no id in the result is logged as
 // { noId: true }, never by its name: the name is Adam's own reminder wording, and the decision log
 // keeps no argument values (final round, X51-X53).
+// youtube_pack's v2 reply carries pack_step_sha256, in details or in its JSON text. null otherwise.
+export function packStepOf(result) {
+  const hex = (v) => (typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ? v : null);
+  const direct = hex(result?.details?.pack_step_sha256);
+  if (direct) return direct;
+  for (const c of Array.isArray(result?.content) ? result.content : []) {
+    if (c?.type !== "text" || typeof c.text !== "string") continue;
+    try { const v = hex(JSON.parse(c.text)?.pack_step_sha256); if (v) return v; } catch { /* not JSON */ }
+  }
+  return null;
+}
+
 export function refOf(tool, params, result) {
   const d = result?.details && typeof result.details === "object" ? result.details : result && typeof result === "object" ? result : {};
   const str = (v) => (typeof v === "string" && v.length > 0 ? v : null);
@@ -181,6 +194,7 @@ export default {
     const roots = () => [settings.workspace, ...[...settings.rooms.values()].map((r) => r?.workspace)]
       .filter((w) => typeof w === "string" && w.startsWith("/")).map((w) => posix.normalize(w).replace(/\/+$/, ""));
     settings.readFile = fileReader(roots);
+    settings.packCard = (slug) => packCard(settings.workspace, slug);
     settings.projectLimits = limitsReader(cfg.projectsFile ?? "/home/jorah/.config/jorah-projects/projects.json");
     const matrixFile = cfg.matrixFile ?? "/opt/jorah/config/permission-matrix.json";
     // Site readers (lib/sites.js): the site files and the private file, re-read every 30 s so a new
@@ -298,6 +312,8 @@ export default {
     // Spawns of an extension agent waiting for their child's key: toolCallId -> how clean the
     // asking chat was at that moment (before this spawn marked it "worker result").
     const extensionSpawns = new Map();
+    // youtube_pack call id -> the pack.json sha its card showed (null: unreadable).
+    const packSteps = new Map();
 
     // MCP tools called through the search wrapper arrive without a requester (P5.4, agentmemory on
     // jorah-dev), though the same run's other calls carry one. The run id is set by the Gateway, not
@@ -469,6 +485,10 @@ export default {
           extensionSpawns.set(spawnCall, { clean: cleanSpawn, why: taintedBefore ? before.source : pro.why });
           if (extensionSpawns.size > 200) extensionSpawns.delete(extensionSpawns.keys().next().value);
         }
+        if (tool === "youtube_pack" && "packStep" in d && typeof spawnCall === "string") {
+          packSteps.set(spawnCall, d.packStep);
+          if (packSteps.size > 200) packSteps.delete(packSteps.keys().next().value);
+        }
         // Record before the tool runs, so its output can never arrive in a session still marked clean.
         // A clean extension spawn is the exception: its answer marks this chat only once the child
         // reads outside text (State.taintedChildOf), or now in after_tool_call if it isn't marked clean.
@@ -634,6 +654,17 @@ export default {
             if (h && !h.ok) log({ kind: "lane", verdict: "lane", session: key ?? null, agent: ctx?.agentId ?? null, call: callId ?? null, tool: event?.toolName, would: ["handoff"], reason: h.why });
           } catch (e) {
             api.logger.warn(`jorah-guard: lane hand-off check: ${e?.message}`);
+          }
+        }
+        // Director contract 6: the pack step the card showed against the one the plugin packed.
+        // Detect and log only (a change between card and tool isn't prevented).
+        if (event?.toolName === "youtube_pack" && typeof callId === "string" && packSteps.has(callId)) {
+          const shown = packSteps.get(callId);
+          packSteps.delete(callId);
+          const built = refused ? null : packStepOf(event?.result);
+          if (built && built !== shown) {
+            log({ kind: "pack", session: key ?? null, agent: ctx?.agentId ?? null, call: callId, tool: "youtube_pack", verdict: "pack-mismatch",
+              reason: `the card showed pack step ${shown ? shown.slice(0, 12) : "unreadable"}, the pack was built from ${built.slice(0, 12)}` });
           }
         }
         if (!refused) {

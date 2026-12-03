@@ -1,0 +1,27 @@
+{
+ "captions": "master.srt",
+ "created_at": "2026-12-03T10:00:00Z",
+ "cut": {
+  "of_phrases": 9,
+  "phrases": 8,
+  "seconds": 46.28,
+  "segments": 2,
+  "sha256": "5c4abb02c7b32f8df2f2ec0fc3b195cdf7e99950becef12adbbaa5ab50903c55",
+  "source": "auto"
+ },
+ "duration_s": 46.28,
+ "folder": "renders/t-demo",
+ "leak_gate": "pass",
+ "overlays": {
+  "applied": 0,
+  "file": "absent"
+ },
+ "schema": "jorah-media/render@1",
+ "sha256": "3029e8eb501d3d95e2626dcfd104a37a1ce440521fc24af9c0d70b6899df6073",
+ "take": "t-demo",
+ "thumbnails": {
+  "reason": "no edit/thumbnail.json (the text and the frame) yet",
+  "status": "missing"
+ },
+ "video": "master.mp4"
+}

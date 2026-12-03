@@ -1,0 +1,17 @@
+{
+ "schema": "jorah-video/step-pack@1",
+ "slug": "demo-video",
+ "take": "t-demo",
+ "titles": [
+  "My assistant runs on a 45 W PC",
+  "3 rules that keep my assistant safe",
+  "Why my assistant lives on a small PC"
+ ],
+ "description": "A small PC runs my assistant all day at 45 W.\n\nIt follows 3 rules: it never reads its own keys, every push needs a yes, and it logs what it does.",
+ "tags": [
+  "home server",
+  "assistant",
+  "small pc",
+  "safety rules"
+ ]
+}

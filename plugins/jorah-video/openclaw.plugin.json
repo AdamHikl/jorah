@@ -1,15 +1,16 @@
 {
   "id": "jorah-video",
   "name": "Jorah Video",
-  "description": "Three narrow tools for the media worker on the PC (#26). video_status reads the worker's state of each take, strictly shaped (enums, counts, times; no free text). video_transcript reads one take's edit/takes_packed.md (Adam's words as transcribed; marks the chat). video_select writes Jorah's cut, phrase IDs only, to requests/<take>/selection.json; the worker checks it again and re-renders, and the leak gate still runs on every render. Nothing here runs a command, reads outside the media root or touches a gate.",
+  "description": "Three narrow tools for the media worker on the PC (#26). video_status reads the worker's state of each take, strictly shaped (enums, counts, times; no free text). video_transcript reads one take's edit/takes_packed.md (Adam's words as transcribed; marks the chat). video_select writes Jorah's cut, phrase IDs only, to requests/<take>/selection.json; the worker checks it again and re-renders, and the leak gate still runs on every render. The director flow (ADR 0016) adds three: video_apply checks one step file from the workspace's youtube/<slug>/observed/steps/ in full and writes it as the worker's request with the plan.json marker; video_music writes the track pick; video_review returns the worker's shaped evidence for a marker take and copies the contact-sheet stills into observed/review/<take>/. Nothing here runs a command, reads outside the media root and the workspace's youtube/<slug>/observed/, or touches a gate.",
   "categories": ["other"],
-  "contracts": { "tools": ["video_status", "video_transcript", "video_select"] },
+  "contracts": { "tools": ["video_status", "video_transcript", "video_select", "video_apply", "video_music", "video_review"] },
   "activation": { "onStartup": true },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
     "properties": {
-      "root": { "type": "string", "default": "/srv/jorah-media", "description": "The media root. The tools read only state/worker.json, projects/<take>/edit/ and write only requests/<take>/selection.json under it" },
+      "root": { "type": "string", "default": "/srv/jorah-media", "description": "The media root. The tools read only state/worker.json, projects/<take>/{edit,evidence}/, renders/<take>/, requests/<take>/ and music/, and write only requests/<take>/ under it" },
+      "workspace": { "type": "string", "default": "/home/jorah/workspace", "description": "Jorah's workspace. The tools read only youtube/<slug>/observed/{steps/*.json, <slug>.txt, plan.md} and write only youtube/<slug>/observed/review/ under it" },
       "transcriptMaxChars": { "type": "integer", "minimum": 2000, "maximum": 200000, "default": 60000 }
     }
   }

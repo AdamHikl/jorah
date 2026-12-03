@@ -1,0 +1,41 @@
+{
+ "schema": "jorah-video/step-overlays@1",
+ "slug": "demo-video",
+ "take": "t-demo",
+ "overlays": [
+  {
+   "id": "idle-power",
+   "type": "number_card",
+   "from": {
+    "phrase": "p0002"
+   },
+   "duration_s": 4,
+   "figure": "45 W",
+   "caption": "Power at idle",
+   "accent": "teal"
+  },
+  {
+   "id": "rules",
+   "type": "title_card",
+   "from": {
+    "phrase": "p0005"
+   },
+   "duration_s": 3,
+   "title": "3 rules",
+   "kicker": "Safety"
+  },
+  {
+   "id": "check",
+   "type": "code_callout",
+   "from": {
+    "line": 5
+   },
+   "duration_s": 4,
+   "title": "The check",
+   "lines": [
+    "./install.sh --check",
+    "just check"
+   ]
+  }
+ ]
+}

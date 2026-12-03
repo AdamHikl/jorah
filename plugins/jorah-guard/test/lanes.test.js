@@ -211,6 +211,21 @@ test("observed files: marked by a folder named observed, read only by lanes that
   assert.equal(mayReadObserved(registry, "nope"), false);
 });
 
+test("director tools (contract 3): apply and music in orchestrator and private; review, which reads outside text, only in private", () => {
+  const { registry, errors } = load();
+  assert.deepEqual(errors, []);
+  for (const tool of ["video_apply", "video_music"]) {
+    assert.equal(mayUseTool(registry, "orchestrator", tool), true, tool);
+    assert.equal(mayUseTool(registry, "private", tool), true, tool);
+    assert.equal(mayUseTool(registry, "publish", tool), false, tool);
+  }
+  assert.equal(mayUseTool(registry, "private", "video_review"), true);
+  for (const lane of ["orchestrator", "publish", "research", "build"]) assert.equal(mayUseTool(registry, lane, "video_review"), false, lane);
+  assert.equal(mayReadObserved(registry, "private"), true);
+  const j = copy(); j.lanes.orchestrator.tools.push("video_review");
+  assert.ok(load(j).errors.some((e) => e.includes("lane orchestrator: tool video_review gives outsideText")), "video_review in the orchestrator lane is refused");
+});
+
 test("describeLane names what a lane holds", () => {
   const { registry } = load();
   assert.equal(describeLane(registry, "publish"), "publish (holds privateData, wayOut)");

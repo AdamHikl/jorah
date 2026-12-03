@@ -1,0 +1,37 @@
+{
+ "captions": "master.srt",
+ "created_at": "2026-12-03T10:00:00Z",
+ "cut": {
+  "of_phrases": 9,
+  "phrases": 7,
+  "seconds": 37.44,
+  "segments": 3,
+  "sha256": "3f465429f89a35ca9f892b34a52c9f81e31ff3e9e5ba6cc1c91fee3fe1ccd4cb",
+  "source": "jorah"
+ },
+ "duration_s": 37.44,
+ "folder": "renders/t-demo",
+ "leak_gate": "pass",
+ "overlays": {
+  "applied": 3,
+  "file": "present"
+ },
+ "schema": "jorah-media/render@1",
+ "sha256": "4c85b352b97a1e84bb9bb6cd83cb55342cd3c98632eddc26f442f109991f2117",
+ "take": "t-demo",
+ "thumbnails": {
+  "files": [
+   "thumbnail-1.jpg",
+   "thumbnail-2.jpg",
+   "thumbnail-3.jpg"
+  ],
+  "leak_gate": "pass",
+  "sha256": {
+   "thumbnail-1.jpg": "a1f20e0875a5bc101b22fa40c104e90b2644e31ed588e999208ad43413dcc8ec",
+   "thumbnail-2.jpg": "bd250657b375f1e3067401c53d6b8b833069e77004982956c2dec853652d475e",
+   "thumbnail-3.jpg": "c60cd1c9f7ffd713449aca56e870e49817b59c82559371d835be67e83fd69859"
+  },
+  "status": "present"
+ },
+ "video": "master.mp4"
+}

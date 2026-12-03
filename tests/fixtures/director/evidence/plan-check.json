@@ -1,0 +1,30 @@
+{
+ "chapters": {
+  "asked": 3,
+  "published": 3
+ },
+ "created_at": "2026-12-03T10:00:00Z",
+ "master_sha256": "4c85b352b97a1e84bb9bb6cd83cb55342cd3c98632eddc26f442f109991f2117",
+ "music": {
+  "cues": 0
+ },
+ "overlays": {
+  "asked": 3,
+  "dropped": 0,
+  "placed": 3
+ },
+ "problems": [],
+ "schema": "jorah-video/plan-check@1",
+ "script": {
+  "kept": 6,
+  "listed_cut": 1,
+  "neither": 1,
+  "total": 8
+ },
+ "slug": "demo-video",
+ "take": "t-demo",
+ "thumbnails": {
+  "asked": 3,
+  "made": 3
+ }
+}

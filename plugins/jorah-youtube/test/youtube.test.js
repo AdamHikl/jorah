@@ -5,12 +5,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import plugin, { packSpec, videoArgs } from "../index.js";
+import plugin, { videoArgs } from "../index.js";
 import * as shape from "../lib/shape.js";
 import { loadSchema, validate } from "../../jorah-phone/lib/schema.js";
 
@@ -78,8 +79,9 @@ function load(cfg) {
     logger: { info: (l) => logs.push(l), warn: (l) => logs.push(l) },
     registerTool: (factory, opts) => { factories[opts.name] = factory; },
   });
-  const run = async (name, params = {}) => validate(RESULT, JSON.parse((await factories[name]({ messageChannel: "webchat" }).execute("c1", params)).content[0].text));
-  return { run, logs, names: Object.keys(factories).sort() };
+  const raw = async (name, params = {}) => JSON.parse((await factories[name]({ messageChannel: "webchat" }).execute("c1", params)).content[0].text);
+  const run = async (name, params = {}) => validate(RESULT, await raw(name, params));
+  return { run, raw, logs, tool: (name) => factories[name]({ messageChannel: "webchat" }), names: Object.keys(factories).sort() };
 }
 
 const withFake = (mode, extra = {}) => {
@@ -92,7 +94,9 @@ test("the seven tools, and the guard knows every one of them", () => {
   assert.deepEqual(names, ["youtube_channel", "youtube_growth_notes", "youtube_pack", "youtube_report", "youtube_retention", "youtube_video_stats", "youtube_videos"]);
   const matrix = JSON.parse(readFileSync(join(ROOT, "config", "permission-matrix.json"), "utf8"));
   for (const t of ["youtube_channel", "youtube_videos", "youtube_video_stats", "youtube_retention", "youtube_report", "youtube_growth_notes"]) assert.ok(matrix.taintRead.includes(t), t);
-  assert.ok(matrix.localWrite.includes("youtube_pack"));
+  assert.ok(matrix.confirmAlways.includes("youtube_pack"));
+  assert.ok(!matrix.localWrite.includes("youtube_pack"));
+  assert.equal(matrix.cardTitles.youtube_pack, "Build the upload pack");
   const manifest = JSON.parse(readFileSync(join(here, "..", "openclaw.plugin.json"), "utf8"));
   assert.deepEqual([...manifest.contracts.tools].sort(), names);
 });
@@ -198,53 +202,160 @@ test("a CLI that hangs is stopped and reported", { timeout: 15000 }, async () =>
   assert.equal((await run("youtube_channel")).status, "unavailable");
 });
 
-// --- the pack, through the real Python CLI -------------------------------------------------------
+// --- the pack (spec v2, ADR 0016), through the real Python CLI ----------------------------------
 
-function renderWorld({ gate = "pass" } = {}) {
+/** The shared director fixtures, found by walking up to the repo's justfile. */
+function fixtures() {
+  for (let d = here; ; d = dirname(d)) {
+    if (existsSync(join(d, "justfile"))) return join(d, "tests", "fixtures", "director");
+    if (dirname(d) === d) return null;
+  }
+}
+const FIX = fixtures();
+const skip = FIX ? false : "shared fixtures are not deployed";
+
+function packWorld({ gate = "pass" } = {}) {
   const root = mkdtempSync(join(tmpdir(), "jorah-youtube-pack-"));
-  const render = join(root, "renders", "ep01-r3");
+  const render = join(root, "renders", "t-demo");
   mkdirSync(render, { recursive: true });
   mkdirSync(join(root, "outbox"));
   const video = Buffer.from("video bytes".repeat(1000));
-  writeFileSync(join(render, "final.mp4"), video);
-  writeFileSync(join(render, "captions.srt"), "1\n00:00:00,000 --> 00:00:02,000\nHi.\n");
-  for (const n of [1, 2, 3]) writeFileSync(join(render, `t${n}.jpg`), Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(50)]));
+  writeFileSync(join(render, "master.mp4"), video);
+  writeFileSync(join(render, "master.srt"), "1\n00:00:00,000 --> 00:00:02,000\nHi.\n");
+  for (const n of [1, 2, 3]) writeFileSync(join(render, `thumbnail-${n}.jpg`), Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(50)]));
+  copyFileSync(join(FIX, "render.json"), join(render, "render.json"));
   const sha = createHash("sha256").update(video).digest("hex");
   writeFileSync(join(render, "gates.json"), JSON.stringify({ schema: "jorah-media/leak-gate@1", status: gate, hits: gate === "pass" ? [] : [{ at: "00:00:01.0", match: "[REDACTED]" }], render: { sha256: sha } }));
-  return { root, sha };
+  const ws = join(root, "workspace");
+  const observed = join(ws, "youtube", "demo-video", "observed");
+  mkdirSync(join(observed, "steps"), { recursive: true });
+  copyFileSync(join(FIX, "steps", "pack.json"), join(observed, "steps", "pack.json"));
+  copyFileSync(join(FIX, "plan.md"), join(observed, "plan.md"));
+  const step = JSON.parse(readFileSync(join(FIX, "steps", "pack.json"), "utf8"));
+  const cfg = { tokenFile: join(root, "none.json"), home: root, rendersDir: join(root, "renders"), outboxDir: join(root, "outbox"), workspace: ws };
+  return { root, sha, ws, observed, step, stepFile: join(observed, "steps", "pack.json"), cfg };
 }
 
-const SPEC = {
-  render: "ep01-r3", slug: "jorah-intro", video: "final.mp4", titles: ["One", "Two", "Three"], description: "About Jorah.",
-  chapters: [{ at: "0:00", title: "Intro" }, { at: "1:00", title: "Middle" }, { at: "2:00", title: "End", extra: "x" }],
-  tags: ["ai"], captions: "captions.srt", thumbnails: ["t1.jpg", "t2.jpg", "t3.jpg"],
-};
+const writeStep = (w, obj) => writeFileSync(w.stepFile, JSON.stringify(obj, null, 1) + "\n");
+const ARGS = { slug: "demo-video", take: "t-demo" };
 
-test("pack spec: known keys only", () => {
-  const s = packSpec({ ...SPEC, outbox: "/etc", v: 9 });
-  assert.equal(s.v, 1);
-  assert.ok(!("outbox" in s));
-  assert.deepEqual(s.chapters[2], { at: "2:00", title: "End" });
+test("pack: takes exactly {slug, take}", () => {
+  const { tool } = load({});
+  const p = tool("youtube_pack").parameters;
+  assert.equal(p.additionalProperties, false);
+  assert.deepEqual(Object.keys(p.properties).sort(), ["slug", "take"]);
+  assert.deepEqual([...p.required].sort(), ["slug", "take"]);
+  const manifest = JSON.parse(readFileSync(join(here, "..", "openclaw.plugin.json"), "utf8"));
+  assert.equal(manifest.configSchema.properties.workspace.default, "/home/jorah/workspace");
 });
 
-test("pack: built in the outbox after a passed leak gate", { timeout: 20000 }, async () => {
-  const { root, sha } = renderWorld();
-  const { run } = load({ cliPath: REAL_CLI, tokenFile: join(root, "none.json"), home: root, rendersDir: join(root, "renders"), outboxDir: join(root, "outbox") });
-  const r = await run("youtube_pack", SPEC);
+test("pack: built from the pack step, plan.md and the render, with the step's sha256", { skip, timeout: 20000 }, async () => {
+  const w = packWorld();
+  const { raw } = load({ ...w.cfg, cliPath: REAL_CLI });
+  const r = await raw("youtube_pack", ARGS);
   assert.equal(r.status, "ok", JSON.stringify(r));
-  assert.equal(r.video_sha256, sha);
-  assert.match(r.pack, /^\d{4}-\d{2}-\d{2}-jorah-intro$/);
-  assert.ok(r.files.includes("disclosure-checklist.md") && r.files.includes("jorah-intro.mp4"));
-  assert.deepEqual(readdirSync(join(root, "outbox")), [r.pack]);
+  const stepSha = createHash("sha256").update(readFileSync(w.stepFile)).digest("hex");
+  assert.equal(r.pack_step_sha256, stepSha);
+  validate(RESULT, r);
+  assert.throws(() => validate(RESULT, { ...r, pack_step_sha256: "A".repeat(64) }));
+  assert.equal(r.video_sha256, w.sha);
+  assert.equal(r.chapters, 3);
+  assert.match(r.pack, /^\d{4}-\d{2}-\d{2}-demo-video$/);
+  assert.ok(r.files.includes("pack.md") && r.files.includes("demo-video.mp4"));
+  assert.deepEqual(readdirSync(join(w.root, "outbox")), [r.pack]);
+  const md = readFileSync(join(w.root, "outbox", r.pack, "pack.md"), "utf8");
+  assert.equal(md.split("\n")[0], `pack step ${stepSha.slice(0, 12)}`);
+  const manifest = JSON.parse(readFileSync(join(w.root, "outbox", r.pack, "pack.json"), "utf8"));
+  assert.equal(manifest.pack_step_sha256, stepSha);
+  assert.equal(manifest.plan_sha256, createHash("sha256").update(readFileSync(join(w.observed, "plan.md"))).digest("hex"));
 });
 
-test("pack: a failed leak gate stops it, and nothing is left in the outbox", { timeout: 20000 }, async () => {
-  const { root } = renderWorld({ gate: "fail" });
-  const { run } = load({ cliPath: REAL_CLI, tokenFile: join(root, "none.json"), home: root, rendersDir: join(root, "renders"), outboxDir: join(root, "outbox") });
-  const r = await run("youtube_pack", SPEC);
+test("pack: a failed leak gate stops it, and nothing is left in the outbox", { skip, timeout: 20000 }, async () => {
+  const w = packWorld({ gate: "fail" });
+  const { run } = load({ ...w.cfg, cliPath: REAL_CLI });
+  const r = await run("youtube_pack", ARGS);
   assert.equal(r.status, "refused");
   assert.match(r.reason, /leak gate/);
-  assert.deepEqual(readdirSync(join(root, "outbox")), []);
+  assert.deepEqual(readdirSync(join(w.root, "outbox")), []);
+});
+
+test("pack: refusals before the CLI runs, word for word", { skip, timeout: 20000 }, async () => {
+  const cases = [
+    ["no step", (w) => rmSync(w.stepFile), ARGS, "write the pack step first"],
+    ["another slug", (w) => writeStep(w, { ...w.step, slug: "other-video" }), ARGS, "the step file names another slug or take"],
+    ["another take", (w) => writeStep(w, { ...w.step, take: "t-other" }), ARGS, "the step file names another slug or take"],
+    ["unknown key", (w) => writeStep(w, { ...w.step, extra: 1 }), ARGS, "the step file has an unknown key"],
+    ["chapters key", (w) => writeStep(w, { ...w.step, chapters: [] }), ARGS, "the step file has an unknown key"],
+    ["not JSON", (w) => writeFileSync(w.stepFile, "{nope"), ARGS, "the step file is not valid JSON"],
+    ["a JSON list", (w) => writeFileSync(w.stepFile, "[]"), ARGS, "the step file is not valid JSON"],
+    ["bad UTF-8", (w) => writeFileSync(w.stepFile, Buffer.from([0x7b, 0xff, 0x7d])), ARGS, "the step file can't be read"],
+    ["over 64 KB", (w) => writeStep(w, { ...w.step, description: "x".repeat(70000) }), ARGS, "the step file can't be read"],
+    ["a link as the step", (w) => { const t = join(w.root, "real.json"); copyFileSync(w.stepFile, t); rmSync(w.stepFile); symlinkSync(t, w.stepFile); }, ARGS, "the step file can't be read"],
+    ["a link on the way", (w) => { const real = join(w.root, "elsewhere"); execFileSync("mv", [w.observed, real]); symlinkSync(real, w.observed); }, ARGS, "the step file can't be read"],
+    ["a directory as the step", (w) => { rmSync(w.stepFile); mkdirSync(w.stepFile); }, ARGS, "the step file can't be read"],
+    ["a FIFO as the step", (w) => { rmSync(w.stepFile); execFileSync("mkfifo", [w.stepFile]); }, ARGS, "the step file can't be read"],
+    ["no plan.md", (w) => rmSync(join(w.observed, "plan.md")), ARGS, "plan.md can't be read"],
+    ["bad take", () => {}, { slug: "demo-video", take: "../x" }, "take must be a take name"],
+    ["bad slug", () => {}, { slug: "Demo", take: "t-demo" }, "slug must be a slug"],
+    ["a title of 61 characters", (w) => writeStep(w, { ...w.step, titles: [w.step.titles[0], "t".repeat(61), w.step.titles[2]] }), ARGS, "titles[1] is too long (max 60)"],
+    ["a title of 61 emoji", (w) => writeStep(w, { ...w.step, titles: ["\u{1F600}".repeat(61), w.step.titles[1], w.step.titles[2]] }), ARGS, "titles[0] is too long (max 60)"],
+  ];
+  for (const [name, mutate, args, reason] of cases) {
+    const w = packWorld();
+    mutate(w);
+    const cli = fakeCli();
+    const { run } = load({ ...w.cfg, cliPath: cli.bin });
+    const r = await run("youtube_pack", args);
+    assert.deepEqual([r.status, r.reason], ["refused", reason], name);
+    assert.deepEqual(cli.calls(), [], name);
+    assert.deepEqual(readdirSync(join(w.root, "outbox")), [], name);
+  }
+});
+
+test("pack: a title of 60 characters or 60 emoji passes the tool and the CLI", { skip, timeout: 30000 }, async () => {
+  for (const title of ["t".repeat(60), "\u{1F600}".repeat(60), `  ${"t".repeat(60)}  `]) {
+    const w = packWorld();
+    writeStep(w, { ...w.step, titles: [w.step.titles[0], title, w.step.titles[2]] });
+    const { raw } = load({ ...w.cfg, cliPath: REAL_CLI });
+    const r = await raw("youtube_pack", ARGS);
+    assert.equal(r.status, "ok", JSON.stringify(r));
+    const titles = readFileSync(join(w.root, "outbox", r.pack, "titles.txt"), "utf8");
+    assert.equal(titles.split("\n")[1], `2. ${title.trim()}`);
+  }
+});
+
+test("pack: the CLI's checks still refuse (links, the Proof)", { skip, timeout: 20000 }, async () => {
+  for (const [step, plan, reason] of [
+    [(s) => ({ ...s, titles: ["see example.blog", s.titles[1], s.titles[2]] }), null, "titles[0] holds a link"],
+    [(s) => ({ ...s, titles: ["We cut it to 4.", s.titles[1], s.titles[2]] }), null, "titles[0] uses the number 4, which isn't in plan.md's Proof"],
+    [(s) => s, "# Plan\n\n## 1. Promise\nx\n", "plan.md has no ## 2. Proof section"],
+  ]) {
+    const w = packWorld();
+    writeStep(w, step(w.step));
+    if (plan) writeFileSync(join(w.observed, "plan.md"), plan);
+    const { run } = load({ ...w.cfg, cliPath: REAL_CLI });
+    const r = await run("youtube_pack", ARGS);
+    assert.deepEqual([r.status, r.reason], ["refused", reason]);
+    assert.deepEqual(readdirSync(join(w.root, "outbox")), []);
+  }
+});
+
+test("pack: a reason never echoes a slug from the file, a key or the step's text", { skip, timeout: 20000 }, async () => {
+  const M = "zqxmarker";
+  for (const step of [
+    (s) => ({ ...s, slug: `${M}-video` }),
+    (s) => ({ ...s, [M]: 1 }),
+    (s) => ({ ...s, schema: M }),
+    (s) => ({ ...s, titles: [`${M}.com`, s.titles[1], s.titles[2]] }),
+    (s) => ({ ...s, tags: [`@${M}`] }),
+  ]) {
+    const w = packWorld();
+    writeStep(w, step(w.step));
+    const { run } = load({ ...w.cfg, cliPath: REAL_CLI });
+    const r = await run("youtube_pack", ARGS);
+    assert.equal(r.status, "refused");
+    assert.ok(!JSON.stringify(r).includes(M), JSON.stringify(r));
+  }
 });
 
 test("report: thumbnail impressions and CTR against the median; a CTR outside 0..1 or an odd status is unknown", () => {

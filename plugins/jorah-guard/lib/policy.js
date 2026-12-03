@@ -10,9 +10,21 @@ import { siteDecision } from "./sites.js";
 import { isWrapper, unwrap } from "./wrapper.js";
 import { WORK_ROOT, isRoomChat, roomFence, roomFor } from "./rooms.js";
 import { refusal } from "./second.js";
+import { isObservedPath } from "./lanes.js";
 import { canonicalPath, toolPathLike, entryScan, negationCoverage, exempt, fileChanges, HEADING_MAX, isDaily, isHeading, lexicalPass, memoryTarget, negated, overlap, parseTag, redactSecrets, capFor, lineHash } from "./memory.js";
+import { SLUG as PACK_SLUG } from "./pack-card.js";
 
 const CARD_MAX = 500;
+// The Gateway refuses (never cuts) a plugin approval description over 512 code points, counted
+// again after it escapes invisible characters (OpenClaw 2026.10.9 and the PC's 2026.11.6:
+// PLUGIN_APPROVAL_DESCRIPTION_MAX_LENGTH, exceedsApprovalTextLimit), and the tool call is then
+// blocked with no card. 500 leaves room for its secret redaction.
+export const PACK_CARD_MAX = 500;
+// The longest title the youtube_pack card shows whole beside the longest head (drive mode in a
+// marked chat, or voice) and the description cut line; test/pack-card.test.js pins the sum.
+export const PACK_TITLE_MAX = 60;
+export const PACK_TAKE_SHOWN = 40;
+export const PACK_CUT_LINE = "rest of the description is not shown: read description.txt in the pack before you upload";
 export const VOICE_CARD_HINT = "Say 'yes, go ahead' or tap here.";
 
 // What a consult agent (matrix.consultAgents) may do: read, search, fetch. Nothing that writes,
@@ -331,10 +343,10 @@ function short(text, n) {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 }
 
-function card(title, lines, { voice = false, severity = "warning" } = {}) {
+function card(title, lines, { voice = false, severity = "warning", max = CARD_MAX } = {}) {
   const all = voice ? [VOICE_CARD_HINT, ...lines] : lines;
   let description = all.filter(Boolean).join("\n");
-  if (description.length > CARD_MAX) description = `${description.slice(0, CARD_MAX - 1)}…`;
+  if (description.length > max) description = `${description.slice(0, max - 1)}…`;
   return { verdict: "confirm", title: short(title, 78), description, severity };
 }
 
@@ -354,6 +366,52 @@ const cardTitle = (matrix, tool) => matrix.cardTitles?.[tool] ?? `Jorah wants to
 function paramLines(params = {}) {
   return Object.keys(params).sort().map((k) => `${short(k, 20)}: ${short(textOf(params[k]), 160)}`);
 }
+
+const cpLen = (s) => { let n = 0; for (const _ of s) n++; return n; };
+const clip = (s, n) => { const cps = Array.from(s); return cps.length > n ? `${cps.slice(0, n - 1).join("")}…` : s; };
+// What the Gateway shows as a line break is drawn as " / ", so no text can start a line of its
+// own (a forged "pack step:" line). The blanks it would escape as \u{..} become a space or "?":
+// the count here is then the count it makes.
+const packShow = (s) => String(s).replace(/\r\n?|[\n\u0085\u2028\u2029]/g, " / ")
+  .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, " ").replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/gu, "?");
+
+// The youtube_pack card's lines from lib/pack-card.js's read of steps/pack.json (director
+// contract 6), or "unreadable", never invented. In this order, all within PACK_CARD_MAX with the
+// lines before it (head): the pack step's hash, the three titles whole (a step whose titles can't
+// be shown whole is refused, never cut), the tag count, then as much of the description as fits.
+// A cut description is acceptable because Adam uploads by hand from the pack, where the last line
+// sends him to read description.txt first.
+export function packLines(pack, head = []) {
+  if (!pack || typeof pack.sha256 !== "string" || !Array.isArray(pack.titles) || !Array.isArray(pack.tags) || typeof pack.description !== "string") {
+    return { sha256: null, lines: ["pack step: unreadable"] };
+  }
+  // Each title as the plugin counts it and pack.py writes it: runs of whitespace (JS \s) collapsed
+  // to one space, then trimmed. The card shows that form.
+  const titles = pack.titles.map((t) => packShow(typeof t === "string" ? t.replace(/\s+/g, " ").trim() : t));
+  const refuse = { sha256: pack.sha256, block: `youtube_pack refused: the pack step needs exactly 3 titles of at most ${PACK_TITLE_MAX} characters, so the card shows them whole. Ask the director to fix steps/pack.json.` };
+  if (titles.length !== 3 || titles.some((t) => typeof t !== "string" || cpLen(t) > PACK_TITLE_MAX)) return refuse;
+  const desc = Array.from(pack.description);
+  const top = [`pack step: ${pack.sha256.slice(0, 12)}`, ...titles.map((t, i) => `title ${i + 1}: ${t}`),
+    `tags: ${pack.tags.length}`, `description (${desc.length} chars):`];
+  const size = (lines) => cpLen([...head, ...lines].filter(Boolean).join("\n"));
+  const whole = [...top, packShow(pack.description)];
+  if (size(whole) <= PACK_CARD_MAX) return { sha256: pack.sha256, lines: whole };
+  const cut = (n) => [...top, packShow(desc.slice(0, n).join("")), PACK_CUT_LINE];
+  let lo = 0;
+  for (let hi = desc.length - 1; lo < hi;) {
+    const mid = (lo + hi + 1) >> 1;
+    if (size(cut(mid)) <= PACK_CARD_MAX) lo = mid; else hi = mid - 1;
+  }
+  return size(cut(lo)) <= PACK_CARD_MAX ? { sha256: pack.sha256, lines: cut(lo) } : refuse;
+}
+
+// The youtube_pack card's head, short enough for three whole titles (PACK_TITLE_MAX): the slug goes
+// in the card's title; a take is cut after PACK_TAKE_SHOWN, which is safe because the pack step
+// whose hash the card shows names its slug and take, and youtube_pack refuses any other.
+const packWhy = (s) => (s.voice ? "Asked by voice: confirm only if this was you."
+  : s.drive ? "Typed by Claude Code in drive mode: only Adam allows." + (s.source && s.source !== DRIVE ? " The chat has also read outside text." : "")
+  : s.source === WEBCHAT ? "From the HUD or web chat, not known to be Adam's typing."
+    : `This chat has read outside text (${clip(packShow(s.source ?? ""), 30)}).`);
 
 // A drive turn says so even in a chat that has read outside text (fix of 2026-11-27): the card
 // used to name only the outside text, so Adam couldn't tell Claude Code had typed the line.
@@ -877,7 +935,7 @@ export function withNote(d, line) {
 
 // ---- Red lines and memory files (memory contract, 2026-11-30) -----------------------------------
 
-const RED_LINE_DEFAULT = ["SOUL.md", "AGENTS.md", "DEEP.md"];
+const RED_LINE_DEFAULT = ["SOUL.md", "AGENTS.md", "DEEP.md", "DIRECTOR.md", "youtube/strategy.md"];
 
 // The red-line files a write, edit or patch touches (any path form, a Move to or a Delete File),
 // in Jorah's own workspace, the calling room's or any room's.
@@ -1099,8 +1157,31 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
   return { verdict: "allow", reason: removed.length && !added.length ? "Adam removed memory lines" : "memory lines checked", memory: { rows } };
 }
 
+// A file the director or another outside-text lane wrote (lanes.js isObservedPath): reading,
+// listing, viewing or editing it marks the chat as having read outside text (director contract 6a).
+const OBSERVED_TOOLS = new Set(["read", "ls", "view_image", "edit", "apply_patch"]);
+export function observedTarget({ tool, params = {}, ctx = {}, derivedPaths, settings = {} }) {
+  if (!OBSERVED_TOOLS.has(tool) || !params || typeof params !== "object") return null;
+  const ws = roomFor(settings, ctx.agentId ?? "unknown")?.workspace ?? settings.workspace;
+  const raw = [...rawTargetPaths(tool, params, derivedPaths), ...(tool === "view_image" ? imagePaths(params) : [])];
+  for (const p of raw) {
+    if (toolPathLike(p) === null) continue;
+    const c = canonicalPath(p, ws);
+    if (isObservedPath(c)) return c;
+    if (tool === "ls" && posix.normalize(c).replace(/\/+$/, "").split("/").pop() === "observed") return c;
+  }
+  // A link to an observed file counts as the file.
+  for (const r of realTargets("read", {}, raw, ws, settings)) {
+    const real = r.realRel ?? (r.escaped !== "unresolvable" ? r.escaped : null);
+    if (!real) continue;
+    if (isObservedPath(real)) return real;
+    if (tool === "ls" && posix.normalize(real).replace(/\/+$/, "").split("/").pop() === "observed") return real;
+  }
+  return null;
+}
+
 export function decide(args) {
-  const d = decideBase(args);
+  const d = withObserved(decideBase(args), args);
   if (d.verdict !== "allow") {
     // Careful mode: every card stays a card (the second check never runs).
     if (d.second && args.view?.careful?.()) { const { second, ...rest } = d; return rest; }
@@ -1118,6 +1199,11 @@ export function decide(args) {
     { voice: state.voice, severity: cardSeverity(cls, params) });
   const out = d.memory ? { ...c, memory: d.memory } : c;
   return d.taint ? { ...out, taint: d.taint } : out;
+}
+
+function withObserved(d, args) {
+  if (d.verdict === "block" || d.taint) return d;
+  return observedTarget(args) ? { ...d, taint: `${args.tool} observed file` } : d;
 }
 
 function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, settings = {}, run = {} }) {
@@ -1487,6 +1573,22 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
 
     // Always a card with the exact fields, whoever asks.
     case "confirmAlways": {
+      if (tool === "youtube_pack" && typeof settings.packCard === "function") {
+        if (Object.keys(params).some((k) => k !== "slug" && k !== "take")) return { verdict: "block", reason: "youtube_pack takes only slug and take." };
+        const slug = typeof params.slug === "string" && PACK_SLUG.test(params.slug) ? params.slug : null;
+        const head = [state.voice ? VOICE_CARD_HINT : "", state.tainted ? packWhy(state) : "",
+          slug ? "" : `slug: ${clip(packShow(textOf(params.slug ?? "")), 48)}`, `take: ${clip(packShow(textOf(params.take ?? "")), PACK_TAKE_SHOWN)}`];
+        let read = null;
+        try { read = settings.packCard(slug ?? ""); } catch { read = null; }
+        const pack = packLines(read, head);
+        if (pack.block) return { verdict: "block", reason: pack.block };
+        const title = slug ? `${cardTitle(matrix, tool)}: ${slug}` : cardTitle(matrix, tool);
+        // max: Infinity because packLines already kept it within PACK_CARD_MAX in code points, the
+        // Gateway's unit; card()'s cut counts UTF-16 units and could cut a title with emoji in it.
+        const c = { ...card(title, [...head, ...pack.lines], { ...cardOpts, voice: false, max: Infinity }), packStep: pack.sha256 };
+        const fields = { ...fieldsOf(params), pack: pack.lines.join("\n") };
+        return widen(c, state, matrix, tool, fields, Object.values(fields).join("\n"));
+      }
       const c = card(cardTitle(matrix, tool), [state.tainted ? why(state) : "", ...paramLines(params)], cardOpts);
       // Limits that only narrow get the shadow check (never project_run_now or project_resume).
       if (tool === "project_set_limits" && narrowsLimits(params, settings.projectLimits?.(params.project))) {

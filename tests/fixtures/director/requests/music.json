@@ -1,0 +1,10 @@
+{
+ "schema": "jorah-video/music-brief@1",
+ "mood": "calm-tech",
+ "energy": 2,
+ "intro_max_s": 12,
+ "outro": {
+  "chapter": 3
+ },
+ "author": "director"
+}

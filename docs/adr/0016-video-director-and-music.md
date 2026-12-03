@@ -346,3 +346,58 @@ is limited there [verified: support.google.com/youtube/answer/2902117].
 
 Steps 1 to 5 don't depend on Fable. Step 6 ships whether or not step 0 passed: the consult falls
 back to Opus 5.5 and says so (section 4).
+
+## 9. As built: steps 6a and 6b
+
+The director's rules are in `workspace/DIRECTOR.md`. Its example step files are the shared
+fixtures in `tests/fixtures/director/`, which the plugin, worker and pack tests also use. Where
+this section differs from sections 1 to 8, this section is what was built.
+
+- **Chapters.** render.json holds chapters only for a take that has a plan marker, meaning the
+  director planned it.
+- **Chapter titles** are checked when the cut step is applied. They are listed in pack.md, not
+  on the card.
+- **The number check** compares exact text. A number in a title, the description or a chapter
+  title must appear in plan.md's `## 2. Proof` as the same string: `1,000` does not match
+  `1000`.
+- **A bad line anchor.** A line anchor outside the script is not refused when the step is
+  applied. The render fails on it.
+- **"Dropped by the cut"** in the plan check is always 0 as built.
+- **Settle delay.** The worker waits until the script and overlays.json have gone 30 s without
+  a write. Then the take renders again.
+- **Thumbnails.** A thumbnail set takes three graphics runs.
+- **Main's chat** is marked after every director run, because the director reads outside text.
+  Main says so in a fixed sentence. /new clears it.
+- **The youtube_pack card.** The Gateway refuses a plugin approval description over 512 code
+  points. It does not cut it short, so the tool would be blocked with no card. The guard
+  therefore keeps the card to 500 code points and builds it in this order:
+  1. the pack step's first 12 hex characters
+  2. the three titles, always whole, at most 60 characters each (longer titles are blocked)
+  3. the tag count
+  4. "description (N chars):" and as much of the description as fits
+  5. when the description is cut, a fixed last line telling Adam to read description.txt
+  A cut description is acceptable because Adam uploads by hand from the pack. The take is
+  shown clipped to 40 characters. The slug is in the card's title.
+- **youtube_pack takes only {slug, take}.** The tool has no path for a take without a director
+  plan. Why: Main then never writes or passes pack text; every title and description comes from a
+  checked step file and is shown on a card. The build contract's iron rule (a take without the
+  director's files behaves exactly as before) therefore covers the worker and pack.py, not the
+  youtube_pack tool: pack.py still accepts a v1 spec byte for byte as before,
+  for a build session to run by hand. A plain take is packed by handing it to the director, which
+  writes plan.md and the step files for it. A take with no plan marker can be adopted by any slug;
+  only a marker naming another slug refuses. Pack titles are at most 60 characters on the v2 path;
+  a v1 spec keeps its old limit.
+- **Card-to-tool binding** is detect-and-log. The guard keeps the 12 hex characters the card
+  showed for that call. If the pack is built from a different step, the guard logs
+  "pack-mismatch". It does not undo the build.
+- **Known limit: the director's folder.** Only DIRECTOR.md's text keeps the director inside its
+  own slug's `observed/` folder. No tool policy for the deep agent enforces it in this build.
+- **Known limit: the wide link rule** (pack text) also refuses a non-ASCII word followed straight
+  by a period and 2 or more letters, as in prose with no space after a full stop.
+- **Known limit: repeated cut_lines.** The worker's `plan_marker_ok` accepts a hand-written marker
+  that lists a cut line twice; the video_apply tool refuses that.
+- **Known limit: the card margin.** The 12 code points between PACK_CARD_MAX (500) and the
+  Gateway's 512 are untested against a Gateway redaction that adds characters. It fails closed:
+  no card, no pack.
+- **Not built yet:** still and insert overlays (overlays are text only), and music anchored on
+  script lines (music anchors are phrases or chapters).

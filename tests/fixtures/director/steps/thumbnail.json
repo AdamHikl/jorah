@@ -1,0 +1,26 @@
+{
+ "schema": "jorah-video/step-thumbnail@1",
+ "slug": "demo-video",
+ "take": "t-demo",
+ "specs": [
+  {
+   "text": "45 W, always on",
+   "at": 5,
+   "highlight": "always",
+   "kicker": "My assistant"
+  },
+  {
+   "text": "3 rules for safety",
+   "at": 13,
+   "highlight": "rules"
+  },
+  {
+   "text": "Every push asks",
+   "at": 25,
+   "focus": [
+    0.5,
+    0.4
+   ]
+  }
+ ]
+}

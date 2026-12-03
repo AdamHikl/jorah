@@ -65,6 +65,8 @@ from `/etc/jorah-media/ingest.json` if present, else `/srv/jorah-media`. Project
 | `export TAKE_DIR` | writes `render/<slug>.otio` (and `.xml` if `opentimelineio` is installed) |
 | `run TAKE_DIR` | resumes through all stages (pauses at `needs_selection` if `selection.json` missing) |
 | `status [--json]` | prints project `state.json` and `gates.json` summary |
+| `music-scan [--out PATH]` | proposes licence records for the music shelf in `<root>/state/music-scan.json`; wrap its `tracks` list as `{"schema": "jorah-video/music-lock@1", "tracks": [...]}` to make `config/video/music.lock` |
+| `music-rank TAKE_DIR` | measures (cached in `<root>/state/music-tracks/`) and ranks the shelf for `edit/music-brief.json` into `edit/music-candidates.json`; a `fake:` transcriber measures into a throwaway folder |
 
 Dry runs without a model: pass `--transcriber fake:<path.json>` to `prepare` or `run`. The real transcriber loads a local model directory only (default `/opt/jorah-tools/models/faster-whisper-large-v3`, CPU `int8`, never downloaded); `--model DIR` picks another.
 

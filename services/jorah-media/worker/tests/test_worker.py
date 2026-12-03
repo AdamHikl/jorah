@@ -34,6 +34,21 @@ def sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
+CREDIT = ('"Calm Piece" Kevin MacLeod (incompetech.com)\nLicensed under Creative Commons: By '
+          'Attribution 4.0 License\nhttp://creativecommons.org/licenses/by/4.0/')
+MUSIC_SHELF = [
+    {"sha256": sha(b"track a"), "file": "audio-library-no-attribution/calm/Quiet - Someone.mp3",
+     "title": "Quiet", "artist": "Someone", "licence": "audio-library-no-attribution",
+     "source": "YouTube Audio Library", "credit": None, "mood": "calm"},
+    {"sha256": sha(b"track b"), "file": "incompetech-cc-by-4/calm/Calm Piece - Kevin MacLeod.mp3",
+     "title": "Calm Piece", "artist": "Kevin MacLeod", "licence": "incompetech-cc-by-4",
+     "source": "incompetech.com", "credit": CREDIT, "mood": "calm"},
+    {"sha256": sha(b"track c"), "file": "audio-library-no-attribution/calm/Soft - Other.mp3",
+     "title": "Soft", "artist": "Other", "licence": "audio-library-no-attribution",
+     "source": "YouTube Audio Library", "credit": None, "mood": "calm"},
+]
+
+
 class FakeTools:
     """roughcut, the leak gate's `render` and jorah-graphics, as the worker calls them."""
 
@@ -47,6 +62,8 @@ class FakeTools:
         self.thumbnails = False      # graphics fails as if not installed
         self.thumb_leak = None       # the leak gate's verdict on the thumbnails' check clip
         self.overlays_applied = 0
+        self.music_candidates = 2    # how many shelf tracks music-rank lets through
+        self.seen_brief = None
 
     def __call__(self, argv, timeout, cwd=None):
         self.calls.append(argv)
@@ -72,6 +89,8 @@ class FakeTools:
             (edit / "phrases.json").write_text(json.dumps({"schema": sl.PHRASES_SCHEMA, "phrases": PHRASES}))
             (edit / "takes_packed.md").write_text("# Packed transcripts\n")
             return 0, json.dumps({"status": "needs_selection", "project": str(proj)}), "log\n"
+        if cmd == "music-rank":
+            return self.music_rank(edit)
         if self.run_code:
             return self.run_code, "", "EdlError: computed 40 s vs target 20 s"
         sel = (edit / "selection.json").read_bytes()
@@ -80,13 +99,57 @@ class FakeTools:
         final, srt = proj / "render" / "final.mp4", proj / "render" / "master.srt"
         final.write_bytes(b"video for " + sel)
         srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n")
-        (edit / "edl.json").write_text(json.dumps({"overlays": [{}] * self.overlays_applied}))
-        gates = [{"name": "duration", "status": "pass", "detail": ""},
+        edl = {"overlays": [{}] * self.overlays_applied}
+        cues = self.compile_music(edit)
+        if cues:
+            edl["music"] = cues
+        (edit / "edl.json").write_text(json.dumps(edl))
+        gates =[{"name": "duration", "status": "pass", "detail": ""},
                  {"name": "loudness", "status": "pass" if self.roughcut_ok else "fail", "detail": ""}]
         (proj / "evidence" / "gates.json").write_text(json.dumps(
             {"schema": "jorah-video/gates@1", "ok": self.roughcut_ok, "gates": gates}))
         return 0, json.dumps({"status": "done", "final": str(final), "srt": str(srt),
                               "gates_ok": self.roughcut_ok}), ""
+
+    def music_rank(self, edit):
+        """`jorah-roughcut music-rank`: self.music_candidates tracks pass, none of brief["avoid"]."""
+        brief = edit / "music-brief.json"
+        if not brief.is_file():
+            return 0, json.dumps({"status": "no_brief"}), ""
+        self.seen_brief = json.loads(brief.read_text())
+        shelf = [t for t in MUSIC_SHELF if t["sha256"] not in self.seen_brief["avoid"]]
+        cands = [dict(t, rank=i + 1) for i, t in enumerate(shelf[:self.music_candidates])]
+        rejected = {"vocals": 1, "recent": len(MUSIC_SHELF) - len(shelf)}
+        (edit / "music-candidates.json").write_text(json.dumps(
+            {"schema": "jorah-video/music-candidates@1", "rejected": rejected, "candidates": cands}))
+        return 0, "measuring 3 tracks\n" + json.dumps(
+            {"status": "ok", "candidates": len(cands), "rejected": rejected}), ""
+
+    def compile_music(self, edit):
+        """What roughcut's compile does with a brief: edit/music.json and the EDL's music slot."""
+        doc_path = edit / "music.json"
+        brief, cands = edit / "music-brief.json", edit / "music-candidates.json"
+        if not brief.is_file() or not cands.is_file():
+            doc_path.unlink(missing_ok=True)
+            return []
+        pick = json.loads(brief.read_text())["pick"]
+        cands = json.loads(cands.read_text())["candidates"]
+        if pick == "none" or pick > len(cands):
+            doc_path.write_text(json.dumps({"schema": "jorah-video/music@1", "pick": "none",
+                                            "track": None, "cues": [], "reason": "asked for no music"}))
+            return []
+        t = cands[pick - 1]
+        cues = [{"id": "intro", "start_s": 0.0, "end_s": 8.0, "track_in_s": 0.0, "fade_in_s": 1.0,
+                 "fade_out_s": 3.0, "anchor": {"chapter": 2}},
+                {"id": "outro", "start_s": 20.0, "end_s": 30.0, "track_in_s": 0.0, "fade_in_s": 2.0,
+                 "fade_out_s": 3.0, "anchor": {"last_s": 10}}]
+        track = {k: t[k] for k in ("sha256", "file", "title", "artist", "licence", "source", "credit")}
+        doc_path.write_text(json.dumps({"schema": "jorah-video/music@1", "pick": pick,
+                                        "track": dict(track, duration_s=120.0, loudness_i=-15.0),
+                                        "cues": cues, "reason": "rank 1"}))
+        return [{"id": c["id"], "track": t["sha256"], "file": t["file"], "start_s": c["start_s"],
+                 "end_s": c["end_s"], "track_in_s": 0.0, "fade_in_s": c["fade_in_s"],
+                 "fade_out_s": 3.0, "loudness_i": -15.0} for c in cues]
 
     def leakgate(self, argv):
         if argv[1] == "cleared":

@@ -551,12 +551,84 @@ def gate_content_and_sync(
     return content_gate, av_gate
 
 
+MUSIC_MIX_SCHEMA = "jorah-video/music-mix@1"
+
+
+MUSIC_DOC_SCHEMA = "jorah-video/music@1"
+_TRACK_FIELDS = ("file", "licence", "title", "artist", "source", "credit")
+
+
+def _music_doc_matches(cues: list, lock: dict, doc) -> str | None:
+    """edit/music.json's track must be the cues' track and say exactly what its lock record says
+    (licence, names, source, credit): the pack's credit comes from it. None when it does, else
+    the reason; "unknown" when there is no music doc to check."""
+    if doc is None:
+        return "unknown"
+    t = doc.get("track") if isinstance(doc, dict) and doc.get("schema") == MUSIC_DOC_SCHEMA else None
+    if not isinstance(t, dict) or any(not isinstance(c, dict) or c.get("track") != t.get("sha256") for c in cues):
+        return "edit/music.json and the EDL disagree"
+    rec = lock.get(t.get("sha256"))
+    if isinstance(rec, dict) and any(t.get(k) != rec.get(k) for k in _TRACK_FIELDS):
+        return "edit/music.json differs from the track's lock record"
+    return None
+
+
+def gate_music(edl: dict, lock: dict | None, mix, lock_error: str | None = None, doc=None) -> dict:
+    """Music cues need a licence record each, a music doc that matches it, mix evidence for each cue
+    and a linear normalise.
+
+    lock is None when no lock path was given (unknown); mix is the evidence doc or None; doc is
+    edit/music.json or None (unknown). A cue with no record, a doc that disagrees with the lock or
+    a dynamic normalise fails; anything missing is unknown.
+    """
+    cues = edl.get("music") or []
+    n = len(cues)
+    fails: list[str] = []
+    unknowns: list[str] = []
+    if lock_error is not None:
+        fails.append("the music lock can't be read")
+    elif lock is None:
+        unknowns.append("no music lock given")
+    else:
+        missing = sum(1 for c in cues if not isinstance(c, dict) or c.get("track") not in lock)
+        if missing:
+            fails.append(f"{missing} of {n} cues have no licence record")
+        why = _music_doc_matches(cues, lock, doc)
+        if why == "unknown":
+            unknowns.append("no music doc")
+        elif why is not None:
+            fails.append(why)
+    lra = None
+    if not isinstance(mix, dict) or mix.get("schema") != MUSIC_MIX_SCHEMA or not isinstance(mix.get("cues"), list):
+        unknowns.append("no mix evidence")
+    else:
+        if len(mix["cues"]) != n:
+            fails.append(f"mix evidence has {len(mix['cues'])} cues, the EDL {n}")
+        mixed = mix.get("mixed") if isinstance(mix.get("mixed"), dict) else {}
+        lra = mixed.get("input_lra")
+        norm = mix.get("normalization_type")
+        if norm == "dynamic":
+            fails.append("loudness normalise was dynamic")
+        elif norm is None:
+            unknowns.append("normalization type unknown")
+        elif norm != "linear":
+            fails.append("loudness normalise was not linear")
+    lra_txt = f"{float(lra):.1f} LU" if isinstance(lra, (int, float)) and not isinstance(lra, bool) else "unknown"
+    detail = f"{n} cues; mixed loudness range {lra_txt}"
+    if fails:
+        return _gate("music", "fail", f"{detail}; " + "; ".join(fails + unknowns))
+    if unknowns:
+        return _gate("music", UNKNOWN, f"{detail}; " + "; ".join(unknowns))
+    return _gate("music", "pass", detail)
+
+
 def evaluate(
     edl: dict,
     measurements: dict,
     words_by_clip: dict[str, list[dict]] | None = None,
     srt_text: str | None = None,
     retranscript_words: list[dict] | None = None,
+    music: dict | None = None,
 ) -> dict:
     """Evaluate all gates purely from measurements and EDL. `ok` is True iff every gate passes."""
     ffprobe_data = measurements.get("ffprobe", UNKNOWN)
@@ -588,6 +660,9 @@ def evaluate(
         content_gate,
         av_gate,
     ]
+    if edl.get("music"):
+        m = music or {}
+        gates.append(gate_music(edl, m.get("lock"), m.get("mix"), m.get("lock_error"), m.get("doc")))
     ok = all(g["status"] == "pass" for g in gates)
     return {"schema": "jorah-video/gates@1", "ok": ok, "gates": gates}
 
@@ -608,6 +683,25 @@ def _load_words_for_edl(project_dir: Path, edl: dict) -> dict[str, list[dict]] |
     return out
 
 
+def _music_inputs(proj: Path, music_lock) -> dict:
+    """The lock records and the mix evidence for gate_music; nothing is followed through a link."""
+    from .music import MusicError, load_lock  # noqa: PLC0415  (lazy: music imports gates lazily)
+
+    out: dict = {"lock": None, "mix": None, "lock_error": None, "doc": None}
+    if music_lock:
+        try:
+            out["lock"] = load_lock(music_lock)
+        except MusicError as e:
+            out["lock_error"] = str(e)
+    for key, path in (("mix", proj / "evidence" / "music-mix.json"), ("doc", proj / "edit" / "music.json")):
+        if path.is_file() and not path.is_symlink():
+            try:
+                out[key] = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                out[key] = None
+    return out
+
+
 def run_gates(
     final: str | Path,
     edl_path: str | Path,
@@ -619,6 +713,7 @@ def run_gates(
     retranscript_words: list[dict] | None = None,
     words_by_clip: dict[str, list[dict]] | None = None,
     srt_path: str | Path | None = None,
+    music_lock: str | Path | None = None,
 ) -> dict:
     """Measure `final`, evaluate all gates, and atomically write evidence/gates.json."""
     proj = Path(project_dir)
@@ -629,7 +724,10 @@ def run_gates(
     if decoder is None:
         decoder = ffmpeg_decoder(run, ffmpeg)
     meas = measure(run, ffmpeg, ffprobe, final, decoder=decoder)
-    report = evaluate(edl, meas, words_by_clip=words, srt_text=srt_text, retranscript_words=retranscript_words)
+    music = _music_inputs(proj, music_lock) if edl.get("music") else None
+    report = evaluate(
+        edl, meas, words_by_clip=words, srt_text=srt_text, retranscript_words=retranscript_words, music=music
+    )
     write_json_atomic(proj / "evidence" / "gates.json", report)
     return report
 
@@ -643,6 +741,7 @@ def main(argv=None) -> int:
     ap.add_argument("--srt", type=Path, default=None, help="Optional SRT path (default <project>/render/master.srt)")
     ap.add_argument("--ffmpeg", default="ffmpeg")
     ap.add_argument("--ffprobe", default="ffprobe")
+    ap.add_argument("--music-lock", type=Path, default=None, help="Music licence lock (needed when the EDL has music)")
     args = ap.parse_args(argv)
 
     retranscript = None
@@ -658,6 +757,7 @@ def main(argv=None) -> int:
         ffprobe=args.ffprobe,
         retranscript_words=retranscript,
         srt_path=args.srt,
+        music_lock=args.music_lock,
     )
     print(json.dumps(report, indent=1))
     return 0 if report["ok"] else 1

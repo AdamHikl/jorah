@@ -361,6 +361,18 @@ def compile_edl(
     }
 
 
+def phrase_starts(edl: dict) -> dict[str, float]:
+    """Kept phrase id -> its segment's start in output time, as chapters compute it (for music cues)."""
+    fps_val = float(Fraction(edl["fps"]))
+    out: dict[str, float] = {}
+    cursor = 0.0
+    for seg in edl.get("segments") or []:
+        for pid in seg.get("phrase_ids") or []:
+            out[pid] = round(cursor, 4)
+        cursor += (seg["out_frame"] - seg["in_frame"]) / fps_val
+    return out
+
+
 def write_edl(edit_dir: str | Path, edl: dict) -> Path:
     """Atomically write edit/edl.json."""
     out = Path(edit_dir) / "edl.json"

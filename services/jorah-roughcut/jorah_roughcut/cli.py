@@ -4,9 +4,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import compile_edl, drive as drive_mod, overlays as overlays_mod, export_otio, gates, render as render_mod, take as take_mod
+from . import music as music_mod, transcribe, write_json_atomic
 
 SYSTEM_CONFIG = Path("/etc/jorah-media/ingest.json")
 DEFAULT_ROOT = Path("/srv/jorah-media")
@@ -44,7 +47,7 @@ def _load_config(config_path: Path | None) -> dict:
     if path and path.is_file():
         raw = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
-            for key in ("root", "lut_path", "lut_sha256", "ffmpeg", "ffprobe", "graphics"):
+            for key in ("root", "lut_path", "lut_sha256", "ffmpeg", "ffprobe", "graphics", "music_lock", "music_dir"):
                 if key in raw:
                     cfg[key] = raw[key]
             if "proxy_encoder" in raw and "encoder" not in raw:
@@ -153,6 +156,7 @@ def _cmd_gates(args, cfg: dict) -> int:
         ffmpeg=cfg.get("ffmpeg", "ffmpeg"),
         ffprobe=cfg.get("ffprobe", "ffprobe"),
         retranscript_words=retranscript,
+        music_lock=cfg.get("music_lock"),
     )
     print(json.dumps(report, indent=1))
     return 0 if report["ok"] else 1
@@ -164,6 +168,80 @@ def _cmd_export(args, cfg: dict) -> int:
     edl = json.loads((proj / "edit" / "edl.json").read_text(encoding="utf-8"))
     otio_path, xml_path = export_otio.export(edl, take, proj)
     print(json.dumps({"otio": str(otio_path), "fcp7_xml": str(xml_path) if xml_path else None}, indent=1))
+    return 0
+
+
+def _cmd_music_scan(args, cfg: dict) -> int:
+    root = Path(args.root or cfg["root"])
+    out = Path(args.out) if args.out else root / "state" / "music-scan.json"
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    doc = music_mod.scan(cfg["music_dir"], today)
+    write_json_atomic(out, doc)
+    print(json.dumps({"status": "ok", "tracks": len(doc["tracks"]), "refused": len(doc["refused"]), "out": str(out)}))
+    return 0
+
+
+def _cmd_music_rank(args, cfg: dict) -> int:
+    proj = _resolve_project(args, cfg, args.take_dir)
+    brief_path = proj / "edit" / "music-brief.json"
+    if brief_path.is_symlink() or not brief_path.is_file():
+        if brief_path.is_symlink():
+            raise SystemExit("edit/music-brief.json is a link")
+        print(json.dumps({"status": "no_brief"}))
+        return 0
+    try:
+        raw = json.loads(brief_path.read_text(encoding="utf-8"))
+    except ValueError:
+        raise SystemExit("edit/music-brief.json is not valid JSON") from None
+    try:
+        brief = music_mod.check_brief(raw)
+        lock = music_mod.load_lock(cfg.get("music_lock"))
+    except music_mod.MusicError as e:
+        print(json.dumps({"status": "error", "reason": str(e)}))
+        print(f"music-rank: {e}", file=sys.stderr)  # the worker reads stderr on a nonzero exit
+        return 1
+    cache_dir = Path(args.root or cfg["root"]) / "state" / "music-tracks"
+    dry_run = None
+    if str(getattr(args, "transcriber", "") or "").startswith("fake:"):
+        # A fixed transcript says nothing about a track's vocals: a dry run measures into a
+        # throwaway folder and never writes the shared cache that real runs trust.
+        dry_run = tempfile.TemporaryDirectory(prefix="music-rank-dry-")
+        cache_dir = Path(dry_run.name)
+    try:
+        return _rank_into(args, cfg, proj, brief, lock, cache_dir)
+    finally:
+        if dry_run is not None:
+            dry_run.cleanup()
+
+
+def _rank_into(args, cfg: dict, proj: Path, brief: dict, lock: dict, cache_dir: Path) -> int:
+    ffmpeg = cfg.get("ffmpeg", "ffmpeg")
+    deps = _build_deps(args, cfg)
+    built: list = []  # the transcriber, built once and only when a track still needs vocals measured
+
+    def transcriber():
+        if not built:
+            t = deps.transcriber
+            if t is None:
+                try:
+                    t = transcribe.FasterWhisperTranscriber(model=getattr(args, "model", None))
+                except transcribe.TranscribeError as e:
+                    print(f"vocals left unknown: {e}", file=sys.stderr)
+                    t = None
+            built.append(t)
+        return built[0]
+
+    def measure(path, sha256):
+        cached = music_mod._cached(cache_dir / f"{sha256}.json", sha256)
+        needs_vocals = cached is None or cached.get("vocals") is None
+        return music_mod.measure_track(
+            path, sha256, run=None, ffmpeg=ffmpeg,
+            transcriber=transcriber() if needs_vocals else None, cache_dir=cache_dir,
+        )
+
+    doc = music_mod.rank(brief, lock, cfg["music_dir"], measure)
+    write_json_atomic(proj / "edit" / "music-candidates.json", doc)
+    print(json.dumps({"status": "ok", "candidates": len(doc["candidates"]), "rejected": doc["rejected"]}))
     return 0
 
 
@@ -194,6 +272,8 @@ def _add_common(p: argparse.ArgumentParser, suppress: bool = False) -> None:
     p.add_argument("--encoder", default=d)
     p.add_argument("--lut-path", default=d)
     p.add_argument("--lut-sha256", default=d)
+    p.add_argument("--music-lock", default=d, help="Music licence lock (default none: no records)")
+    p.add_argument("--music-dir", default=d, help="Music shelf (default <root>/music)")
 
 
 def main(argv=None) -> int:
@@ -220,16 +300,33 @@ def main(argv=None) -> int:
     gp.add_argument("edl", type=Path, nargs="?", default=None)
     gp.add_argument("--retranscript", type=Path, default=None)
 
+    msp = sub.add_parser("music-scan", help="Propose licence records for the music shelf")
+    _add_common(msp, suppress=True)
+    msp.add_argument("--out", type=Path, default=None, help="Output (default <root>/state/music-scan.json)")
+
+    mrp = sub.add_parser("music-rank", help="Measure and rank the shelf for edit/music-brief.json")
+    _add_common(mrp, suppress=True)
+    mrp.add_argument("take_dir", type=Path, help="Spooled take directory")
+    mrp.add_argument("--transcriber", default="faster-whisper", help="'faster-whisper' or 'fake:<path.json>'")
+    mrp.add_argument("--model", default=None, help="faster-whisper model directory")
+    mrp.add_argument("--language", default=None, help="Accepted for the worker's shared roughcut_args; unused")
+
     stp = sub.add_parser("status")
     _add_common(stp, suppress=True)
     stp.add_argument("--json", action="store_true")
 
     args = ap.parse_args(argv)
     cfg = _load_config(args.config)
-    for k, attr in (("ffmpeg", "ffmpeg"), ("ffprobe", "ffprobe"), ("encoder", "encoder"), ("lut_path", "lut_path"), ("lut_sha256", "lut_sha256")):
+    for k, attr in (
+        ("ffmpeg", "ffmpeg"), ("ffprobe", "ffprobe"), ("encoder", "encoder"), ("lut_path", "lut_path"),
+        ("lut_sha256", "lut_sha256"), ("music_lock", "music_lock"), ("music_dir", "music_dir"),
+    ):
         val = getattr(args, attr, None)
         if val is not None:
             cfg[k] = val
+    cfg.setdefault("music_lock", None)
+    if not cfg.get("music_dir"):
+        cfg["music_dir"] = str(Path(getattr(args, "root", None) or cfg["root"]) / "music")
 
     handlers = {
         "prepare": _cmd_prepare,
@@ -239,6 +336,8 @@ def main(argv=None) -> int:
         "gates": _cmd_gates,
         "export": _cmd_export,
         "status": _cmd_status,
+        "music-scan": _cmd_music_scan,
+        "music-rank": _cmd_music_rank,
     }
     return handlers[args.cmd](args, cfg)
 

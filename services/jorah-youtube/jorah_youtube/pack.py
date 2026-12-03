@@ -9,6 +9,11 @@ inside the render folder, so the model can't point the pack at any other file.
 
 A pack holds the final file, titles.txt (3 options), description.txt with chapters, tags.txt,
 captions.srt, thumbnail-1..3, disclosure-checklist.md and pack.json (sizes and sha256 of each).
+
+Music (ADR 0016): when the render folder holds the worker's music record (`music.json`,
+`jorah-media/render-music@1`), the pack adds music.txt (each track's title, artist, licence, source
+and sha256, the proof for a claim), the Creative Commons credit in the description, a checklist
+line or two and a "music" list in pack.json. With no record the pack is exactly what it was.
 """
 import datetime as dt
 import hashlib
@@ -48,6 +53,16 @@ Pack {name}, built {built}. Leak gate passed for sha256 {sha12}.
 - [ ] Subtitles: upload captions.srt (English). Thumbnail: one of thumbnail-1..3.
 - [ ] Nothing in the description links to a private page, an IP address or the tailnet.
 """
+MUSIC_SCHEMA = "jorah-media/render-music@1"   # the worker's publish writes it (ADR 0016)
+MUSIC_MAX = 256 * 1024
+MUSIC_SOURCES = {"audio-library-no-attribution": "YouTube Audio Library", "incompetech-cc-by-4": "incompetech.com"}
+CC_BY = "incompetech-cc-by-4"
+CC_BY_URL = "creativecommons.org/licenses/by/4.0"
+SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
+MUSIC_EDITED = "Edited: trimmed, faded and mixed under narration."
+CHECK_MUSIC = "- [ ] Music: {n} track(s), listed in music.txt. I listened to the start and the end.\n"
+CHECK_CC = ("- [ ] A Creative Commons track is in this video: check Studio for a copyright claim within 5 days"
+            " of uploading (a dispute filed in that time keeps the revenue held).\n")
 
 
 class PackRefused(Exception):
@@ -178,6 +193,127 @@ def check_thumbnail(path):
     raise PackRefused(f"thumbnail {path.name} must be a JPEG or PNG")
 
 
+def _plain(value, cap):
+    """A one-line text field from the music record: 1-cap characters, no control characters, no < or >."""
+    return (isinstance(value, str) and 0 < len(value) <= cap and value.strip() == value
+            and not any(ord(ch) < 32 or ch in "<>\x7f" for ch in value))
+
+
+def cc_by_credit(title, artist):
+    """The exact credit the lock rule builds for a CC BY track (roughcut music.credit_for)."""
+    return (f"\"{title}\" {artist} (incompetech.com)\n"
+            "Licensed under Creative Commons: By Attribution 4.0 License\n"
+            f"http://{CC_BY_URL}/")
+
+
+def _credit_ok(track):
+    """A CC BY credit must be exactly the lock rule's three lines for this title and artist."""
+    credit = track["credit"]
+    if not isinstance(credit, str) or len(credit) > 1000 or "<" in credit or ">" in credit:
+        return False
+    return credit == cc_by_credit(track["title"], track["artist"])
+
+
+def music_record(folder):
+    """renders/<take>/music.json → None when there is none (or it lists no track), else the tracks.
+    Raises PackRefused with a fixed reason for anything else; no link is followed."""
+    path = folder / "music.json"
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise PackRefused("music.json can't be read") from None
+    if not stat.S_ISREG(info.st_mode):
+        raise PackRefused("music.json isn't a regular file")
+    if info.st_size > MUSIC_MAX:
+        raise PackRefused("music.json is over 256 KB")
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as f:
+            raw = f.read(MUSIC_MAX + 1)
+        if len(raw) > MUSIC_MAX:
+            raise PackRefused("music.json is over 256 KB")
+        record = json.loads(raw.decode("utf-8"))
+    except PackRefused:
+        raise
+    except (OSError, ValueError, UnicodeDecodeError):
+        raise PackRefused("music.json can't be read") from None
+    if not isinstance(record, dict) or record.get("schema") != MUSIC_SCHEMA:
+        raise PackRefused("music.json isn't a render music record")
+    tracks, cues = record.get("tracks"), record.get("cues")
+    if not isinstance(tracks, list) or not isinstance(cues, list) or len(tracks) > 50:
+        raise PackRefused("music.json isn't a render music record")
+    out, seen = [], set()
+    for t in tracks:
+        if not isinstance(t, dict) or not all(k in t for k in ("sha256", "title", "artist", "licence", "source", "credit", "file")):
+            raise PackRefused("music.json: a track is malformed")
+        if t["licence"] not in MUSIC_SOURCES:
+            raise PackRefused("music.json: a track has an unknown licence")
+        if (not isinstance(t["sha256"], str) or not SHA256.match(t["sha256"]) or not _plain(t["title"], 200)
+                or not _plain(t["artist"], 200) or t["source"] != MUSIC_SOURCES[t["licence"]]
+                or not isinstance(t["file"], str)):
+            raise PackRefused("music.json: a track is malformed")
+        if t["licence"] == CC_BY:
+            if not _credit_ok(t):
+                raise PackRefused("music.json: a Creative Commons track has no valid credit")
+        elif t["credit"] is not None:
+            raise PackRefused("music.json: a no-attribution track has a credit")
+        if t["sha256"] in seen:
+            raise PackRefused("music.json lists a track twice")
+        seen.add(t["sha256"])
+        out.append({k: t[k] for k in ("sha256", "title", "artist", "licence", "source", "credit")})
+    return out or None
+
+
+def music_claim(folder):
+    """What the worker's render.json says about music: None when it says nothing (every render
+    without music, and renders from before music), else its {"cues", "record", "sha256"}.
+    A missing render.json says nothing, as before music. One that is a link, not a regular file,
+    over 256 KB or can't be parsed is refused: unknown is never "no music"."""
+    path = folder / "render.json"
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise PackRefused("render.json can't be read") from None
+    if not stat.S_ISREG(info.st_mode):
+        raise PackRefused("render.json isn't a regular file")
+    if info.st_size > MUSIC_MAX:
+        raise PackRefused("render.json is over 256 KB")
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as f:
+            doc = json.loads(f.read(MUSIC_MAX + 1).decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        raise PackRefused("render.json can't be read") from None
+    if not isinstance(doc, dict) or "music" not in doc:
+        return None
+    claim = doc["music"]
+    if not isinstance(claim, dict) or not isinstance(claim.get("sha256"), str) or not SHA256.match(claim["sha256"]):
+        raise PackRefused("render.json says the video has music but its record is malformed")
+    return claim
+
+
+def check_music_claim(folder, tracks):
+    """A render whose render.json says it has music needs the very music.json it named."""
+    claim = music_claim(folder)
+    if claim is None:
+        return
+    if not tracks:
+        raise PackRefused("render.json says the video has music but music.json is missing")
+    if sha256_of(folder / "music.json") != claim["sha256"]:
+        raise PackRefused("music.json changed after the render")
+
+
+def music_text(tracks):
+    """music.txt: one block per track, what Adam shows if a claim arrives."""
+    blocks = [f"Title: {t['title']}\nArtist: {t['artist']}\nLicence: {t['licence']}\nSource: {t['source']}\nsha256: {t['sha256']}\n"
+              for t in tracks]
+    return "\n".join(blocks)
+
+
 def build(spec, renders_dir, outbox_dir, now=None):
     """Checks everything first, writes into a hidden .partial folder, then renames it into place.
     Returns the result dict; raises PackRefused with a reason that holds no file contents."""
@@ -211,8 +347,14 @@ def build(spec, renders_dir, outbox_dir, now=None):
     desc = re.sub(r"\n{3,}", "\n\n", desc.replace("\r\n", "\n")).strip()
     chapters = check_chapters(spec.get("chapters"))
     full_desc = desc + "\n\nChapters\n" + "\n".join(f"{fmt_time(at)} {t}" for at, t in chapters) + "\n"
+    music = music_record(folder)
+    check_music_claim(folder, music)
+    credited = [t for t in music or () if t["credit"] is not None]
+    for t in credited:
+        full_desc += "\nMusic\n" + t["credit"] + "\n" + MUSIC_EDITED + "\n"
     if len(full_desc.encode("utf-8")) > 5000:
-        raise PackRefused("description with chapters is over YouTube's 5000 bytes")
+        raise PackRefused("description with chapters and the music credit is over YouTube's 5000 bytes" if credited
+                          else "description with chapters is over YouTube's 5000 bytes")
     tags = spec.get("tags")
     if not isinstance(tags, list) or not tags:
         raise PackRefused("tags: a list of at least one")
@@ -256,16 +398,25 @@ def build(spec, renders_dir, outbox_dir, now=None):
         shutil.copyfile(captions, partial / "captions.srt")
         for i, (p, ext) in enumerate(thumbs, 1):
             shutil.copyfile(p, partial / f"thumbnail-{i}{ext}")
-        (partial / "disclosure-checklist.md").write_text(CHECKLIST.format(name=name, built=now.strftime("%Y-%m-%d %H:%M UTC"), sha12=video_sha[:12]), encoding="utf-8")
+        checklist = CHECKLIST.format(name=name, built=now.strftime("%Y-%m-%d %H:%M UTC"), sha12=video_sha[:12])
+        if music:
+            checklist += CHECK_MUSIC.format(n=len(music)) + (CHECK_CC if credited else "")
+            (partial / "music.txt").write_text(music_text(music), encoding="utf-8")
+        (partial / "disclosure-checklist.md").write_text(checklist, encoding="utf-8")
         listing = []
         for f in sorted(partial.iterdir()):
             listing.append({"name": f.name, "bytes": f.stat().st_size, "sha256": files.get(f.name) or sha256_of(f)})
         manifest = {"v": 1, "pack": name, "built": now.isoformat(timespec="seconds"), "render": render,
                     "leak_gate": {"status": "pass", "sha256": video_sha}, "caption_cues": cues, "chapters": len(chapters), "files": listing}
+        if music:
+            manifest["music"] = [{k: t[k] for k in ("title", "artist", "licence", "sha256")} for t in music]
         (partial / "pack.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
         os.rename(partial, final)
     except BaseException:
         shutil.rmtree(partial, ignore_errors=True)
         raise
-    return {"status": "ok", "pack": name, "files": [f["name"] for f in listing] + ["pack.json"], "caption_cues": cues,
-            "chapters": len(chapters), "video_sha256": video_sha}
+    result = {"status": "ok", "pack": name, "files": [f["name"] for f in listing] + ["pack.json"], "caption_cues": cues,
+              "chapters": len(chapters), "video_sha256": video_sha}
+    if music:
+        result["music"] = len(music)
+    return result

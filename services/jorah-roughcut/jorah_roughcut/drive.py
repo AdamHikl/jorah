@@ -11,6 +11,7 @@ from typing import Any
 
 from . import default_run, sha256_file, sha256_json, write_json_atomic
 from . import compile_edl, export_otio, overlays as overlays_mod, gates, pack, render as render_mod, silence, take as take_mod, transcribe
+from . import music as music_mod
 
 STAGES = (
     "take",
@@ -148,6 +149,44 @@ def _shift_silences_to_clip(silences: list[dict], offset_s: float, duration_s: f
         if e > s:
             shifted.append({"start": round(s, 6), "end": round(e, 6)})
     return shifted
+
+
+def _read_json_file(path: Path):
+    """A regular file's JSON (never through a link); None when absent. MusicError when unreadable."""
+    if not path.exists() and not path.is_symlink():
+        return None
+    if path.is_symlink() or not path.is_file():
+        raise music_mod.MusicError(f"{path.name} is not a regular file")
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise music_mod.MusicError(f"{path.name} is not valid JSON") from None
+
+
+def _load_music(edit_dir: Path) -> tuple[dict | None, dict | None]:
+    """(checked brief, candidates) from edit/; (None, None) without a brief, candidates None without a file."""
+    raw = _read_json_file(edit_dir / "music-brief.json")
+    if raw is None:
+        return None, None
+    brief = music_mod.check_brief(raw)
+    candidates = _read_json_file(edit_dir / "music-candidates.json")
+    if candidates is not None and (
+        not isinstance(candidates, dict)
+        or candidates.get("schema") != music_mod.SCHEMA_CANDIDATES
+        or not isinstance(candidates.get("candidates"), list)
+    ):
+        raise music_mod.MusicError("music-candidates.json has the wrong schema")
+    return brief, candidates
+
+
+def _lock_sha(lock_path) -> str:
+    """sha256 of the music lock file, or "none" when there is no regular file."""
+    if not lock_path:
+        return "none"
+    p = Path(lock_path)
+    if p.is_symlink() or not p.is_file():
+        return "none"
+    return sha256_file(p)
 
 
 def _retranscribe_final(proj: Path, final_path: Path, deps: Deps, run_fn) -> list[dict] | None:
@@ -335,8 +374,15 @@ def drive(
         # overlays.json, its script and assets; absent leaves the hash as it was before overlays existed
         ovl_doc, ovl_script, ovl_assets, ovl_fp = overlays_mod.load(proj / "edit")
         compile_key = ["compile", select_hash, ov_sha] + ([["overlays", ovl_fp]] if ovl_fp != "none" else [])
+        # music brief and candidates; absent leaves the hash as it was before music existed
+        brief, candidates = _load_music(proj / "edit")
+        if brief is not None:
+            compile_key.append(["music", music_mod.fingerprint(brief, candidates)])
         compile_hash = sha256_json(compile_key)
         edl_path = proj / "edit" / "edl.json"
+        music_doc_path = proj / "edit" / "music.json"
+        if brief is None:
+            music_doc_path.unlink(missing_ok=True)
         if not _stage_fresh(state, "compile", compile_hash, invalidated):
             invalidated = True
             selection = json.loads(selection_path.read_text(encoding="utf-8"))
@@ -352,8 +398,14 @@ def drive(
                 script_text=ovl_script,
                 assets=ovl_assets,
             )
+            compile_outputs = [edl_path]
+            if brief is not None:
+                music_doc = music_mod.build_music(edl, brief, candidates, compile_edl.phrase_starts(edl))
+                edl["music"] = music_mod.edl_cues(music_doc)
+                write_json_atomic(music_doc_path, music_doc)
+                compile_outputs.append(music_doc_path)
             compile_edl.write_edl(proj / "edit", edl)
-            _record_stage(state_path, state, "compile", compile_hash, [edl_path])
+            _record_stage(state_path, state, "compile", compile_hash, compile_outputs)
         else:
             edl = json.loads(edl_path.read_text(encoding="utf-8"))
         if stop_after == "compile":
@@ -368,6 +420,10 @@ def drive(
         render_key = ["render", compile_hash, cfg.get("encoder", "h264_nvenc"), cfg.get("lut_path"), lut_sha_cfg]
         if edl.get("overlays"):
             render_key.append(["graphics", render_mod.graphics_fingerprint(cfg, run_fn, edl)])
+        if edl.get("music"):
+            render_key.append(
+                ["music", _lock_sha(cfg.get("music_lock")), music_mod.UNDER_VOICE_DB, music_mod.ALONE_DB, music_mod.DUCK]
+            )
         render_hash = sha256_json(render_key)
         final_path = proj / "render" / "final.mp4"
         srt_path = proj / "render" / "master.srt"
@@ -401,6 +457,7 @@ def drive(
                 retranscript_words=retranscript,
                 words_by_clip=words_by_clip,
                 srt_path=srt_path,
+                music_lock=cfg.get("music_lock"),
             )
             _record_stage(state_path, state, "gates", gates_hash, [gates_path])
         else:

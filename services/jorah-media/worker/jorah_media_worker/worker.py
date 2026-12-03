@@ -5,13 +5,22 @@ For each take in /srv/jorah-media/spool whose take.json says `ready`, oldest fir
 1. transcribe: `jorah-roughcut prepare` (audio, silences, transcript, phrases, takes_packed.md)
 2. cut: Jorah's selection from requests/<take>/selection.json if there is one, checked and
    normalised; else the default cut (selection.py). Written to projects/<take>/edit/selection.json.
+2a. music, only when requests/<take>/music.json exists (ADR 0016), reported under the stage `cut`
+   with messages that start with "music: " (the installed readers know no other stage names): the
+   brief and the optional music-pick.json checked (music.py; a bad one stops the take at `cut`,
+   never a fallback), written with the avoid list (tracks of the last 2 published videos) to
+   edit/music-brief.json, then `jorah-roughcut music-rank` writes edit/music-candidates.json. The
+   avoid list is frozen per take while the brief is unchanged (a new pick alone keeps it), so a
+   re-run after newer videos were published never swaps the track of a watched video. No candidate
+   is not a stop: the render goes on without music. Without a brief, both files are removed.
 3. render: `jorah-roughcut run` (compile, 4K render, roughcut's own gates, OTIO). Any roughcut gate
    that is not `pass` stops the take here.
 4. leak gate: `jorah-leakgate render` on the final file and its transcript. Anything but `pass`
    (a hit, or `unknown`, e.g. while the denylist is empty) stops the take here. Nothing works
    around it.
 5. publish: renders/<take>/ with master.mp4, master.srt, gates.json (the leak gate's record),
-   roughcut-gates.json, render.json, and thumbnail-1..3.jpg when edit/thumbnail.json exists, #28's
+   roughcut-gates.json, render.json, music.json when edit/music.json has a cue (the records of
+   the tracks used, for the pack's credits), and thumbnail-1..3.jpg when edit/thumbnail.json exists, #28's
    `jorah-graphics thumbnails` made them and the leak gate passed their check clip (otherwise the
    render records them as missing or blocked); built in a hidden folder, checked with
    `jorah-leakgate cleared`, then renamed into place.
@@ -22,7 +31,8 @@ a failure as `failed`: never as ready.
 
 It resumes after a kill: roughcut caches each stage by input hash, half-built render folders are
 removed at start, and a take whose inputs (take, cut request, overrides, overlays, thumbnail
-spec, leak gate config) are unchanged since it finished is not run again."""
+spec, leak gate config; and with a music brief, the brief, the pick and the music lock) are
+unchanged since it finished is not run again."""
 import errno
 import hashlib
 import json
@@ -33,6 +43,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from . import music as mu
 from . import selection as sl
 
 SCHEMA = "jorah-media/worker@1"
@@ -51,6 +62,8 @@ DEFAULTS = {
     "leakgate": ["/usr/bin/python3", "-I", "/opt/jorah/services/jorah-leakgate/bin/jorah-leakgate"],
     "graphics": ["/opt/jorah-tools/graphics/bin/jorah-graphics"],   # #28's wrapper
     "ffmpeg": "/usr/bin/ffmpeg",
+    # The reviewed music licence records, passed to every roughcut call. A missing file means none.
+    "music_lock": "/opt/jorah/config/video/music.lock",
     "poll_s": 15,
     "auto_cut": True,
     # Only the modification times of these feed a take's inputs, so filling the denylist re-runs
@@ -75,6 +88,8 @@ def load_config(path=None):
     for k in ("roughcut", "roughcut_args", "leakgate", "graphics", "gate_watch"):
         if not isinstance(cfg[k], list) or not all(isinstance(x, str) for x in cfg[k]):
             raise ValueError(f"{k} must be a list of strings")
+    if not isinstance(cfg["music_lock"], str) or not cfg["music_lock"]:
+        raise ValueError("music_lock must be a path")
     return cfg
 
 
@@ -115,7 +130,7 @@ def read_json(path):
         return None
 
 
-def read_request(path):
+def read_request(path, what="the cut request"):
     """Jorah's request file: a regular file, not a link, at most 256 KB of JSON."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -123,16 +138,16 @@ def read_request(path):
         return None
     except OSError as e:
         if e.errno == errno.ELOOP:
-            raise sl.SelectionError("the cut request is a link; it is ignored") from None
-        raise sl.SelectionError("the cut request can't be read") from None
+            raise sl.SelectionError(f"{what} is a link; it is ignored") from None
+        raise sl.SelectionError(f"{what} can't be read") from None
     with os.fdopen(fd, "rb") as f:
         st = os.fstat(f.fileno())
         if not (st.st_mode & 0o170000 == 0o100000) or st.st_size > sl.MAX_REQUEST_BYTES:
-            raise sl.SelectionError("the cut request is not a small regular file")
+            raise sl.SelectionError(f"{what} is not a small regular file")
         try:
             return json.loads(f.read().decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
-            raise sl.SelectionError("the cut request is not JSON") from None
+            raise sl.SelectionError(f"{what} is not JSON") from None
 
 
 def _num(v):
@@ -281,12 +296,21 @@ class Worker:
                 watch[p] = os.stat(p).st_mtime_ns
             except OSError:
                 watch[p] = None
-        return {"take": sha_or_none(self.spool / slug / "take.json"),
-                "request": sha_or_none(req / "selection.json"),
-                "overrides": sha_or_none(proj / "edit" / "overrides.json"),
-                "overlays": sha_or_none(proj / "edit" / "overlays.json"),
-                "thumbnail": sha_or_none(proj / "edit" / "thumbnail.json"),
-                "gate_watch": watch}
+        out = {"take": sha_or_none(self.spool / slug / "take.json"),
+               "request": sha_or_none(req / "selection.json"),
+               "overrides": sha_or_none(proj / "edit" / "overrides.json"),
+               "overlays": sha_or_none(proj / "edit" / "overlays.json"),
+               "thumbnail": sha_or_none(proj / "edit" / "thumbnail.json"),
+               "gate_watch": watch}
+        if self.has_music_brief(slug):          # absent keys: a take without a brief is as before
+            out.update(music=sha_or_none(req / "music.json"),
+                       music_pick=sha_or_none(req / "music-pick.json"),
+                       music_lock=sha_or_none(self.cfg.get("music_lock") or DEFAULTS["music_lock"]))
+        return out
+
+    def has_music_brief(self, slug):
+        """requests/<take>/music.json is there (a link counts, so the music step refuses it)."""
+        return os.path.lexists(self.requests / slug / "music.json")
 
     def step(self, slug):
         rec = self.state["takes"].get(slug, {})
@@ -323,8 +347,13 @@ class Worker:
                       retry_at=self.clock() + self.cfg["retry_after_s"] if left else None)
 
     def roughcut(self, cmd, slug, stage):
+        # --music-lock only with a brief: a take without one gets the argv it had before music,
+        # so a worker installed ahead of a roughcut without music options still runs it
+        lock = (["--music-lock", self.cfg.get("music_lock") or DEFAULTS["music_lock"]]
+                if self.has_music_brief(slug) else [])
         argv = list(self.cfg["roughcut"]) + [cmd, "--root", str(self.root), "--slug", slug,
-                                             *self.cfg["roughcut_args"], str(self.spool / slug)]
+                                             *self.cfg["roughcut_args"], *lock,
+                                             str(self.spool / slug)]
         code, out, err = self.run_cmd(argv, self.cfg["run_timeout_s"], cwd=str(self.root / "state"))
         if code != 0:
             raise Fail(stage, f"roughcut {cmd}: {clean_line(err)}")
@@ -348,6 +377,9 @@ class Worker:
         # 2. cut
         cut = self.choose_cut(slug, proj)
         self.mark(slug, "cut", "working", f"{cut['source']} cut, about {cut['seconds']:.0f} s", cut=cut)
+
+        # 2a. music, only with a brief
+        self.choose_music(slug, proj)
 
         # 3. render (roughcut's own gates included)
         self.mark(slug, "render", "working", "4K render and roughcut's checks")
@@ -410,6 +442,54 @@ class Worker:
                 "phrases": sum(len(s["phrase_ids"]) for s in sel["segments"]),
                 "of_phrases": len(phrases), "seconds": sel["target_seconds"]}
 
+    def choose_music(self, slug, proj):
+        """With requests/<take>/music.json: check it and the pick, write edit/music-brief.json with
+        the avoid list, and let roughcut rank the shelf. A request that can't be used stops the
+        take. Without one: no brief and no candidates are left in edit/, so the render has no music."""
+        edit, req_dir = proj / "edit", self.requests / slug
+        rec = self.state["takes"][slug]
+        if not self.has_music_brief(slug):
+            for name in ("music-brief.json", "music-candidates.json"):
+                (edit / name).unlink(missing_ok=True)
+            rec.pop("music", None)
+            return None
+        try:
+            if req_dir.is_symlink():
+                raise mu.MusicError("the request folder is a link; it is ignored")
+            brief = read_request(req_dir / "music.json", "the music brief request")
+            pick = read_request(req_dir / "music-pick.json", "the music pick request")
+            checked = mu.check_request(brief, pick)
+        except (sl.SelectionError, mu.MusicError) as e:
+            raise Stop("cut", f"the music brief can't be used: {e}") from None
+        # The avoid list is frozen per take while the brief is unchanged: it feeds the compile key,
+        # so a re-run after newer videos were published must not swap a watched video's track.
+        frozen = mu.frozen_avoid(edit / "music-brief.json", checked)
+        checked["avoid"] = frozen if frozen is not None else mu.recent_hashes(self.renders, slug)
+        if read_json(edit / "music-brief.json") != checked:
+            write_json(edit / "music-brief.json", checked)
+        self.mark(slug, "cut", "working", f"music: ranking the shelf for a {checked['mood']} track")
+        try:
+            res = self.roughcut("music-rank", slug, "cut")
+        except Fail as e:
+            raise Fail("cut", f"music: {e.message}"[:300]) from None
+        n, rejected = res.get("candidates"), res.get("rejected")
+        if res.get("status") != "ok" or not isinstance(n, int) or isinstance(n, bool) or not 0 <= n <= 5:
+            raise Fail("cut", f"music: roughcut music-rank ended as {str(res.get('status'))[:30]}")
+        rejected = {str(k)[:30]: v for k, v in (rejected or {}).items()
+                    if isinstance(v, int) and not isinstance(v, bool)} if isinstance(rejected, dict) else {}
+        p = checked["pick"]
+        rec["music"] = {"candidates": n, "pick": p, "rejected": dict(list(sorted(rejected.items()))[:12])}
+        if p == "none":
+            msg = "music: none, as asked"
+        elif n == 0:
+            msg = "music: no track passed the checks; the render goes on without music"
+        elif p > n:
+            msg = f"music: pick {p} of {n} candidates; the render goes on without music"
+        else:
+            msg = f"music: {n} candidates, pick {p}"
+        self.mark(slug, "cut", "working", msg)
+        return rec["music"]
+
     def leak_gate(self, proj, final, srt, name="leak-gate.json"):
         out = proj / "evidence" / name
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -468,6 +548,25 @@ class Worker:
         write_json(folder / "thumbnails-gates.json", rec)
         return {"status": "present", "files": names, "sha256": files, "leak_gate": "pass"}
 
+    def music_record(self, slug, proj, edl, folder):
+        """renders/<take>/music.json when edit/music.json has a cue; nothing otherwise. The EDL's
+        music slot must agree with it: a video with music never goes out without its records. An
+        EDL with no music (what was rendered) writes nothing, whatever a stale edit/music.json says."""
+        edl_music = (edl.get("music") if isinstance(edl, dict) else None) or []
+        if not edl_music:
+            return 0
+        try:
+            rec = mu.render_record(slug, read_json(proj / "edit" / "music.json"))
+        except mu.MusicError as e:
+            raise Stop("publish", f"the music can't be recorded: {e}") from None
+        n = len(rec["cues"]) if rec else 0
+        if not isinstance(edl_music, list) or len(edl_music) != n or any(
+                not isinstance(c, dict) or c.get("track") != rec["tracks"][0]["sha256"] for c in edl_music):
+            raise Stop("publish", "the music can't be recorded: edit/music.json and the EDL disagree")
+        if rec:
+            write_json(folder / "music.json", rec)
+        return n
+
     def publish(self, slug, proj, final, srt, leak, cut):
         if not self.renders.is_dir():
             raise Fail("publish", "the renders folder is missing (run the install's worker part)")
@@ -491,14 +590,24 @@ class Worker:
             if rg is not None:
                 write_json(partial / "roughcut-gates.json", rg)
             thumbs = self.thumbnails(proj, partial, master)
-            edl = read_json(proj / "edit" / "edl.json") or {}
-            overlays = {"file": "present" if (proj / "edit" / "overlays.json").is_file() else "absent",
+            edl = read_json(proj / "edit" / "edl.json")
+            if not isinstance(edl, dict) and self.has_music_brief(slug):
+                # With a brief the render may have music: an unreadable EDL is unknown, never "no music".
+                raise Stop("publish", "the music can't be recorded: edit/edl.json can't be read")
+            edl = edl or {}
+            music_cues = self.music_record(slug, proj, edl, partial)
+            overlays ={"file": "present" if (proj / "edit" / "overlays.json").is_file() else "absent",
                         "applied": len(edl.get("overlays") or [])}
             render = {"schema": RENDER_SCHEMA, "take": slug, "folder": f"renders/{slug}",
                       "video": "master.mp4", "captions": "master.srt", "sha256": master_sha,
                       "duration_s": leak.get("render", {}).get("duration_s"), "cut": cut,
                       "leak_gate": "pass", "thumbnails": thumbs, "overlays": overlays,
                       "created_at": now_iso(self.clock())}
+            if music_cues:
+                # Only with music, so a render without it keeps today's render.json. The pack
+                # refuses when this says music but music.json is gone or changed.
+                render["music"] = {"cues": music_cues, "record": "music.json",
+                                   "sha256": sha256_file(partial / "music.json")}
             write_json(partial / "render.json", render)
             argv = list(self.cfg["leakgate"]) + ["cleared", str(partial / "gates.json"), str(master)]
             code, out, err = self.run_cmd(argv, 3600, cwd=str(self.root / "state"))

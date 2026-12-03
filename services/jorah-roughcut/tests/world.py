@@ -197,8 +197,10 @@ class FakeRunner:
         freeze_stderr: str = "",
         width: int = 3840,
         height: int = 2160,
+        normalization_type: str | None = "Linear",
     ) -> None:
         self.cmds: list[list[str]] = []
+        self.normalization_type = normalization_type
         self.width, self.height = width, height
         self.duration_s = duration_s
         self.fps = fps
@@ -262,16 +264,21 @@ class FakeRunner:
             return subprocess.CompletedProcess(cmd, 0, b"", self.freeze_stderr.encode("utf-8"))
 
         if "loudnorm=" in joined and "print_format=json" in joined:
-            ln_json = json.dumps(
-                {
-                    "input_i": "-18.20",
-                    "input_tp": "-3.10",
-                    "input_lra": "6.40",
-                    "input_thresh": "-28.50",
-                    "target_offset": "0.35",
-                }
-            )
-            return subprocess.CompletedProcess(cmd, 0, b"", ln_json.encode("utf-8"))
+            ln = {
+                "input_i": "-18.20",
+                "input_tp": "-3.10",
+                "input_lra": "6.40",
+                "input_thresh": "-28.50",
+                "target_offset": "0.35",
+            }
+            if cmd[-1] != "-":
+                # pass 2 with music prints its JSON too, and writes the output
+                if self.normalization_type is not None:
+                    ln["normalization_type"] = self.normalization_type
+                out = Path(cmd[-1])
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(make_faststart_mp4(True))
+            return subprocess.CompletedProcess(cmd, 0, b"", json.dumps(ln).encode("utf-8"))
 
         if "-c:v" in cmd and "h264_nvenc" in cmd and self.fail_nvenc:
             return subprocess.CompletedProcess(cmd, 1, b"", b"No NVENC capable devices found")

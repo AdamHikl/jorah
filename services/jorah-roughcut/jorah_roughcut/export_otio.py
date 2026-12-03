@@ -89,6 +89,33 @@ def timeline(edl: dict, take: Take, project: str | Path) -> dict:
             )
         )
 
+    tracks = [
+        {
+            "OTIO_SCHEMA": "Track.1",
+            "metadata": {},
+            "name": "Video",
+            "source_range": None,
+            "effects": [],
+            "markers": [],
+            "enabled": True,
+            "children": video_children,
+            "kind": "Video",
+        },
+        {
+            "OTIO_SCHEMA": "Track.1",
+            "metadata": {},
+            "name": "Audio",
+            "source_range": None,
+            "effects": [],
+            "markers": [],
+            "enabled": True,
+            "children": audio_children,
+            "kind": "Audio",
+        },
+    ]
+    if edl.get("music"):
+        tracks.append(_music_track(edl["music"], fps_float))
+
     return {
         "OTIO_SCHEMA": "Timeline.1",
         "metadata": {},
@@ -102,31 +129,54 @@ def timeline(edl: dict, take: Take, project: str | Path) -> dict:
             "effects": [],
             "markers": [],
             "enabled": True,
-            "children": [
-                {
-                    "OTIO_SCHEMA": "Track.1",
-                    "metadata": {},
-                    "name": "Video",
-                    "source_range": None,
-                    "effects": [],
-                    "markers": [],
-                    "enabled": True,
-                    "children": video_children,
-                    "kind": "Video",
-                },
-                {
-                    "OTIO_SCHEMA": "Track.1",
-                    "metadata": {},
-                    "name": "Audio",
-                    "source_range": None,
-                    "effects": [],
-                    "markers": [],
-                    "enabled": True,
-                    "children": audio_children,
-                    "kind": "Audio",
-                },
-            ],
+            "children": tracks,
         },
+    }
+
+
+def _gap(duration_value: float, rate: float) -> dict:
+    return {
+        "OTIO_SCHEMA": "Gap.1",
+        "metadata": {},
+        "name": "",
+        "source_range": _time_range(0.0, duration_value, rate),
+        "effects": [],
+        "markers": [],
+        "enabled": True,
+    }
+
+
+def _music_track(cues: list[dict], rate: float) -> dict:
+    """A second audio track, Music: one clip per cue at its start, a gap before each."""
+    children: list[dict] = []
+    cursor = 0.0
+    for cue in sorted(cues, key=lambda c: float(c["start_s"])):
+        start = float(cue["start_s"]) * rate
+        length = (float(cue["end_s"]) - float(cue["start_s"])) * rate
+        track_in = float(cue["track_in_s"]) * rate
+        if start > cursor:
+            children.append(_gap(start - cursor, rate))
+        children.append(
+            _clip_item(
+                name=str(cue["id"]),
+                target_url=str(cue["file"]),
+                start_value=track_in,
+                duration_value=length,
+                available_duration_value=track_in + length,
+                rate=rate,
+            )
+        )
+        cursor = max(cursor, start) + length
+    return {
+        "OTIO_SCHEMA": "Track.1",
+        "metadata": {},
+        "name": "Music",
+        "source_range": None,
+        "effects": [],
+        "markers": [],
+        "enabled": True,
+        "children": children,
+        "kind": "Audio",
     }
 
 

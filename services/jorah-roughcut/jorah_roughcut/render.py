@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 from fractions import Fraction
 from pathlib import Path
 
-from . import composite, decode_output, default_run, sha256_file, write_text_atomic
+from . import composite, decode_output, default_run, sha256_file, write_json_atomic, write_text_atomic
+from . import music as music_mod
 from .take import Clip, Take
 
 BAD_LUT_CHARS = set("':\\,[];")
@@ -227,8 +229,34 @@ def concat_cmd(ffmpeg: str | Path, concat_list: str | Path, out: str | Path) -> 
     ]
 
 
-def loudnorm_pass1_cmd(ffmpeg: str | Path, input_path: str | Path) -> list[str]:
-    """Build first-pass loudnorm measurement command."""
+def _loudnorm_target() -> str:
+    return f"loudnorm=I={LOUDNORM_I:g}:TP={LOUDNORM_TP:g}:LRA={LOUDNORM_LRA:g}"
+
+
+def loudnorm_pass1_cmd(
+    ffmpeg: str | Path,
+    input_path: str | Path,
+    music: tuple[list[str], str, str] | None = None,
+) -> list[str]:
+    """Build first-pass loudnorm measurement command.
+
+    With music=(inputs, graph, label) it measures the voice mixed with the music cues instead.
+    """
+    if music is not None:
+        inputs, graph, label = music
+        return [
+            str(ffmpeg),
+            "-nostdin",
+            "-hide_banner",
+            "-nostats",
+            "-y",
+            "-i", str(input_path),
+            *inputs,
+            "-filter_complex", f"{graph};{label}{_loudnorm_target()}:print_format=json[out]",
+            "-map", "[out]",
+            "-f", "null",
+            "-",
+        ]
     return [
         str(ffmpeg),
         "-nostdin",
@@ -265,8 +293,13 @@ def loudnorm_pass2_cmd(
     input_path: str | Path,
     out_path: str | Path,
     measured: dict[str, str],
+    music: tuple[list[str], str, str] | None = None,
 ) -> list[str]:
-    """Build second-pass linear loudnorm command copying video stream."""
+    """Build second-pass linear loudnorm command copying video stream.
+
+    With music=(inputs, graph, label) the music cues are mixed under the voice first, and
+    loudnorm prints its JSON so the normalization type can be recorded.
+    """
     af = (
         f"loudnorm=I={LOUDNORM_I:g}:TP={LOUDNORM_TP:g}:LRA={LOUDNORM_LRA:g}"
         f":measured_I={measured['input_i']}"
@@ -276,6 +309,28 @@ def loudnorm_pass2_cmd(
         f":offset={measured['target_offset']}"
         f":linear=true"
     )
+    if music is not None:
+        inputs, graph, label = music
+        return [
+            str(ffmpeg),
+            "-nostdin",
+            "-hide_banner",
+            "-nostats",
+            "-y",
+            "-i", str(input_path),
+            *inputs,
+            "-filter_complex", f"{graph};{label}{af}:print_format=json[out]",
+            "-map", "0:v:0",
+            "-map", "[out]",
+            "-c:v", "copy",
+            "-c:a", "aac",
+            "-b:a", "320k",
+            "-ar", "48000",
+            "-ac", "2",
+            "-movflags", "+faststart",
+            "-f", "mp4",
+            str(out_path),
+        ]
     return [
         str(ffmpeg),
         "-nostdin",
@@ -392,6 +447,70 @@ def _run_to_atomic(run, cmd: list[str], final_path: Path, tmp_path: Path) -> tup
     return False, err
 
 
+def parse_normalization_type(stderr_text: str) -> str | None:
+    """loudnorm's normalization_type from pass 2's JSON, lower-cased; None when absent."""
+    start = stderr_text.rfind("{")
+    end = stderr_text.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        data = json.loads(stderr_text[start : end + 1])
+    except ValueError:
+        return None
+    value = data.get("normalization_type") if isinstance(data, dict) else None
+    return value.strip().lower() if isinstance(value, str) and value.strip() else None
+
+
+def _num_or_none(text) -> float | None:
+    try:
+        v = float(text)
+    except (TypeError, ValueError):
+        return None
+    return round(v, 2) if math.isfinite(v) else None
+
+
+def _render_with_music(runner, ffmpeg, cfg, edl_music, video_path, final_path, tmp_final, measured, evidence) -> None:
+    """Mix the music cues under the voice in pass 2 (measured again over the mix) and write the evidence."""
+    music_dir = cfg.get("music_dir")
+    if not music_dir:
+        raise RenderError("the EDL has music but no music_dir is configured")
+    try:
+        lock = music_mod.load_lock(cfg.get("music_lock"))
+        plan = music_mod.mix_plan(edl_music, _num_or_none(measured["input_i"]))
+        inputs = music_mod.mix_inputs(edl_music, music_dir, lock)
+        graph, label = music_mod.mix_filter(edl_music, plan)
+    except music_mod.MusicError as e:
+        raise RenderError(str(e)) from None
+    mix = (inputs, graph, label)
+
+    p1 = runner(loudnorm_pass1_cmd(ffmpeg, video_path, music=mix))
+    p1_err = decode_output(p1.stderr)
+    if p1.returncode != 0:
+        raise RenderError(f"loudnorm pass 1 over the music mix failed: {p1_err.strip()[-300:]}")
+    mixed = parse_loudnorm_json(p1_err)
+
+    tmp_final.unlink(missing_ok=True)
+    proc = runner(loudnorm_pass2_cmd(ffmpeg, video_path, tmp_final, mixed, music=mix))
+    p2_err = decode_output(proc.stderr)
+    if proc.returncode != 0 or not tmp_final.exists() or tmp_final.stat().st_size == 0:
+        tmp_final.unlink(missing_ok=True)
+        raise RenderError(f"loudnorm pass 2 failed: {p2_err.strip()[-300:] or f'exit {proc.returncode}'}")
+    os.replace(tmp_final, final_path)
+
+    write_json_atomic(evidence, {
+        "schema": music_mod.SCHEMA_MIX,
+        "voice_i": _num_or_none(measured["input_i"]),
+        "cues": plan["cues"],
+        "duck": plan["duck"],
+        "mixed": {
+            "input_i": _num_or_none(mixed["input_i"]),
+            "input_lra": _num_or_none(mixed["input_lra"]),
+            "input_tp": _num_or_none(mixed["input_tp"]),
+        },
+        "normalization_type": parse_normalization_type(p2_err),
+    })
+
+
 def render(
     project: str | Path,
     take: Take,
@@ -492,20 +611,26 @@ def render(
 
     final_path = render_dir / "final.mp4"
     tmp_final = final_path.with_name(f".final.part.{os.getpid()}.mp4")
-    ok, err = _run_to_atomic(
-        runner,
-        loudnorm_pass2_cmd(ffmpeg, video_path, tmp_final, measured),
-        final_path,
-        tmp_final,
-    )
-    if not ok:
-        raise RenderError(f"loudnorm pass 2 failed: {err}")
+    mix_evidence = proj / "evidence" / "music-mix.json"
+    edl_music = edl.get("music") or []
+    if edl_music:
+        _render_with_music(runner, ffmpeg, cfg, edl_music, video_path, final_path, tmp_final, measured, mix_evidence)
+    else:
+        mix_evidence.unlink(missing_ok=True)
+        ok, err = _run_to_atomic(
+            runner,
+            loudnorm_pass2_cmd(ffmpeg, video_path, tmp_final, measured),
+            final_path,
+            tmp_final,
+        )
+        if not ok:
+            raise RenderError(f"loudnorm pass 2 failed: {err}")
 
     srt_path = render_dir / "master.srt"
     if words_by_clip is not None:
         write_text_atomic(srt_path, build_srt(edl, words_by_clip))
 
-    return {
+    result = {
         "final": final_path,
         "base": base_path,
         "srt": srt_path if words_by_clip is not None else None,
@@ -513,3 +638,6 @@ def render(
         "encoders": encoders_used,
         "overlays": len(edl.get("overlays") or []),
     }
+    if edl_music:
+        result["music"] = len(edl_music)
+    return result

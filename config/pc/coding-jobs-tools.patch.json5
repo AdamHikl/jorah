@@ -1,0 +1,40 @@
+// Lets main call coding_job_start and coding_job_status (plugins/jorah-projects, commit 3906381),
+// on Adam's yes of 2026-12-03 ("Yes, the whole batch"). OpenClaw offers a plugin's tool only when
+// main's explicit allow list names it.
+//
+// Merge patch: the array is the WHOLE list, so an entry left out removes that tool from main.
+// Below is main's live list read on the PC on 2026-12-03 16:30 CET with
+//   openclaw --profile jorah config get agents.entries.main.tools.sandbox.tools.alsoAllow
+// (49 entries, supply_restore included), order kept, plus the two coding_job_* tools: 51 entries.
+// The dry run does NOT catch a missing tool, so check the live list first:
+//   openclaw --profile jorah config get agents.entries.main.tools.sandbox.tools.alsoAllow \
+//     | python3 scripts/pc/allowlist-check.py config/pc/coding-jobs-tools.patch.json5 \
+//         --add coding_job_start --add coding_job_status
+// Expected: OK, live 49 entries, patch 51. On REFUSE, rebuild the list from the live one.
+// Dry run: openclaw --profile jorah config patch --file /opt/jorah/config/pc/coding-jobs-tools.patch.json5 --dry-run
+// Expected: one update, agents.entries.main.tools.sandbox.tools.alsoAllow.
+// Undo: the same patch without the two coding_job_* entries.
+{
+  agents: {
+    entries: {
+      main: {
+        tools: { sandbox: { tools: { alsoAllow: [
+          "group:memory", "group:web", "browser", "message",
+          "heartbeat_respond", "cron", "automations", "skill_workshop", "agents_list",
+          "github_push_branch", "github_open_pr", "github_sync", "github_clone", "github_list_repos",
+          "github_branch_report",
+          "project_list", "project_status", "project_digest", "project_answer", "project_task_result",
+          "project_run_now", "project_pause", "project_resume", "project_set_limits",
+          "project_start", "project_connect", "project_set_level",
+          "reminder_job", "price_compare", "supply_list", "supply_plan", "supply_save", "supply_forget",
+          "toolbox_list", "toolbox_propose", "toolbox_install", "toolbox_remove",
+          "project_set_capabilities", "project_preview", "picture_save", "project_note",
+          "youtube_channel", "youtube_videos", "youtube_video_stats", "youtube_retention",
+          "youtube_report", "youtube_growth_notes", "youtube_pack",
+          "supply_restore",
+          "coding_job_start", "coding_job_status",
+        ] } } },
+      },
+    },
+  },
+}

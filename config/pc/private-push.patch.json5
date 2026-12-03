@@ -1,0 +1,17 @@
+// Turns on jorah-github's privatePush (docs/plan/13-autonomy.md 10.6) on Adam's yes of 2026-12-03
+// ("Yes, the whole batch"). Applied only after the drive-mode push fix (commit 356c9ad) is
+// deployed in /opt/jorah and loaded by a Gateway started after that deploy.
+// Dry run: openclaw --profile jorah config patch --file /opt/jorah/config/pc/private-push.patch.json5 --dry-run
+// Expected: one update, plugins.entries.jorah-github.config.privatePush.
+// Undo: openclaw --profile jorah config set plugins.entries.jorah-github.config.privatePush false
+{
+  plugins: {
+    entries: {
+      "jorah-github": {
+        config: {
+          privatePush: true,
+        },
+      },
+    },
+  },
+}

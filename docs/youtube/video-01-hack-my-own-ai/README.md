@@ -1,5 +1,7 @@
 # Video 1: I attacked my own AI assistant
 
+Note (2026-12-04): this is now video 4 in the strategy's order (section 5), no longer the first video of the restart. The folder keeps its name because `services/jorah-roughcut/tests/test_overlays.py` pins the path.
+
 First video of the restart (pillar A in `docs/youtube-strategy.md`). The strategy's working title mentions email. No email attack was tested, so the title and the upload pack must not say email. About 8 minutes, Adam on camera reading from the HUD teleprompter.
 
 Tier: source only. Nothing is filmed, cut or uploaded yet.

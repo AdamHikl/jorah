@@ -81,6 +81,9 @@ was weakened.
 | Real job 1: server in one Bash call, screenshot in the next | FAIL: each call gets its own network, `ERR_CONNECTION_REFUSED` |
 | Real job 2: server, `playwright-cli open`, `screenshot` and stop in one Bash call | PASS, 1280x720 PNG, not refused |
 | Real job 2: the Skill tool for `playwright-cli`, and Read of its SKILL.md | FAIL: both denied (`permission_denials`). Fixed: a `Skill(<name>)` allow per pinned skill, and `~/.jorah-skills` in `additionalDirectories` |
+| Real job 3, after bc5fac4: Skill tool for `design-taste-frontend` and `playwright-cli`, Read of `animate/SKILL.md` | PASS, both loaded, heading read |
+| Real job 3: Edit of a pinned `SKILL.md` | PASS, refused; file hash and tail unchanged |
+| Real job 3: one-call screenshot stopping the server with `$!` | FAIL: refused ("a variable … can't be checked"). Job 2's `kill %1` passed, so the job rules and the brief now name that pattern |
 
 The dev path (`~/.claude-jorah-dev`) is still signed out, so the jobs ran on the live job profile in a
-scratch folder under `~/work`; no Gateway involved. Cost: $0.15 and $0.10.
+scratch folder under `~/work`; no Gateway involved. Cost: $0.15, $0.10 and $0.15.

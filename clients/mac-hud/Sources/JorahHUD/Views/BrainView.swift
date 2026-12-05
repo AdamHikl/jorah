@@ -47,6 +47,8 @@ struct BrainView: View {
                 note("Chats carry over. A reply already being written may finish on the old lane.")
             }
 
+            UsageSection()
+
             if !model.brainLog.isEmpty {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -93,6 +95,7 @@ struct BrainView: View {
         .onAppear {
             // Read-only, so the sheet never offers a switch from a stale reading.
             if !model.brainBusy { model.runBrain(.status) }
+            model.runUsage()
         }
     }
 

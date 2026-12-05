@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "about": "Anthropic API list prices in US dollars per million tokens, used by scripts/pc/usage-ledger.py to price calls on the API lane (#39). Calls on the Max plan (provider claude-cli) are never priced: they show as on plan. A model missing here prices as unknown, never $0. Update asOf and source together when a price changes.",
+  "currency": "USD",
+  "unit": "per 1M tokens",
+  "asOf": "2026-11-03",
+  "source": "https://platform.claude.com/docs/en/about-claude/pricing (as cached in Claude Code's claude-api skill, models table and prompt-caching economics, 2026-11-03)",
+  "cacheWriteRule": "cacheWrite is the 5-minute cache write, 1.25 times input. Jorah's Gateway uses the default 5-minute cache: the one-hour cache (2 times input) is only proposed (docs/evidence/voice-latency). If it is turned on, raise cacheWrite to 2 times input.",
+  "cacheReadRule": "cacheRead is the published price where the skill states one (Fable 5.2 $0.20, Opus 5.5 $0.20, Sonnet 5.5 $0.10); otherwise 0.1 times input, the general rule.",
+  "models": {
+    "claude-fable-5-2": {
+      "input": 8.0,
+      "output": 40.0,
+      "cacheRead": 0.2,
+      "cacheWrite": 10.0
+    },
+    "claude-opus-5-5": {
+      "input": 4.0,
+      "output": 20.0,
+      "cacheRead": 0.2,
+      "cacheWrite": 5.0
+    },
+    "claude-sonnet-5-5": {
+      "input": 2.0,
+      "output": 10.0,
+      "cacheRead": 0.1,
+      "cacheWrite": 2.5
+    },
+    "claude-haiku-5-5": {
+      "input": 0.1,
+      "output": 0.5,
+      "cacheRead": 0.01,
+      "cacheWrite": 0.125,
+      "longPrompt": {
+        "aboveTokens": 100000,
+        "about": "A prompt (input + cacheRead + cacheWrite) above 100K tokens bills at $0.50 / $2.50. The cache prices here follow the same 0.1x and 1.25x rules.",
+        "input": 0.5,
+        "output": 2.5,
+        "cacheRead": 0.05,
+        "cacheWrite": 0.625
+      }
+    },
+    "claude-haiku-4-5": {
+      "input": 1.0,
+      "output": 5.0,
+      "cacheRead": 0.1,
+      "cacheWrite": 1.25
+    }
+  }
+}

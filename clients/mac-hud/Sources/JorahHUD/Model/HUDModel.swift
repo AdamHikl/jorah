@@ -197,6 +197,13 @@ final class HUDModel {
     var brainProbe: (route: String, at: Date)?
     let brain = BrainControl()
 
+    // Tokens and cost per agent (#39). Unknown until a read succeeds; never shown as $0.
+    var usageBusy = false
+    var usageSummary: UsageSummary?
+    var usageFetchedAt: Date?
+    var usageError: String?
+    let usage = UsageControl()
+
     // PC stats (docs/adr/0008-hud-pc-stats.md). Read straight from the PC's reader over Serve, not
     // through the Gateway, so they keep coming while Jorah is paused. Polled only while the PC
     // panel is on screen and the HUD window is visible.
@@ -564,6 +571,30 @@ final class HUDModel {
                     self.brainLog.append("The switch did not finish. The lane above is what the PC has now.")
                 }
             }
+        })
+    }
+
+    /// Reads tokens and cost from the PC. A failed read clears the old figures: they show as unknown.
+    func runUsage() {
+        guard !isDemo, !usageBusy else { return }
+        guard pausedAt == nil else {
+            usageSummary = nil
+            usageFetchedAt = nil
+            usageError = "Jorah is paused from this Mac. Resume it first."
+            return
+        }
+        usageBusy = true
+        var lines: [String] = []
+        usage.run(onLine: { line in
+            lines.append(line)
+        }, onFinish: { [weak self] _ in
+            guard let self else { return }
+            self.usageBusy = false
+            self.usageSummary = UsageParsing.summary(in: lines)
+            self.usageFetchedAt = self.usageSummary == nil ? nil : Date()
+            self.usageError = self.usageSummary == nil
+                ? (lines.last(where: { $0.hasPrefix("FAILED:") }) ?? "no usage read from the PC")
+                : nil
         })
     }
 

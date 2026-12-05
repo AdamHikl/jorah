@@ -60,3 +60,15 @@ final class BrainControl {
         script.run(action.arguments, onLine: onLine, onFinish: onFinish)
     }
 }
+
+/// Tokens and cost per agent for the BILLS sheet (#39). It runs `jorah-brain.sh usage`, which
+/// runs `scripts/pc/usage-ledger.py summary` on the PC. Reads only; it changes nothing.
+final class UsageControl {
+    private let script = BundledScript(resource: "jorah-brain")
+
+    var isRunning: Bool { script.isRunning }
+
+    func run(onLine: @escaping (String) -> Void, onFinish: @escaping (Bool) -> Void) {
+        script.run(["usage"], onLine: onLine, onFinish: onFinish)
+    }
+}

@@ -67,6 +67,14 @@ test("the checked-in registry loads, with every known tool in a lane or in noLan
   assert.deepEqual([...registry.lanes.keys()].sort(), ["build", "orchestrator", "private", "publish", "research"]);
 });
 
+test("build lane's way out is the egress proxy, public only (ADR 0018)", () => {
+  const w = lanesJson.lanes.build.wayOutIs;
+  assert.match(w, /egress proxy/);
+  assert.match(w, /no loopback, LAN or tailnet/);
+  assert.match(w, /ADR 0018/);
+  assert.equal(lanesJson.lanes.build.wayOut, true);
+});
+
 test("the five lanes hold what R5 says (private corrected: mail is outside text)", () => {
   const { registry } = load();
   const holds = (id) => TRAITS.filter((t) => laneHolds(registry, id)[t]);

@@ -1400,6 +1400,40 @@ On Adam's yes for this check, run by a Claude Code build session through HUD dri
 - **(2) Is Adam's restore in an untainted chat meant to pass without a card?** [proven from code]: yes. `supply_restore` is in the matrix's `localWrite` class, and `localWrite` returns `allow` when the turn isn't tainted (`policy.js`, `case "localWrite"`). Adam's typed HUD turn with no `taint.json` record is untainted. The card expected at 18:46 needs test 5's precondition, a page read in that chat first, which never happened.
 - **Tiers:** the fail-closed card is installed, loaded and accepted live for a drive-typed push with `privatePush` off. **Still open:** test 5 hasn't run under its precondition (Adam types the read line in a fresh chat, then the restore line; expected a card); `privatePush` back on only on Adam's yes; the first real push typed by Adam through the cardless path; the owner key and test 3; the first coding job through the new tools; whether a drive line should block with a clearer message than "this chat has read outside text".
 
+## Egress box for coding jobs (#40), built 2026-12-05, not installed
+
+ADR 0018. Coding jobs and project runs reach the public internet only through `jorah-egress-proxy` (uid `jorah-egress` 1105, `127.0.0.1:43232`, ports 80/443, no loopback, LAN or tailnet), with an nft backstop, and load the pinned skills (`config/agent-skills.lock`) read-only from `~/.jorah-skills`. Tested in scratch only (`docs/evidence/40/tests.md`). Nothing live changed.
+
+**Before the steps (a build session, on Adam's yes):** deploy the reviewed files from `main`, then check that the Max login works.
+
+```
+scripts/pc/deploy_reviewed.py deploy services/jorah-egress-proxy deploy/jorah-egress-proxy.service deploy/jorah-firewall.nft scripts/pc/install-egress-box.sh scripts/pc/apply-egress-box.sh scripts/pc/install-agent-skills.sh scripts/pc/agent-skills scripts/pc/setup-permissions.sh scripts/pc/setup-project-permissions.sh config/agent-skills.lock
+```
+
+No Gateway restart. On 2026-12-05 `auth status` showed loggedIn false for `~/.claude-jorah` ("OAuth session expired"), so coding jobs fail until Adam logs in again in his own terminal: `CLAUDE_CONFIG_DIR=~/.claude-jorah /opt/jorah-tools/claude-code/2.1.300/claude /login` as jorah.
+
+**Step 1, Adam, as root (the only sudo part):**
+
+```
+ssh -t -i ~/.ssh/jorah-pc-setup -o IdentitiesOnly=yes adamh@100.115.240.14 wsl -d jorah -u root -- bash /opt/jorah/scripts/pc/install-egress-box.sh --dry-run
+```
+
+Expected: `firewall file: valid (nft -c)`, then "Would create user jorah-egress (1105) …", "Dry run only: nothing written." Then the same line without `--dry-run`. Expected: `firewall: N jorah-egress rules loaded` (N above 0), `service: active, listening: 127.0.0.1:43232`, `check: public page through the proxy: 200`, `check: Gateway port through the proxy: 403`, `check: Gateway port straight from jorah-egress: 000 …`, then "Egress proxy installed. Next, as jorah (not root): …". Any other line or "A check failed": stop, run `--undo`, send the output.
+
+**Step 2, Adam, as jorah (no sudo):**
+
+```
+ssh -t -i ~/.ssh/jorah-pc-setup -o IdentitiesOnly=yes adamh@100.115.240.14 wsl -d jorah -u jorah -- bash -l /opt/jorah/scripts/pc/apply-egress-box.sh --dry-run
+```
+
+Expected: `proxy ok: example.com 200 through 127.0.0.1:43232`, the skills dry run, a diff of `settings.json`, `CLAUDE.md` and the 4 `project-settings*.json` (only the network block, the skills read path, the egress env keys and the egress lines in `CLAUDE.md`), then "Dry run: nothing live changed." Then the same line without `--dry-run`. Expected: the skills install ending "verify: clean", both setups, then "Applied. The next coding job and project run use the egress proxy and the pinned skills." No Gateway restart: the next job reads the new files.
+
+**After the steps (a build session):** copy `workspace/skills/coding-brief/SKILL.md` into the live workspace with a backup and `record-live` it; Adam types `/new` in his main chat. Then the open tests in `docs/evidence/40/tests.md`: the nft backstop from uid 1105, and one real short job that screenshots its own localhost page with `playwright-cli`.
+
+**Undo:** as jorah `bash /opt/jorah/scripts/pc/apply-egress-box.sh --undo` (settings back to npm and PyPI, skills removed), then as root `bash /opt/jorah/scripts/pc/install-egress-box.sh --undo` (service off, firewall from its backup; user `jorah-egress` stays). In the wrong order, jobs have no network at all (fail closed) until the second undo.
+
+**Findings, not fixed here:** node is at `/usr/local/bin/node`; `deploy/jorah-site-proxy.service` still names `/usr/bin/node`, which doesn't exist. `install-agent-skills.sh --verify` is not yet part of the nightly drift check.
+
 ## Still open
 
 - Boot with nobody signed in: `openclaw-gateway.service` is enabled and the Windows task "Jorah WSL" keeps the distro up. A BIOS restart on 2026-11-07 brought the Gateway and voice back on their own [measured]; the full reboot test with the Mac closed is still owed.

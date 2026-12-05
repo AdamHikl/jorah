@@ -11,7 +11,8 @@
 #
 # Same base as scripts/pc/setup-permissions.sh: the sandbox on and failing closed, no unsandboxed
 # commands, the home folder unreadable except ~/sandbox, ~/work and the jorah-github mirrors, the
-# same secret denies and credential env denies, npm and PyPI only. Differences:
+# same secret denies and credential env denies, and the same network: the public internet through
+# Jorah's egress proxy (ADR 0018; JORAH_EGRESS=0 for npm and PyPI only, as before #40). Differences:
 #   - effort high (Adam, 2026-11-16), model claude-opus-5-5
 #   - /opt/jorah-bench readable (the robotics bench; root-owned, the sandbox never writes it), and
 #     /opt/jorah-toolbox (Jorah's toolbox, docs/runbooks/toolbox.md; owned by jorah-toolbox) the same
@@ -23,17 +24,26 @@
 #     its intake.md (never) and on history rewrites. Only Edit(path) rules: Claude Code matches
 #     file permissions on Edit rules alone (a Write(path) rule only draws a warning), and an
 #     Edit rule covers every editing tool. The runner's own checks stay the first line either way.
-# Safe to re-run. JORAH_PACKAGE_NETWORK=0 closes the registries, as for coding jobs.
+#   - the pinned skills' tools (~/.jorah-skills, scripts/pc/install-agent-skills.sh) readable, never
+#     writable, by absolute path: the runner sets PATH itself (bench environments add to it)
+# Safe to re-run. JORAH_PACKAGE_NETWORK=0 (with JORAH_EGRESS=0) closes the registries, as for coding
+# jobs. Testing only: JORAH_CLAUDE_CONFIG_DIR, JORAH_EGRESS_PORT, JORAH_EGRESS_INTERIM=1, as there.
 set -euo pipefail
 
 [ "$(id -un)" = jorah ] || { echo "Run this as jorah."; exit 3; }
 for bin in bwrap socat python3; do command -v "$bin" >/dev/null || { echo "$bin is missing: Claude Code's sandbox needs it."; exit 3; }; done
-CONFIG_DIR="$HOME/.claude-jorah"
+CONFIG_DIR="${JORAH_CLAUDE_CONFIG_DIR:-$HOME/.claude-jorah}"
+EGRESS="${JORAH_EGRESS:-1}"
+if [ "$EGRESS" = 1 ] && [ "${JORAH_EGRESS_INTERIM:-0}" != 1 ]; then
+  [ "$(id -u jorah-egress 2>/dev/null)" = 1105 ] || { echo "User jorah-egress (1105) is missing: run scripts/pc/install-egress-box.sh as root first."; exit 3; }
+  systemctl is-active --quiet jorah-egress-proxy || { echo "jorah-egress-proxy.service isn't running: run scripts/pc/install-egress-box.sh as root first."; exit 3; }
+fi
 mkdir -p "$HOME/sandbox" "$HOME/work" "$CONFIG_DIR" "$HOME/.jorah-github/mirrors"
 chmod 700 "$CONFIG_DIR" "$HOME/sandbox" "$HOME/work" "$HOME/.jorah-github" "$HOME/.jorah-github/mirrors"
 
 umask 077
-HOME_DIR="$HOME" UID_NUM="$(id -u)" PACKAGES="${JORAH_PACKAGE_NETWORK:-1}" /usr/bin/python3 -I - "$CONFIG_DIR" <<'PY'
+HOME_DIR="$HOME" UID_NUM="$(id -u)" PACKAGES="${JORAH_PACKAGE_NETWORK:-1}" EGRESS="$EGRESS" EGRESS_PORT="${JORAH_EGRESS_PORT:-43232}" \
+  SKILLS="${JORAH_SKILLS_DIR:-$HOME/.jorah-skills}" /usr/bin/python3 -I - "$CONFIG_DIR" <<'PY'
 import json, os, sys
 
 home = os.environ["HOME_DIR"]
@@ -46,7 +56,9 @@ secret_dirs = [".ssh", ".aws", ".gnupg", ".claude", ".claude-jorah", ".openclaw"
                ".codex", ".gemini", ".copilot", ".config", ".docker", ".kube", ".supabase", ".pulumi", ".amplify", ".mcp-auth",
                ".local/share/keyrings", ".jorah-projects", ".jorah-guard", ".jorah-github"]
 secret_files = [".claude.json", ".netrc", ".npmrc", ".git-credentials", ".zsh_history", ".bash_history"]
-packages = os.environ["PACKAGES"] == "1"
+egress = os.environ["EGRESS"] == "1"
+packages = egress or os.environ["PACKAGES"] == "1"
+skills = os.environ["SKILLS"]
 
 env = {
     "CLAUDE_CODE_TMPDIR": f"{sandbox}/.tmp",
@@ -62,6 +74,17 @@ env = {
 if packages:
     env.update(npm_config_cache=f"{sandbox}/.cache/npm", PIP_CACHE_DIR=f"{sandbox}/.cache/pip",
                npm_config_min_release_age="7", PIP_UPLOADED_PRIOR_TO="P7D", UV_EXCLUDE_NEWER="7 days")
+if egress:
+    env.update(PLAYWRIGHT_BROWSERS_PATH=f"{skills}/ms-playwright", PLAYWRIGHT_MCP_BROWSER="chromium",
+               PLAYWRIGHT_MCP_HEADLESS="true", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD="1",
+               CHROME_PATH=f"{skills}/bin/chrome-headless", NO_UPDATE_NOTIFIER="1", NODE_USE_ENV_PROXY="1",
+               XDG_CACHE_HOME=f"{sandbox}/.cache")
+if egress:
+    network = {"allowedDomains": [], "strictAllowlist": True, "httpProxyPort": int(os.environ["EGRESS_PORT"])}
+elif packages:
+    network = {"allowedDomains": ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"], "strictAllowlist": True}
+else:
+    network = {"allowedDomains": [], "strictAllowlist": True}
 
 deny = [f"Read(/{workspace}/**)", f"Edit(/{workspace}/**)"]
 # The mirrors stay readable to sandboxed git (allowRead below); the deny is for the file tools.
@@ -79,6 +102,8 @@ deny += [
 
 def settings(web, setup):
     allow = [f"Edit(/{sandbox}/**)", f"Edit(/{work}/**)", "Bash(rm *)", "Bash(rmdir *)"]
+    if egress:
+        allow.append(f"Read(/{skills}/**)")
     rules = list(deny) if setup else [charter_deny, *deny]
     if web:
         allow += ["WebSearch", "WebFetch"]
@@ -105,16 +130,13 @@ def settings(web, setup):
             "allowUnsandboxedCommands": False,
             "filesystem": {
                 "denyRead": [home, f"/tmp/claude-{uid}/-*"],
-                "allowRead": [sandbox, work, mirrors, bench, toolbox],
-                "denyWrite": [workspace, bench, toolbox, toolbox_var, f"/tmp/claude-{uid}/-*"],
+                "allowRead": [sandbox, work, mirrors, bench, toolbox, *([skills] if egress else [])],
+                "denyWrite": [workspace, bench, toolbox, toolbox_var, f"/tmp/claude-{uid}/-*", *([skills, out_dir] if egress else [])],
             },
             "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in (
                 "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_MESSAGING_TOKEN",
                 "OPENCLAW_GATEWAY_TOKEN", "OPENCLAW_GATEWAY_PASSWORD", "TELEGRAM_BOT_TOKEN", "GITHUB_TOKEN", "GH_TOKEN")]},
-            "network": {
-                "allowedDomains": ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"] if packages else [],
-                "strictAllowlist": True,
-            },
+            "network": network,
         },
     }
 
@@ -127,5 +149,6 @@ for name, web, setup in (("project-settings.json", False, False), ("project-sett
         handle.write("\n")
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
-    print(f"wrote {path} (web {'allowed' if web else 'denied'}, {'setup run: charter editable' if setup else 'charter denied'}, effort high)")
+    print(f"wrote {path} (web {'allowed' if web else 'denied'}, {'setup run: charter editable' if setup else 'charter denied'}, effort high, "
+          f"{'egress proxy :' + os.environ['EGRESS_PORT'] if egress else 'npm and PyPI' if packages else 'no network'})")
 PY

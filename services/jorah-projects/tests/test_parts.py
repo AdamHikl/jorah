@@ -206,7 +206,8 @@ class ProjectPermissionsTest(unittest.TestCase):
         code = script.split("<<'PY'\n", 1)[1].rsplit("\nPY\n", 1)[0]
         with tempfile.TemporaryDirectory() as tmp:
             out = subprocess.run([sys.executable, "-I", "-", tmp], input=code, text=True, capture_output=True, check=False,
-                                 env={"HOME_DIR": "/home/jorah", "UID_NUM": "1001", "PACKAGES": "1", "PATH": os.environ["PATH"]})
+                                 env={"HOME_DIR": "/home/jorah", "UID_NUM": "1001", "PACKAGES": "1", "EGRESS": "1", "EGRESS_PORT": "43232",
+                                      "SKILLS": "/home/jorah/.jorah-skills", "PATH": os.environ["PATH"]})
             self.assertEqual(out.returncode, 0, out.stderr)
             files = {name: json.loads((Path(tmp) / name).read_text()) for name in (
                 "project-settings.json", "project-settings-web.json", "project-settings-setup.json", "project-settings-setup-web.json")}
@@ -220,6 +221,8 @@ class ProjectPermissionsTest(unittest.TestCase):
             self.assertFalse([r for r in rules if r.startswith("Write(")], name)  # only Edit rules match file permissions
             self.assertEqual("WebFetch" in rules, not name.endswith("-web.json"), name)
             self.assertTrue(data["sandbox"]["failIfUnavailable"])
+            # ADR 0018: nothing leaves the box except through the egress proxy.
+            self.assertEqual(data["sandbox"]["network"], {"allowedDomains": [], "strictAllowlist": True, "httpProxyPort": 43232}, name)
         for web in (False, True):
             normal = files["project-settings-web.json" if web else "project-settings.json"]
             setup = files["project-settings-setup-web.json" if web else "project-settings-setup.json"]

@@ -214,7 +214,8 @@ The brief is the job description of the duo. It says, in short:
 | Setting | Coding jobs today | Project runs | Why |
 |---|---|---|---|
 | `WebSearch`, `WebFetch` | Denied | **Allowed when `web: true`** | The business half needs research. They run outside the sandbox, so web text reaches the run (section 9) |
-| Sandbox network | npm, PyPI | npm, PyPI | Toolchains are pre-installed by the bench, so no new domains |
+| Sandbox network | Public internet through Jorah's egress proxy (`allowedDomains: []`, `httpProxyPort`) | Same | ADR 0018 (issue #40): jobs install tools and fetch inside the box; the proxy refuses loopback, LAN, tailnet and ports other than 80 and 443 |
+| Skills | `design-taste-frontend`, Emil's skills, `playwright-cli`, read-only from `~/.jorah-skills` (`config/agent-skills.lock`) | Same | UI checks against the job's own localhost server, headless shell only |
 | Readable paths | `~/sandbox`, `~/work` | Plus `/opt/jorah-bench` | The bench |
 | Model, effort | `claude-opus-5-5`, medium | `claude-opus-5-5`, **high** | Adam, 2026-11-16 |
 

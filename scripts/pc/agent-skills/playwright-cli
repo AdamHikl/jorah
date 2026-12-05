@@ -1,0 +1,14 @@
+#!/bin/sh
+# playwright-cli for coding jobs (issue #40, ADR 0018): the pinned @playwright/cli from
+# config/agent-skills.lock, headless shell only, no update check, no browser downloads,
+# and the daemon socket mapped to loopback TCP (the box refuses AF_UNIX; see unix-to-tcp.cjs).
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export PLAYWRIGHT_BROWSERS_PATH="$ROOT/ms-playwright" PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 NO_UPDATE_NOTIFIER=1
+# "chromium" means Chrome for Testing to playwright-cli, which isn't installed: point it at the shell.
+for exe in "$ROOT"/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell; do
+  [ -x "$exe" ] && export PLAYWRIGHT_MCP_EXECUTABLE_PATH="$exe"
+done
+export PLAYWRIGHT_MCP_BROWSER=chromium PLAYWRIGHT_MCP_HEADLESS=true
+export NODE_OPTIONS="--require $ROOT/lib/unix-to-tcp.cjs${NODE_OPTIONS:+ $NODE_OPTIONS}"
+exec /usr/local/bin/node "$ROOT/playwright-cli/node_modules/@playwright/cli/playwright-cli.js" "$@"

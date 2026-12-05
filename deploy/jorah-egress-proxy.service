@@ -1,0 +1,36 @@
+[Unit]
+Description=Jorah: the coding jobs' way out (public hosts, ports 80 and 443)
+Documentation=file:///opt/jorah/docs/adr/0018-coding-job-egress.md
+After=network-online.target nftables.service
+Wants=network-online.target
+
+[Service]
+User=jorah-egress
+Group=jorah-egress
+ExecStart=/usr/local/bin/node /opt/jorah/services/jorah-egress-proxy/proxy.mjs --listen 127.0.0.1:43232
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+UMask=0077
+MemoryMax=512M
+TasksMax=64
+LockPersonality=yes
+MemoryDenyWriteExecute=no
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

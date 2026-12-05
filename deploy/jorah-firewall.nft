@@ -54,14 +54,27 @@ table inet jorah_out {
     meta skuid 1103 ip6 daddr @private6 counter reject
     meta skuid 1103 tcp dport 443 accept
     meta skuid 1103 counter reject
+    # 1105 jorah-egress, the coding jobs' proxy (ADR 0018, 2026-12-05): DNS, then public hosts on web
+    # ports only (tcp 80 and 443, udp 443). Never loopback, the LAN, the tailnet or Windows, so a bug
+    # in the proxy's own address checks still can't reach them.
+    meta skuid 1105 ct state established,related accept
+    meta skuid 1105 ip daddr 10.255.255.254 meta l4proto { tcp, udp } th dport 53 accept
+    meta skuid 1105 oifname { "lo", "loopback0" } counter reject
+    meta skuid 1105 ip daddr @private4 counter reject
+    meta skuid 1105 ip6 daddr @private6 counter reject
+    meta skuid 1105 ip6 daddr { ::/96, ::ffff:0:0/96, 64:ff9b::/96, 64:ff9b:1::/48, 2001::/32, 2001:db8::/32, 2002::/16 } counter reject
+    meta skuid 1105 meta l4proto tcp th dport { 80, 443 } accept
+    meta skuid 1105 udp dport 443 accept
+    meta skuid 1105 counter reject
     meta skuid != 1000 accept
     ct state established,related accept
     # Mirrored networking sends all loopback TCP through this interface, whether it ends up
     # in this distro or on Windows, so only jorah's own ports are allowed.
     # 43181-43199 is the Gateway and its derived ports, 43210 is speech, 43212 jorah-phone (the
     # phone_today tool reads /today there),
-    # 43220-43229 the site browsers' DevTools ports, which the Gateway drives for the site reader.
-    oifname "loopback0" tcp dport { 43181-43199, 43210, 43212, 43220-43229 } accept
+    # 43220-43229 the site browsers' DevTools ports, which the Gateway drives for the site reader,
+    # 43232 the coding jobs' egress proxy (ADR 0018), which Claude Code's sandbox bridge dials.
+    oifname "loopback0" tcp dport { 43181-43199, 43210, 43212, 43220-43229, 43232 } accept
     oifname "loopback0" tcp dport @ephemeral accept
     oifname "loopback0" counter reject
     # WSL's DNS stub, which sits inside 10.0.0.0/8.

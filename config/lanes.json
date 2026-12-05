@@ -137,7 +137,7 @@
       "outsideText": true,
       "privateData": false,
       "wayOut": true,
-      "wayOutIs": "its own repo's jorah/<task> branches (through the publish lane) and package registries",
+      "wayOutIs": "public internet through Jorah's egress proxy (ports 80 and 443; no loopback, LAN or tailnet; ADR 0018) and its own repo's jorah/<task> branches (through the publish lane)",
       "tools": [
         "read", "ls", "view_image", "write", "edit", "apply_patch",
         "exec", "process",

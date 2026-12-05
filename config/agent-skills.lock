@@ -1,0 +1,62 @@
+{
+  "_comment": "Skills and tools for coding jobs (issue #40, ADR 0018). Installed by scripts/pc/install-agent-skills.sh into ~/.jorah-skills (read-only, a-w) and linked into $CLAUDE_CONFIG_DIR/skills. Every script in them was read before pinning (docs/evidence/40/tools-review.md). A bump is a reviewed commit: new pins, new hashes, a release at least 7 days old, and the review redone.",
+  "installRoot": "~/.jorah-skills",
+  "reviewed": "2026-12-05",
+  "sources": [
+    {
+      "id": "taste-skill",
+      "kind": "git",
+      "url": "https://github.com/Leonxlnx/taste-skill",
+      "version": "v2.5.1",
+      "commit": "f6b76575f949707b4e3c37cd86cb44b0b98643e8",
+      "released": "2026-11-07",
+      "licence": "MIT",
+      "skills": [
+        { "name": "design-taste-frontend", "from": "skills/taste-skill", "treeSha256": "4956673232df2287f90a917ba6b0ca8026355e5bd3e04729cf8d3b896a92f19e" }
+      ],
+      "notes": "install.sh not used. Scripts read: shoot, perf, effects, moments and gate start CHROME_PATH (bin/chrome-headless) and talk CDP over loopback TCP; photos, icons and consistency fetch public URLs the job names (Wikimedia, Openverse, Unsplash, GitHub raw). No telemetry or update check found."
+    },
+    {
+      "id": "emil-skills",
+      "kind": "git",
+      "url": "https://github.com/emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "released": "2026-11-15",
+      "licence": "MIT",
+      "skillsTreeSha256": "e899da3524dc2f8f9a6ce3f19ab72c7f5aa6f2624d6204dfbe42012c070089fd",
+      "skills": [
+        "animate", "animate-expo", "animation-performance", "animation-vocabulary", "apple-design", "ask-emil",
+        "ask-sonner", "break-ui", "choreograph", "emil-design-eng", "find-animation-opportunities", "gestures",
+        "improve-animations", "learn-taste", "mobile-native", "pick-ui-library", "prototype", "remove-animations",
+        "review-animations", "write-swift"
+      ],
+      "notes": "20 skills at this commit (not 21), all Markdown, no scripts. None dropped."
+    },
+    {
+      "id": "playwright-cli",
+      "kind": "npm",
+      "packages": [
+        { "name": "@playwright/cli", "version": "0.1.25", "url": "https://registry.npmjs.org/@playwright/cli/-/cli-0.1.25.tgz", "sha256": "4559e4674cb5d10a03e0c15e9f5c892dcfa4f5d8703c49146594b4af322480f4", "released": "2026-11-18" },
+        { "name": "playwright", "version": "1.66.0-alpha-2026-11-18", "url": "https://registry.npmjs.org/playwright/-/playwright-1.66.0-alpha-2026-11-18.tgz", "sha256": "af8c477fc3d525d9940f501ae7ad74af9850066bcac3e11b812a3b24ccbc1f6c", "released": "2026-11-18" },
+        { "name": "playwright-core", "version": "1.66.0-alpha-2026-11-18", "url": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.0-alpha-2026-11-18.tgz", "sha256": "b2225299c14479f069a523adf141ea2bb890dc974c28fbce13d35134d61a86c0", "released": "2026-11-18" }
+      ],
+      "licence": "Apache-2.0",
+      "skills": [
+        { "name": "playwright-cli", "from": "node_modules/@playwright/cli/skills/playwright-cli" }
+      ],
+      "notes": "Unpacked straight from the tarballs: no npm, no install scripts. Patched at run time, not in the files: bin/playwright-cli sets NO_UPDATE_NOTIFIER=1 (else it runs `npm view` once a day) and preloads lib/unix-to-tcp.cjs, because the daemon's AF_UNIX socket is refused inside the box (seccomp); the preload maps *.sock to loopback TCP in the box's own network namespace. allowAllUnixSockets stays off."
+    },
+    {
+      "id": "chromium-headless-shell",
+      "kind": "zip",
+      "url": "https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip",
+      "version": "159.0.8154.6",
+      "revision": "1255",
+      "sha256": "77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458",
+      "released": "2026-11-12",
+      "licence": "BSD-3-Clause (Chromium) and the third-party licences in the zip",
+      "installTo": "ms-playwright/chromium_headless_shell-1255",
+      "notes": "The revision playwright-core above pins (browsers.json). Headless shell only: no full Chromium, Firefox, WebKit or ffmpeg. bin/chrome-headless runs it with --no-sandbox for Taste (the job's box is the sandbox)."
+    }
+  ]
+}

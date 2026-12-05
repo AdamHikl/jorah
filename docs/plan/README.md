@@ -43,7 +43,7 @@
 | `11-project-mode.md` | Jorah runs a project on his own: project folder, runner, founder loop, trust ladder, robotics bench | Project work, `tree-watering-robot` |
 | `12-voice-identity.md` | Voice identity: a local speaker check on every spoken turn, and a guest mode for anyone who isn't Adam, enforced by routing, tool policy and the guard. Decisions V1 to V9 | Voice work, the room ear, anything read aloud |
 | `13-autonomy.md` | Autonomy: what Jorah decides alone. The decision test, rights by area (tasks, unasked work, memory, reminders, housekeeping, self-management, self-upgrade), standing programs, safety and the trust ladder | Anything Jorah does without asking |
-| `15-self-learning.md` | Self-learning: signals, nightly reflection, lessons ledger, gated promotion, evals, snapshots, offline skill optimiser (L1 to L5), with live status | Anything about Jorah learning from his sessions |
+| `15-self-learning.md` | Self-learning: signals, nightly reflection, lessons ledger, gated promotion, evals, snapshots, offline skill optimiser (L1 to L5), with live status. **2026-12-05: L1 to L5 built in source and unit tests; nothing installed or live** | Anything about Jorah learning from his sessions |
 | `research/` | 13 research tracks and 5 gap studies with sources | When a claim needs checking |
 
 If two documents disagree on order, dates, hours or purchases, `10-roadmap.md` wins. Its section 13 lists stale rows elsewhere, and session M0-F fixes them.

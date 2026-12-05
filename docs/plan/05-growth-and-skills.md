@@ -485,9 +485,15 @@ First capability: `add-subtitles`.
 
 ### GROW-G3: Evals, in M14 (2 days)
 
+**Status, 2026-12-05:** built in source by plan 15 (L2, `34e60cd`: runner, gate, 15 safety and 10
+routing cases). Not live: grader store and eval key wait for Adam (`15-self-learning.md` §6).
+
 Section 7, steps 1 to 6. **Accept:** runner produces a report with real counts, and a deliberately bad skill fails the gate.
 
 ### GROW-G4: Promotion and memory, split across M4 and M14 (3 days)
+
+**Status, 2026-12-05:** the M14 promotion flow is built in source by plan 15 (L3 promoter `3ee631a`,
+L4 snapshots and Dreaming fix `98eba03`), shipping in `shadow`. Not live (`15-self-learning.md` §6).
 
 - **M4 part:** admission rules (section 6.3), before any mail connects. The roadmap needs these before G4's other parts.
 - **M14 part:** promotion flow, launcher skills, curator report, memory evals, correct-and-forget flow, review-by dates.
@@ -506,6 +512,9 @@ The Lab is already on the PC from M11. G5 reruns all suites there and adds a VM 
 **Accept:** same eval results as the baseline, and one GUI tool job done in a VM.
 
 ### GROW-G6: Self-optimization, in M29 (1 to 2 days)
+
+**Status, 2026-12-05:** built in source by plan 15 (L5 `lab/optimize`, `050d5e5`). Not live, and not
+planned before the L2 gate is live (`15-self-learning.md` §6).
 
 **Conditions:** a skill with at least 20 cases, mostly code graders, stable for a month.
 
@@ -727,6 +736,10 @@ Own script, on request, or weekly on a yes. It reads `skills.workshop.list` and 
 It proposes only. Nothing is archived without a yes. Never propose archiving a skill named by a schedule or another skill: Hermes has an open bug about this [verified: https://github.com/NousResearch/hermes-agent/issues/136030]. Check first whether `useCount` is recorded on `claude-cli`.
 
 ### 7.9 Missed corrections
+
+**Superseded, 2026-12-05:** the proposal-only daily review below is replaced by plan 15's gated
+promoter (ADR 0020): a nightly reflection in `shadow` whose changes apply only through the eval gate
+and second check. Do not run `--create-review-job`. Kept for the record.
 
 | # | Who | Do | Accept |
 |---|---|---|---|

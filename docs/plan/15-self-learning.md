@@ -1,7 +1,9 @@
 # 15. Self-learning: Jorah learns from his sessions and mistakes
 
-**Status, 2026-12-05: plan written, build started in five parallel sessions (L1 to L5).** The table in
-section 6 is the live status; each session updates its own row. Decision record: ADR 0020. Shared
+**Status, 2026-12-05: all five workstreams (L1 to L5) built in source and unit tests on `main`.
+Nothing is installed on the PC or live.** An integration pass is in progress (see
+`docs/evidence/learning/integration/`). Section 6 is the live status, section 7 the decisions waiting
+for Adam, and `docs/runbooks/self-learning.md` his steps in order. Decision record: ADR 0020. Shared
 formats: `docs/contracts/jorah-learning-v1.md`.
 
 This file turns `05-growth-and-skills.md` (capability loop, evals, curator, GROW-G3/G4/G6) into one
@@ -98,24 +100,44 @@ One session per row, each in its own worktree. A session edits only its files; t
 
 ## 6. Status
 
+Tier reached: **source + unit tests**, 2026-12-05 (`just check` green on `98eba03`). Open tiers:
+install on the PC, live in `shadow`, live in `auto`. Evidence per layer: `docs/evidence/learning/L1`
+to `L5` (`tests.md`, `adam-steps.md`). Integration pass: in progress (see
+`docs/evidence/learning/integration/`).
+
 | ID | Source | Tests | Install on PC | Live (shadow) | Live (auto) |
 |---|---|---|---|---|---|
-| L1 | building | – | waits for Adam | – | – |
-| L2 | building | – | waits for Adam (grader user, eval key) | – | – |
-| L3 | building | – | waits for Adam (timer) | – | – |
-| L4 | building | – | waits for Adam (patches) | – | – |
-| L5 | building | – | not planned before L2 is live | – | – |
+| L1 | done, `106a3c8` | 643 guard (19 new) + 8 metrics pass; integration in progress | waits for Adam: guard deploy, one Gateway restart | waits for Adam: needs L3 timer | waits for Adam, after two weeks of shadow |
+| L2 | done, `34e60cd` | 42 pass (fake agent): 15 safety, 10 routing cases; integration in progress | waits for Adam: grader user and store, eval key, per-run cap | waits for Adam: first safety run | waits for Adam |
+| L3 | done, `3ee631a` | 60 pass (fake backend); integration in progress | waits for Adam: deploy, dry run, nightly timer | waits for Adam: timer ships in `shadow` | waits for Adam: `config/learning.json` edit per layer |
+| L4 | done, `98eba03` | 111 snapshot + 129 drift pass; integration in progress | waits for Adam: snapshot tool and drift deploy, `dreaming-safe`, embeddings patch | waits for Adam | n/a |
+| L5 | done, `050d5e5` | 26 pass (fake gate); integration in progress | not planned before L2 is live | – | – |
 
 ## 7. Adam's decisions
 
-Asked again at the end of the build, with previews:
+Asked again at the end of the build, with previews. Steps for each: `docs/runbooks/self-learning.md`.
 
 1. Install the guard update (L1) and the drift update (L4).
-2. Create the grader user and paste the eval lane's API key (L2, `05` §7.6 step 1), and the per-run cap.
-3. Install the nightly learning timer in `shadow` (L3). This replaces the "not now" of 2026-11-08
+2. Create the grader user and paste the eval lane's API key (L2, `05` §7.6 step 1).
+3. **Per-run eval budget cap.** Code default: $5 per gate run; `05` §7.2 says a full run stops at $25.
+   Adam names the cap (for example $5 per gate run, $25 per full run, one full run a month). A cap hit
+   gives `partial`, never a pass.
+4. Install the nightly learning timer in `shadow` (L3). This replaces the "not now" of 2026-11-08
    (`05` §7.9) only on his yes.
-4. Apply the Dreaming fix and decide on `dreaming-safe` (L4, `13` §9.2).
-5. After two weeks of `shadow`: which layers move to `auto`.
+5. Apply the Dreaming fix and decide on `dreaming-safe` (L4, `13` §9.2). L4 found the cause of 0
+   promotions: candidates never collect recalls because Jorah rarely calls `memory_search` and
+   keyword search rarely hits (`docs/evidence/learning/L4/dreaming.md`).
+6. **OpenClaw workshop autonomous mode.** `skills.workshop.autonomous.mode` is `auto` live, so
+   OpenClaw's own workshop also writes `workshop-skills/`. Recommendation: set it to `manual`, so the
+   promoter and Adam's approved applications are the only skill writers. Otherwise accept that drift
+   reports those writes as info.
+7. **Routing holdouts to the private case store.** The 4 routing holdouts are in this repo, which
+   Jorah and L5 can read. Real holdouts belong in the private store; the public ones stay a starter.
+8. **`license` and `compatibility` frontmatter on live skills.** L2 gate 5 refuses edits to a skill
+   without them, so no live skill can pass the gate until they are added.
+9. **`lessons` in `auto` needs a regression case first.** An empty regression suite gives `unknown`,
+   so `lessons` can't apply until at least one approved private regression case and its grader exist.
+10. After two weeks of `shadow`: which layers move to `auto`.
 
 ## 8. Not in scope
 

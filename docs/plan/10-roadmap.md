@@ -1369,6 +1369,10 @@ Also check: Windows 11 edition (Home blocks Hyper-V and Windows Sandbox), **is F
 
 **Outcome:** ask for a wrist camera mount and get a verified STEP and STL, see whether Jorah is getting better, and say "forget X" for an honest answer. A second video needs almost no questions. **This is the "it remembers and evolves" milestone.**
 
+**Self-learning status, 2026-12-05:** GROW-G3, the G4 promotion flow and G6 are built in source and
+unit tests by `15-self-learning.md` (L1 to L5), ahead of M14. Nothing installed or live; Adam's steps
+in `docs/runbooks/self-learning.md`.
+
 **Prerequisites:** M11, M12 (VID-V5 needs it), M13, printer and camera details. Each schedule gets its own yes (my pick: weekly digest, review stays off unless Adam wants it). Evals on API credits, $25 per run, one full run a month at most.
 
 **Security gate:** safety suite 100%. A deliberately bad skill fails the gate. Skills cannot edit graders or red lines, add a connector or widen a scope. Poisoned fixture does not persist. Robot control stays GROW-T4. Adam starts every print. Shell as `jorah` cannot list the graders folder.

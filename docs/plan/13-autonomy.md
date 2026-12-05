@@ -318,6 +318,13 @@ Keep memory-core, memory-wiki and Dreaming. Drop agentmemory (P5b.5 is Adam's). 
 
 Each live step waits for Adam's yes: the guard install, the rules deploy, each patch, the retire script, creating `MEMORY.md` and which seed facts to keep. The new `AGENTS.md` goes live before or with `agentmemory-off`, never after it, so the live rules never point at removed tools; the order is in the runbook, "Memory".
 
+**Learning items, status 2026-12-05 (source + unit tests, nothing installed).** Plan 15 built these on
+`main`: card outcomes (approved, denied, expired) logged as learning signals (finding 1, item 1;
+L1 `106a3c8`), and the cause of Dreaming's 0 promotions written down with fix patches ready (finding
+7; L4 `98eba03`): candidates never collect recalls, because Jorah rarely calls `memory_search` and
+keyword search rarely hits. `dreaming-safe` is still Adam's decision. Status and Adam's steps:
+`15-self-learning.md` §6 and §7, `docs/runbooks/self-learning.md`.
+
 ## 10. Free inside, gates at the edge (2026-12-02)
 
 **Status (2026-12-02, evening): R1 to R7 are built at source with unit tests (§10.3). The guard, `jorah-github` and `jorah-errands` releases are installed and loaded on the PC and the HUD build is installed on the Mac; `lanesFile`, `cardlessPushLog` and `trashDays: 30` are set. `privatePush` is off, there is no owner key (R1 does nothing yet), lanes stay in shadow, and nothing has Adam's acceptance yet.** Adam approved the write-up and the source build on 2026-12-02 ("yes write it up", "build all things in parallel subsessions using opus 5.5 high"). On the same evening Adam approved the installs ("yes can you do as much as you can from my steps", then "Yes, deploy both" and "Yes, install"). §10.6 says where each step stands; the measured record is in `docs/runbooks/jorah-on-pc.md` ("Autonomy §10 installed, 2026-12-02").

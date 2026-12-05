@@ -44,15 +44,30 @@ export function callKey(session, tool, params) {
 
 const hhmm = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Bratislava" });
 
+// Card outcomes the learning signals take (contract jorah-learning-v1 §1, 13-autonomy §9.3).
+// "cancelled" (the run ended first) and "unknown" are not outcomes Adam gave, so they aren't told.
+const TOLD = new Set(["approved", "denied", "expired", "undone"]);
+
 export class CardBook {
-  constructor({ timeoutMs = CARD_TIMEOUT_MS } = {}) {
+  // onOutcome({ cardId, outcome, cls, session, run, agent }) is told every approved, denied, expired
+  // or undone card (lib/signals.js writes it as a "card" signal). Its errors are swallowed: a
+  // listener can never change a card's outcome or break the hook.
+  constructor({ timeoutMs = CARD_TIMEOUT_MS, onOutcome = null } = {}) {
     this.timeoutMs = timeoutMs;
-    this.cards = new Map(); // cardId -> { key, session, call, title, raisedAt, state, at, noticed }
+    this.onOutcome = typeof onOutcome === "function" ? onOutcome : null;
+    this.cards = new Map(); // cardId -> { key, session, call, title, cls, raisedAt, state, at, noticed }
   }
 
-  raise({ cardId, key, run, session, call, title, now = Date.now() }) {
+  tell(cardId, c, outcome) {
+    if (!this.onOutcome || !TOLD.has(outcome)) return;
+    try {
+      this.onOutcome({ cardId, outcome, cls: c?.cls ?? null, session: c?.session ?? null, run: c?.run ?? null, agent: c?.agent ?? null });
+    } catch { /* never breaks a card */ }
+  }
+
+  raise({ cardId, key, run, session, call, title, cls = null, agent = null, now = Date.now() }) {
     if (typeof cardId !== "string" || !key) return;
-    this.cards.set(cardId, { key, run: typeof run === "string" && run ? run : null, session: session ?? null, call: call ?? null, title: String(title ?? ""), raisedAt: now, state: "pending", at: now, noticed: false });
+    this.cards.set(cardId, { key, run: typeof run === "string" && run ? run : null, session: session ?? null, call: call ?? null, title: String(title ?? ""), cls: typeof cls === "string" ? cls : null, agent: typeof agent === "string" ? agent : null, raisedAt: now, state: "pending", at: now, noticed: false });
     while (this.cards.size > MAX) this.cards.delete(this.cards.keys().next().value);
   }
 
@@ -64,8 +79,22 @@ export class CardBook {
     let outcome = decision === "allow-once" || decision === "allow-always" ? "approved" : decision === "deny" ? "denied"
       : decision === "timeout" ? "expired" : decision === "cancelled" || decision == null ? "cancelled" : "unknown";
     if (outcome === "cancelled" && waitedMs !== null && waitedMs >= EXPIRED_SHARE * this.timeoutMs) outcome = "expired";
+    // A second answer for the same card (OpenClaw calling onResolution twice) is told once.
+    const told = c ? c.state === outcome : false;
     if (c) { c.state = outcome; c.at = now; }
+    if (!told) this.tell(cardId, c, outcome);
     return { outcome, waitedMs };
+  }
+
+  // An approved card whose effect Adam undid. Only an approved card can be undone; returns whether
+  // it was. (Nothing in the guard links an "undo" to a card yet: the hook is here for when one does.)
+  undone(cardId, now = Date.now()) {
+    const c = this.cards.get(cardId);
+    if (!c || c.state !== "approved") return false;
+    c.state = "undone";
+    c.at = now;
+    this.tell(cardId, c, "undone");
+    return true;
   }
 
   // An approved call that then failed may be tried again with a fresh card.

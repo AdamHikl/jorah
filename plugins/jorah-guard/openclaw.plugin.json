@@ -42,6 +42,26 @@
         "type": "string",
         "description": "Taint state, freeze flag and decision log, mode 700"
       },
+      "learningDir": {
+        "type": "string",
+        "description": "Self-learning folder (signals.jsonl, digest/), mode 700; default ~/.local/state/jorah-learning (docs/contracts/jorah-learning-v1.md)"
+      },
+      "learningSignalsFile": {
+        "type": "string",
+        "description": "signals.jsonl path override, for tests; default <learningDir>/signals.jsonl"
+      },
+      "learningDigestDir": {
+        "type": "string",
+        "description": "Weekly digest folder read by /jorah-learned; default <learningDir>/digest"
+      },
+      "learningMetricsFile": {
+        "type": "string",
+        "description": "metrics.jsonl read by /jorah-learned; default ~/.jorah-lab/metrics.jsonl"
+      },
+      "learningConfigFile": {
+        "type": "string",
+        "description": "config/learning.json shown read-only by /jorah-learn-mode; default /opt/jorah/config/learning.json"
+      },
       "workspace": {
         "type": "string",
         "description": "main's workspace, for classifying file writes"

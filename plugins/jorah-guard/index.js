@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { GuardState } from "./lib/state.js";
 import { AuditLog, argsHash } from "./lib/audit.js";
 import { dayEntries, doneLedger, summarizeDay, readTail } from "./lib/today.js";
-import { agentRunRequester, checkSecondConfig, childSession, decide, driveMarked, hudKind, localTime, isExtensionAgent, isHelperAgent, proactiveRun, resultSeeds, sessionState, speaker, typedByOwner, typedInOwnApp, shapedBackstop, viewBackstop, withNote } from "./lib/policy.js";
+import { agentRunRequester, checkSecondConfig, childSession, classify, decide, driveMarked, hudKind, localTime, isExtensionAgent, isHelperAgent, proactiveRun, resultSeeds, sessionState, speaker, typedByOwner, typedInOwnApp, shapedBackstop, viewBackstop, withNote } from "./lib/policy.js";
 import { eligible, runSecondCheck, secondSettings, turnEligible } from "./lib/second.js";
 import { appendMemoryLog, formatListing, memoryListing, readMemoryLog } from "./lib/memory.js";
 import { findUrls, linkHygiene, normalise, onSiteAllowlist, ownTypedText, seenForms, strings, withoutTracking, writtenTokens } from "./lib/urls.js";
@@ -21,6 +21,7 @@ import { OwnerBook, checkOwnerRun, ownerLine, ownerSettings } from "./lib/owner-
 import { laneAfter, laneBefore, laneLines, loadLanes } from "./lib/lane-shadow.js";
 import { capPut, turnTable } from "./lib/turns.js";
 import { packCard } from "./lib/pack-card.js";
+import { SignalLog, classifyAdamText, hasLearnedLine, learnedText, learnModeText, learningDir, LEARN_ID, metricsFile, signalsFile, simhash } from "./lib/signals.js";
 
 const PRIORITY = 1000;
 // The hook's own budget (OpenClaw's default is 15 s, and a timeout blocks the call): the second
@@ -212,7 +213,12 @@ export default {
     };
     const state = new GuardState(stateDir);
     const audit = new AuditLog(join(stateDir, "decisions.jsonl"));
-    const cards = new CardBook();
+    // Learning signals (lib/signals.js, docs/plan/15-self-learning.md L1): ids and enums only, never
+    // text. A failed write is counted (signals.failed) and never reaches a hook.
+    const signals = new SignalLog({ file: signalsFile(cfg) });
+    const signal = (row) => { try { return signals.write(row); } catch { signals.failed++; return false; } };
+    // Every approved, denied, expired or undone card becomes a "card" signal (13-autonomy §9.3).
+    const cards = new CardBook({ onOutcome: (o) => signal({ kind: "card", source: "guard", agent: o.agent, session: sessionOf(o.session), turn: o.run, card_class: o.cls, outcome: o.outcome, taint: taintOf(o.session, o.run, o.agent) }) });
     // The signed owner line (R1, ADR 0015). Off without ownerLineKey: no Gateway method, no check,
     // nothing logged, exactly as before. With a key the default is shadow: the result is logged and
     // counted in /jorah-today, and ADR 0011 keeps deciding. "enforce" is its own setting.
@@ -274,7 +280,7 @@ export default {
     const showCard = (d, entry, key = null, runId = null) => {
       const cardId = entry.cardId;
       const pending = d.memoryPending ?? d.memory?.rows ?? null;
-      cards.raise({ cardId, key, run: runId, session: entry.session, call: entry.call, title: d.title });
+      cards.raise({ cardId, key, run: runId, session: entry.session, call: entry.call, title: d.title, cls: matrix ? classify(matrix, entry.tool) : null, agent: entry.agent });
       return toApproval(d, (decision) => {
         const { outcome, waitedMs } = cards.resolve(cardId, decision);
         log({ kind: "outcome", verdict: "outcome", cardId, outcome, decision: typeof decision === "string" ? decision.slice(0, 20) : null, waitedS: waitedMs === null ? undefined : Math.round(waitedMs / 1000), tool: entry.tool, session: entry.session });
@@ -416,6 +422,54 @@ export default {
     const isSpokenRun = (ctx) =>
       Boolean((ctx?.runId && spokenRuns.has(ctx.runId)) || (ctx?.sessionKey && spokenSessions.has(ctx.sessionKey)));
 
+    // ---- Learning signals: what the guard already knows about a session, as the contract's taint.
+    // A signal names the transcript by OpenClaw's sessionId when the guard has seen it (a /new keeps
+    // the key and starts a new id), else by the session key.
+    const sessionIds = new Map(); // sessionKey -> sessionId
+    const noteSessionId = (key, id) => { if (typeof key === "string" && key && typeof id === "string" && id) capPut(sessionIds, key, id); };
+    const sessionOf = (key) => (typeof key === "string" ? sessionIds.get(key) ?? key : null);
+    const taintOf = (key, runId, agent) => {
+      const t = [];
+      try {
+        if (key && state.taintOf(key)?.tainted === true) t.push("outside_text");
+        if ((runId && (spokenRuns.has(runId) || hudRuns.get(runId) === "spoken")) || (key && spokenSessions.has(key))) t.push("spoken");
+        const trig = runId ? triggers.get(runId) : null;
+        if (trig === "cron" || trig === "heartbeat" || (typeof key === "string" && /:cron:/.test(key))) t.push("cron");
+        if (trig === "hook" || trig === "webhook" || (typeof key === "string" && /:hook:/.test(key))) t.push("hook");
+        const child = typeof key === "string" && (isChild(key) || /:subagent:/.test(key));
+        if (child) t.push("subagent");
+        // Sandbox mode "non-main": every session but the agent's own :main one runs sandboxed (a HUD "+" chat).
+        if (!child && typeof key === "string" && typeof agent === "string" && key.startsWith("agent:") && key !== `agent:${agent}:main`) t.push("sandboxed");
+      } catch { /* an unknown taint stays out; the reflector also reads OpenClaw's own session store */ }
+      return t;
+    };
+    // One session_taint row per session the first time each taint shows.
+    const taintSeen = new Map(); // session -> Set of taints already written
+    const noteTaint = (key, runId, agent) => {
+      const session = sessionOf(key);
+      if (!session) return;
+      const t = taintOf(key, runId, agent);
+      const seen = taintSeen.get(session) ?? new Set();
+      if (t.every((x) => seen.has(x))) return;
+      t.forEach((x) => seen.add(x));
+      capPut(taintSeen, session, seen);
+      signal({ kind: "session_taint", source: "guard", agent, session, turn: runId, taint: t });
+    };
+    const correctedRuns = new Set(); // runIds that already wrote a correction (or undo/forget)
+    const learnedAt = new Map(); // sessionKey -> when a "learned" signal was last written
+    // A correction, undo or forget in Adam's own line. The words are read here and dropped: only the
+    // kind and, for a correction, the simhash are written.
+    const learnFromTurn = (ctx, key, text, source) => {
+      if (!source || typeof text !== "string") return;
+      const own = text.replace(/^\s*\[Spoken turn[^\]]*\]\s*/i, "");
+      const kind = classifyAdamText(own);
+      if (!kind) return;
+      if (typeof ctx?.runId === "string" && ctx.runId) capSet(correctedRuns, ctx.runId);
+      signal({ kind, source, agent: ctx?.agentId, session: sessionOf(key), turn: ctx?.runId, simhash: kind === "correction" ? simhash(own) : null, taint: taintOf(key, ctx?.runId, ctx?.agentId) });
+    };
+    const isSkillWrite = (tool, params) => tool === "skill_workshop" && typeof params?.action === "string" && params.action !== ""
+      && !(matrix?.readActions ?? []).includes(params.action);
+
     // Calls the guard blocked: their result (if the Gateway reports one) holds the refusal, which
     // quotes the URL, so it never adds seen URLs.
     // jorah_recent's callers by tool call id (set in before_tool_call, taken once by the tool).
@@ -504,6 +558,13 @@ export default {
         if (tool === "jorah_recent") noteRecentCaller(event?.toolCallId ?? ctx?.toolCallId, ctx);
         // For the review: how the sender was classed, and the channel's name only (never ids).
         const who = speaker(ctx ?? {}, settings, run);
+        // A skill change that follows Adam's own typed turn counts as his correction (plan 15 L1),
+        // once per run, unless the turn's words already gave one.
+        if (d.verdict !== "block" && who.typedByOwner && isSkillWrite(tool, event?.params) && typeof ctx?.runId === "string" && !correctedRuns.has(ctx.runId)) {
+          capSet(correctedRuns, ctx.runId);
+          signal({ kind: "correction", source: "adam-typed", agent: ctx?.agentId, session: sessionOf(ctx?.sessionKey), turn: ctx.runId, skill: event?.params?.name, simhash: simhash(state.wordsOf(ctx?.sessionKey) ?? ""), taint: taintOf(ctx?.sessionKey, ctx.runId, ctx?.agentId) });
+        }
+        noteTaint(ctx?.sessionKey, ctx?.runId, ctx?.agentId);
         // A call nobody can be named for says why (memory contract); it stays untrusted either way.
         const unknownWhy = () => (!ctx?.runId ? "no run id" : !triggers.has(ctx.runId) && !runs.has(ctx.runId) ? "unseen run id" : `no requester (${run.trigger ?? "unknown"} run)`);
         const from = who.voice ? "voice" : who.drive ? "drive"
@@ -638,6 +699,16 @@ export default {
         const callId = event?.toolCallId ?? ctx?.toolCallId;
         const refused = event?.error != null || (typeof callId === "string" && blockedCalls.has(callId));
         if (event?.error != null) cards.failed(callId);
+        // A tool that failed on its own (not a call the guard refused) is a tool_error signal: the
+        // tool's name only, never the error text.
+        if (event?.error != null && !(typeof callId === "string" && blockedCalls.has(callId))) {
+          signal({ kind: "tool_error", source: "tool", agent: ctx?.agentId, session: sessionOf(key), turn: ctx?.runId, ref: event?.toolName, taint: taintOf(key, ctx?.runId, ctx?.agentId) });
+        }
+        // A skill change that went through is what Jorah's "💾 Learned:" line reports (workspace/AGENTS.md).
+        if (!refused && isSkillWrite(event?.toolName, event?.params)) {
+          if (typeof key === "string") capPut(learnedAt, key, Date.now());
+          signal({ kind: "learned", source: "tool", agent: ctx?.agentId, session: sessionOf(key), turn: ctx?.runId, skill: event?.params?.name, taint: taintOf(key, ctx?.runId, ctx?.agentId) });
+        }
         if (!matrix) matrix = readMatrix();
         // Review fix 6: a clean-view toolbox_list was decided before it ran (policy.cleanView). If
         // its result isn't the clean view after all, mark the chat now. Only ever adds a mark.
@@ -648,6 +719,7 @@ export default {
           state.markTainted(key, late);
           log({ session: key ?? null, agent: ctx?.agentId ?? null, call: callId ?? null, tool: event?.toolName, verdict: "late-mark", reason: late });
         }
+        noteTaint(key, ctx?.runId, ctx?.agentId);
         if (!refused && lanes.state === "on") {
           try {
             const h = laneAfter({ registry: lanes.registry, tool: event?.toolName, result: event?.result });
@@ -740,6 +812,7 @@ export default {
         const r = agentRunRequester(event, ctx);
         rememberRun(ctx?.runId, r);
         state.enter(key, ctx?.sessionId ?? event?.sessionId);
+        noteSessionId(key, ctx?.sessionId ?? event?.sessionId);
         // The line as sent (before_prompt_build) when there is one, else the hook's prompt.
         const composed = promptText(event?.prompt);
         const sent = takeSent(ctx?.runId);
@@ -767,7 +840,12 @@ export default {
         rememberSpoken(ctx, key, hud === "spoken");
         // Only Adam's own typed turns count (Telegram, the CLI, the HUD); voice, drive mode,
         // children and unknown senders don't.
-        if (!typedByOwner(r, { hud, sessionKey: key, agentId: ctx?.agentId, child: isChild(key) }, settings)) { state.setWords(key, ""); return undefined; }
+        const ownTyped = typedByOwner(r, { hud, sessionKey: key, agentId: ctx?.agentId, child: isChild(key) }, settings);
+        try {
+          learnFromTurn(ctx, key, prompt, ownTyped ? "adam-typed" : hud === "spoken" && r?.channel === "webchat" ? "adam-spoken" : null);
+          noteTaint(key, ctx?.runId, ctx?.agentId);
+        } catch { signals.failed++; }
+        if (!ownTyped) { state.setWords(key, ""); return undefined; }
         state.setWords(key, prompt);
         state.addTyped(key, prompt);
         state.addSeen(key, findUrls(prompt).flatMap(seenForms), "adam");
@@ -781,7 +859,7 @@ export default {
     api.on("before_reset", (event, ctx) => {
       try {
         const key = ctx?.sessionKey ?? event?.sessionKey;
-        if (key) { clearSpoken(key); state.reset(key); log({ session: key, tool: "before_reset", verdict: "reset" }); }
+        if (key) { clearSpoken(key); state.reset(key); taintSeen.delete(sessionOf(key)); log({ session: key, tool: "before_reset", verdict: "reset" }); }
       } catch (e) {
         api.logger.warn(`jorah-guard: before_reset: ${e?.message}`);
       }
@@ -794,6 +872,14 @@ export default {
     api.on("message_sending", (event, ctx) => {
       try {
         const key = ctx?.sessionKey;
+        // A "💾 Learned:" line in a reply whose skill change the guard didn't see go through (within
+        // 10 minutes) is still a learned signal. Only the fact is kept, never the line.
+        try {
+          if (hasLearnedLine(event?.content) && !(typeof key === "string" && Date.now() - (learnedAt.get(key) ?? 0) < 600000)) {
+            if (typeof key === "string") capPut(learnedAt, key, Date.now());
+            signal({ kind: "learned", source: "guard", agent: ctx?.agentId, session: sessionOf(key), taint: taintOf(key, null, ctx?.agentId) });
+          }
+        } catch { signals.failed++; }
         // Delivery hooks carry no requester, so use the recorded taint; an unknown chat counts as tainted.
         const tainted = !key || state.taintOf(key)?.tainted === true;
         if (!tainted || typeof event?.content !== "string") return undefined;
@@ -940,6 +1026,47 @@ export default {
             matrix ? "Permission list: loaded." : "Permission list: UNREADABLE, so every tool is blocked.",
           ].join("\n"),
         };
+      },
+    });
+
+    // Self-learning (docs/plan/15-self-learning.md, L1). Read-only views plus one request signal;
+    // nothing here changes a lesson, a skill or a mode.
+    const ownerOnly = (ctx) => ctx?.senderIsOwner !== true && !typedInOwnApp(ctx);
+    api.registerCommand({
+      name: "jorah-learned",
+      description: "Show what Jorah learned: the latest weekly digest and the learning metrics.",
+      requireAuth: true,
+      handler: async (ctx) => {
+        if (ownerOnly(ctx)) return { text: "Only Adam can see this." };
+        try {
+          return { text: learnedText({ digestDir: cfg.learningDigestDir ?? join(learningDir(cfg), "digest"), metrics: metricsFile(cfg) }) };
+        } catch { return { text: "Learning: unknown (the digest or metrics couldn't be read)." }; }
+      },
+    });
+    api.registerCommand({
+      name: "jorah-unlearn",
+      description: "Ask to undo a learned lesson or change by its id: /jorah-unlearn L-0012 or A-0031.",
+      acceptsArgs: true,
+      requireAuth: true,
+      handler: async (ctx) => {
+        if (ownerOnly(ctx)) return { text: "Only Adam can unlearn." };
+        const id = String(ctx?.args ?? "").trim().toUpperCase();
+        if (!LEARN_ID.test(id)) return { text: "Give one id from /jorah-learned, like L-0012 (a lesson) or A-0031 (an applied change)." };
+        const ok = signal({ kind: "unlearn_request", source: "adam-typed", agent: ctx?.agentId, session: sessionOf(ctx?.sessionKey), ref: id });
+        log({ session: ctx?.sessionKey ?? null, tool: "/jorah-unlearn", verdict: ok ? "recorded" : "unrecorded" });
+        return { text: ok
+          ? `Recorded: undo ${id}. The next learning run rolls it back and the digest shows it.`
+          : `Couldn't record the undo of ${id} (the signals file isn't writable). Nothing changed; try again or tell the build session.` };
+      },
+    });
+    api.registerCommand({
+      name: "jorah-learn-mode",
+      description: "Show the learning modes (off, shadow, propose, auto) per layer. Read only.",
+      requireAuth: true,
+      handler: async (ctx) => {
+        if (ownerOnly(ctx)) return { text: "Only Adam can see this." };
+        try { return { text: learnModeText(cfg.learningConfigFile ?? "/opt/jorah/config/learning.json") }; }
+        catch { return { text: "Learning modes: unknown (config/learning.json couldn't be read)." }; }
       },
     });
 

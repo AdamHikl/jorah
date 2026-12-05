@@ -1,0 +1,8 @@
+{
+  "plugins.allow": "<unreadable>",
+  "agents.entries.main.model.primary": "<unreadable>",
+  "agents.entries.deep.model.primary": "someproxy/opus",
+  "channels.telegram.dmPolicy": "<unreadable>",
+  "browser.enabled": "<unreadable>",
+  "messages.tts.provider": "<unreadable>"
+}

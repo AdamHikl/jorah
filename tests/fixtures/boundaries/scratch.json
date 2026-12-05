@@ -1,0 +1,12 @@
+{
+  "plugins.allow": ["jorah-guard", "jorah-github", "jorah-voice-provider", "duckduckgo", "jorah-errands", "jorah-proactive", "jorah-projects", "jorah-video", "jorah-ios"],
+  "plugins.load.paths": ["/opt/jorah/plugins/jorah-guard", "/opt/jorah/plugins/jorah-google", "/opt/jorah/plugins/jorah-phone"],
+  "plugins.entries.jorah-phone.enabled": false,
+  "agents.entries.main.model.primary": "anthropic/claude-haiku-5-5",
+  "agents.entries.deep.model.primary": "anthropic/claude-opus-5-5",
+  "agents.defaults.model.primary": "anthropic/claude-opus-5-5",
+  "channels.telegram.dmPolicy": "allowlist",
+  "gateway.publicOrigin": "https://example.ts.net",
+  "browser.enabled": true,
+  "messages.tts.provider": "tts-local-cli"
+}

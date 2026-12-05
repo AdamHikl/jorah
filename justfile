@@ -23,6 +23,11 @@ licenses:
 supply-chain:
     scripts/check-supply-chain.sh
 
+# Read-only data-boundary report (#38): what leaves the PC, and to where. Repo only by default;
+# pass `--values FILE` or `--live --profile jorah-dev`. The live profile waits for Adam's yes.
+boundaries *ARGS:
+    python3 scripts/boundaries.py {{ARGS}}
+
 # Needs no install, model or network.
 unit:
     python3 -m unittest discover -s services/jorah-voice/tests
@@ -39,6 +44,7 @@ unit:
     python3 -m unittest discover -s services/jorah-leakgate/tests
     python3 -m unittest discover -s services/jorah-watchdog/tests
     python3 -m unittest discover -s scripts/pc/tests
+    python3 -m unittest discover -s scripts/tests
     python3 -m unittest discover -s services/jorah-youtube/tests
     python3 -m unittest discover -s services/jorah-studiod/tests
     python3 -m unittest discover -s services/jorah-media/graphics/tests

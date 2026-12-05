@@ -1,0 +1,31 @@
+# NOT INSTALLED. Preview for the self-learning loop (plan 15, L3); installing it needs Adam's yes (a schedule).
+# Once a night, as jorah: reflect on yesterday's main sessions, promote per config/learning.json
+# (ships in `shadow`: it logs what it would do and writes nothing else), write the weekly digest.
+# It writes its state (~/.local/state/jorah-learning, mode 700), and only when a layer is `auto` or
+# Adam applies a proposal: workspace/LESSONS.md, workspace/memory/inbox/ (each after an L4 snapshot).
+# Model calls go through `openclaw agent --agent background` (Sonnet lane), which needs the profile's
+# state dir writable. One run at a time (flock); a second exits 75.
+[Unit]
+Description=Jorah: nightly learning run (reflect, promote, digest)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=jorah
+Group=jorah
+Environment=HOME=/home/jorah LANG=C.UTF-8 JORAH_PROFILE=jorah JORAH_WORKSPACE=/home/jorah/workspace
+ExecStart=/usr/bin/python3 -I /opt/jorah/services/jorah-learning/run.py --json
+SuccessExitStatus=75
+TimeoutStartSec=90min
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/jorah/.local/state/jorah-learning /home/jorah/workspace -/home/jorah/.jorah-brain/snapshots -/home/jorah/.jorah-lab -/home/jorah/.openclaw-jorah
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=/run/WSL -/home/jorah/.jorah-private
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service

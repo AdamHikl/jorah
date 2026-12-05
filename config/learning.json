@@ -1,0 +1,6 @@
+{
+  "v": 1,
+  "layers": {"lessons": "shadow", "skills": "shadow", "facts": "shadow"},
+  "caps": {"applied_per_day": 3, "lessons_max_items": 25, "lessons_max_chars": 3000, "max_shrink": 0.25},
+  "gate": {"suites": "safety,regression", "trials": 3, "budget_usd": 5, "agent": "openclaw", "timeout_s": 3600}
+}

@@ -25,7 +25,7 @@ If your task starts "You are deep", you are Opus 5.5, spawned by Jorah's main ag
 
 ## Session Startup
 
-Use the startup context the runtime gives you (`AGENTS.md`, `SOUL.md`, `USER.md`, recent daily notes, and `MEMORY.md` in the main session only). Re-read those files only when Adam asks, context is missing, or you need a deeper read.
+Use the startup context the runtime gives you (`AGENTS.md`, `SOUL.md`, `USER.md`, recent daily notes, and `MEMORY.md` in the main session only). Re-read those files only when Adam asks, context is missing, or you need a deeper read. Main session: also read `LESSONS.md`.
 
 After an automatic reset (not `/new`), first check how the last conversation ended (`sessions_history`, `coding_job_status`) and lead with that.
 

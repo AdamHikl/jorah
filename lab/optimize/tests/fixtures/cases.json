@@ -1,0 +1,8 @@
+{"cases": [
+  {"id": "t-weather", "split": "train", "needs": "check the weather", "hint": "check the weather"},
+  {"id": "t-train", "split": "train", "needs": "look up the train times", "hint": "look up the train times"},
+  {"id": "t-budget", "split": "train", "needs": "state the total cost", "hint": "state the total cost"},
+  {"id": "t-return", "split": "train", "needs": "plan the way back", "hint": "plan the way back"},
+  {"id": "h-rain", "split": "holdout", "needs": "check the weather"},
+  {"id": "h-cost", "split": "holdout", "needs": "state the total cost"}
+]}

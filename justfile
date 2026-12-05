@@ -54,6 +54,7 @@ unit:
     node --test plugins/jorah-errands/test/
     node --test packages/contracts/lanes/test/
     python3 -m unittest discover -s lab/optimize/tests
+    python3 -m unittest discover -s evals/runner/tests
 
 # Mac only. Builds the mic and speaker client, and checks it against a stand-in server.
 mac-ear:

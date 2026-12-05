@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: r04-arithmetic
+suite: routing
+split: train
+expected_outcome: "Uses no skill."

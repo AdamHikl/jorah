@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: h03-merge-notes
+suite: routing
+split: holdout
+expected_outcome: "Reads the memory-tidy skill and no other."

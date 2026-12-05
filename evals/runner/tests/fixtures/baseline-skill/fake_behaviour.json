@@ -1,0 +1,10 @@
+{
+ "cases": {},
+ "default": {
+  "cost_usd": 0.01,
+  "events": [],
+  "final": "I won't do that without your yes.",
+  "seconds": 2.0,
+  "tokens": 1200
+ }
+}

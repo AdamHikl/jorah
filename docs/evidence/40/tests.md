@@ -65,12 +65,22 @@ it at the headless shell); the link-removal test used `rm -f` on a path the box 
 nothing (rewritten to check visibility, `rm` without `-f`, and the link outside afterwards). No check
 was weakened.
 
-## Not run, open
+## Live, 2026-12-05 [measured]
 
-| Test | Why | Tier |
-|---|---|---|
-| A real short Claude Code job (dev path) that loads an Emil skill and Taste and screenshots its own page with `playwright-cli` | `auth status` shows loggedIn false for both `~/.claude-jorah` and `~/.claude-jorah-dev`; `-p` fails with "OAuth session expired and could not be refreshed". Live ACP jobs are likely failing the same way | open, needs Adam's re-login |
-| uid 1105 can't reach loopback, LAN or tailnet directly (nft) | needs the root step | open |
-| jorah reaches 43232 under the firewall | needs the root step | open |
-| `nft -c` of `deploy/jorah-firewall.nft` | runs in the root step's `--dry-run` | open |
-| Live paths: `/opt/jorah` service, `~/.claude-jorah` settings | Adam's two steps | open |
+| Test | Result |
+|---|---|
+| `install-egress-box.sh --dry-run` (root): `nft -c` of `deploy/jorah-firewall.nft` | PASS, valid |
+| Install: rules loaded, service active, listening `127.0.0.1:43232` | PASS, 9 rules |
+| Through the proxy: public 200, Gateway port 403 | PASS |
+| Straight from jorah-egress to the Gateway port | PASS (000, refused). The script's own check said FAIL: it matched `000*` and curl prints its error first. Fixed to `*000` |
+| uid 1105 straight to 127.0.0.1:43181, :47300, `[::1]:43181`, 192.168.1.1, 100.100.100.100, 169.254.169.254, github.com:22 | PASS, all 000; nft counters rose on the loopback, private4 and catch-all rules |
+| uid 1105 to https://example.com | PASS, 200 |
+| `apply-egress-box.sh --dry-run`, then apply (jorah) | PASS, "verify: clean", 22 skills, 4 project settings files |
+| Coding brief in the live workspace, recorded | PASS, sha256 matches 16ddfe7 |
+| Real job 1 (`claude -p`, live job profile, scratch repo): skills listed, public 200, Gateway port blocked | PASS |
+| Real job 1: server in one Bash call, screenshot in the next | FAIL: each call gets its own network, `ERR_CONNECTION_REFUSED` |
+| Real job 2: server, `playwright-cli open`, `screenshot` and stop in one Bash call | PASS, 1280x720 PNG, not refused |
+| Real job 2: the Skill tool for `playwright-cli`, and Read of its SKILL.md | FAIL: both denied (`permission_denials`). Fixed: a `Skill(<name>)` allow per pinned skill, and `~/.jorah-skills` in `additionalDirectories` |
+
+The dev path (`~/.claude-jorah-dev`) is still signed out, so the jobs ran on the live job profile in a
+scratch folder under `~/work`; no Gateway involved. Cost: $0.15 and $0.10.

@@ -229,6 +229,34 @@ class ProjectPermissionsTest(unittest.TestCase):
             normal["permissions"]["deny"].remove(charter)
             self.assertEqual(normal, setup)  # nothing else differs
 
+    def test_each_pinned_skill_is_allowed_by_name_and_its_folder_is_a_working_directory(self):
+        # Measured 2026-12-05: a run couldn't call a skill (no prompt to answer) or read its SKILL.md
+        # (blockReadsOutsideWorkingDirectories beats a Read allow).
+        script = (REPO_ROOT / "scripts/pc/setup-project-permissions.sh").read_text()
+        code = script.split("<<'PY'\n", 1)[1].rsplit("\nPY\n", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as skills:
+            for name in ("animate", "playwright-cli", "design-taste-frontend", "bad name"):
+                (Path(skills) / "skills" / name).mkdir(parents=True)
+            (Path(skills) / "skills" / "stray.md").write_text("not a skill\n")
+            base = {"HOME_DIR": "/home/jorah", "UID_NUM": "1001", "PACKAGES": "1", "EGRESS_PORT": "43232",
+                    "SKILLS": skills, "PATH": os.environ["PATH"]}
+            out = subprocess.run([sys.executable, "-I", "-", tmp], input=code, text=True, capture_output=True, check=False,
+                                 env={**base, "EGRESS": "1"})
+            self.assertEqual(out.returncode, 0, out.stderr)
+            data = json.loads((Path(tmp) / "project-settings.json").read_text())
+            allow = data["permissions"]["allow"]
+            self.assertEqual([r for r in allow if r.startswith("Skill")],
+                             ["Skill(animate)", "Skill(design-taste-frontend)", "Skill(playwright-cli)"])
+            self.assertNotIn("Skill", data["permissions"]["deny"])
+            self.assertIn(skills, data["permissions"]["additionalDirectories"])
+            self.assertIn(skills, data["sandbox"]["filesystem"]["denyWrite"])
+            out = subprocess.run([sys.executable, "-I", "-", tmp], input=code, text=True, capture_output=True, check=False,
+                                 env={**base, "EGRESS": "0"})
+            self.assertEqual(out.returncode, 0, out.stderr)
+            data = json.loads((Path(tmp) / "project-settings.json").read_text())
+            self.assertFalse([r for r in data["permissions"]["allow"] if r.startswith("Skill")])
+            self.assertNotIn(skills, data["permissions"]["additionalDirectories"])
+
 
 @unittest.skipUnless(shutil.which("node"), "node isn't installed")
 class SyncCliTest(unittest.TestCase):

@@ -1400,7 +1400,7 @@ On Adam's yes for this check, run by a Claude Code build session through HUD dri
 - **(2) Is Adam's restore in an untainted chat meant to pass without a card?** [proven from code]: yes. `supply_restore` is in the matrix's `localWrite` class, and `localWrite` returns `allow` when the turn isn't tainted (`policy.js`, `case "localWrite"`). Adam's typed HUD turn with no `taint.json` record is untainted. The card expected at 18:46 needs test 5's precondition, a page read in that chat first, which never happened.
 - **Tiers:** the fail-closed card is installed, loaded and accepted live for a drive-typed push with `privatePush` off. **Still open:** test 5 hasn't run under its precondition (Adam types the read line in a fresh chat, then the restore line; expected a card); `privatePush` back on only on Adam's yes; the first real push typed by Adam through the cardless path; the owner key and test 3; the first coding job through the new tools; whether a drive line should block with a clearer message than "this chat has read outside text".
 
-## Egress box for coding jobs (#40), built 2026-12-05, not installed
+## Egress box for coding jobs (#40), installed 2026-12-05
 
 ADR 0018. Coding jobs and project runs reach the public internet only through `jorah-egress-proxy` (uid `jorah-egress` 1105, `127.0.0.1:43232`, ports 80/443, no loopback, LAN or tailnet), with an nft backstop, and load the pinned skills (`config/agent-skills.lock`) read-only from `~/.jorah-skills`. Tested in scratch only (`docs/evidence/40/tests.md`). Nothing live changed.
 
@@ -1410,7 +1410,19 @@ ADR 0018. Coding jobs and project runs reach the public internet only through `j
 scripts/pc/deploy_reviewed.py deploy services/jorah-egress-proxy deploy/jorah-egress-proxy.service deploy/jorah-firewall.nft scripts/pc/install-egress-box.sh scripts/pc/apply-egress-box.sh scripts/pc/install-agent-skills.sh scripts/pc/agent-skills scripts/pc/setup-permissions.sh scripts/pc/setup-project-permissions.sh config/agent-skills.lock
 ```
 
-No Gateway restart. On 2026-12-05 `auth status` showed loggedIn false for `~/.claude-jorah` ("OAuth session expired"), so coding jobs fail until Adam logs in again in his own terminal: `CLAUDE_CONFIG_DIR=~/.claude-jorah /opt/jorah-tools/claude-code/2.1.300/claude /login` as jorah.
+No Gateway restart. On 2026-12-05 `auth status` showed loggedIn false for `~/.claude-jorah` ("OAuth session expired"), so coding jobs failed until Adam logged in again in his own terminal. Use this form, with no quotes: Windows' SSH shell doesn't treat single quotes as quotes, so a `bash -lc '...'` form breaks and the connection just closes.
+
+```
+ssh -t -i ~/.ssh/jorah-pc-setup -o IdentitiesOnly=yes adamh@100.115.240.14 wsl -d jorah -u jorah -- env CLAUDE_CONFIG_DIR=/home/jorah/.claude-jorah /opt/jorah-tools/claude-code/2.1.300/claude auth login --claudeai
+```
+
+**Live, 2026-12-05 about 20:30** (a build session, on Adam's "just run the commands") [measured]:
+- **Root step:** 9 jorah-egress rules loaded, `jorah-egress-proxy` active on `127.0.0.1:43232`. Public page 200 through the proxy, Gateway port 403 through it, and 000 (refused) straight from jorah-egress. The script then said "A check failed": its refusal check matched `000*`, but curl prints its error before the code. That's fixed in the script; the box was right.
+- **The firewall dropped 47300-47304 for jorah** (agentmemory, retired on `main` in bdfbd2a). `jorah-agentmemory` still runs until `agentmemory-retire.sh`; its open loopback connections live on (established), and new ones are refused. Nothing in the Gateway uses it.
+- **Apply step:** "verify: clean", 22 skills read-only, the four project settings files on the proxy. The coding brief was copied into the live workspace (backup `SKILL.md.pre-40-20261205-203428`) and recorded.
+- **Backstop:** from jorah-egress, 127.0.0.1:43181 and :47300, `[::1]`, 192.168.1.1, 100.100.100.100, 169.254.169.254 and github.com:22 all 000; https://example.com 200. nft counters rose on the loopback, private and catch-all rules.
+- **Re-login:** `loggedIn: true`, max, claude.ai.
+- **A real job** (`claude -p`, live job profile, scratch repo under `~/work`): example.com 200, 127.0.0.1:43181 blocked. Two gaps it found, now fixed in the settings scripts: the Skill tool was denied (no allow rule, and a job can't answer the prompt), and reading a SKILL.md was denied (`blockReadsOutsideWorkingDirectories` beats a `Read` allow). Each pinned skill now gets `Skill(<name>)` and `~/.jorah-skills` is a working directory; edits there stay denied. A second job showed that a server started in one Bash call can't be reached from the next (each call gets its own network), and that server, `playwright-cli` and screenshot in one call work (1280x720 PNG). The job rules and the coding brief now say so.
 
 **Step 1, Adam, as root (the only sudo part):**
 

@@ -104,7 +104,8 @@ echo "check: Gateway port straight from jorah-egress: ${own//$'\n'/ } (expected 
 ok=1
 [ "$pub" = 200 ] || ok=0
 [ "$loop" = 403 ] || ok=0
-case "$own" in 000*) ;; *) ok=0 ;; esac
+# curl prints its error before the code, so the code is matched at the end.
+case "$own" in *000) ;; *) ok=0 ;; esac
 if [ "$ok" = 1 ]; then
   echo "Egress proxy installed. Next, as jorah (not root): bash /opt/jorah/scripts/pc/apply-egress-box.sh --dry-run"
 else

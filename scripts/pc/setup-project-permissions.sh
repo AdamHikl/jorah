@@ -44,7 +44,7 @@ chmod 700 "$CONFIG_DIR" "$HOME/sandbox" "$HOME/work" "$HOME/.jorah-github" "$HOM
 umask 077
 HOME_DIR="$HOME" UID_NUM="$(id -u)" PACKAGES="${JORAH_PACKAGE_NETWORK:-1}" EGRESS="$EGRESS" EGRESS_PORT="${JORAH_EGRESS_PORT:-43232}" \
   SKILLS="${JORAH_SKILLS_DIR:-$HOME/.jorah-skills}" /usr/bin/python3 -I - "$CONFIG_DIR" <<'PY'
-import json, os, sys
+import json, os, re, sys
 
 home = os.environ["HOME_DIR"]
 uid = os.environ["UID_NUM"]
@@ -59,6 +59,9 @@ secret_files = [".claude.json", ".netrc", ".npmrc", ".git-credentials", ".zsh_hi
 egress = os.environ["EGRESS"] == "1"
 packages = egress or os.environ["PACKAGES"] == "1"
 skills = os.environ["SKILLS"]
+skill_root = os.path.join(skills, "skills")
+skill_names = sorted(n for n in (os.listdir(skill_root) if egress and os.path.isdir(skill_root) else [])
+                     if re.fullmatch(r"[A-Za-z0-9_-]+", n) and os.path.isdir(os.path.join(skill_root, n)))
 
 env = {
     "CLAUDE_CODE_TMPDIR": f"{sandbox}/.tmp",
@@ -104,6 +107,9 @@ def settings(web, setup):
     allow = [f"Edit(/{sandbox}/**)", f"Edit(/{work}/**)", "Bash(rm *)", "Bash(rmdir *)"]
     if egress:
         allow.append(f"Read(/{skills}/**)")
+        # One Skill(name) per pinned skill: a run can't answer a prompt, and a bare "Skill" would
+        # also cover the skills synced from the claude.ai account.
+        allow += [f"Skill({n})" for n in skill_names]
     rules = list(deny) if setup else [charter_deny, *deny]
     if web:
         allow += ["WebSearch", "WebFetch"]
@@ -119,7 +125,8 @@ def settings(web, setup):
         "permissions": {
             "blockReadsOutsideWorkingDirectories": True,
             # The toolbox, and the tool-request contract a run reads before it asks for a tool.
-            "additionalDirectories": [sandbox, work, bench, toolbox, "/opt/jorah/docs/contracts"],
+            # The skills too when egress is on: blockReadsOutsideWorkingDirectories beats a Read allow.
+            "additionalDirectories": [sandbox, work, bench, toolbox, "/opt/jorah/docs/contracts", *([skills] if egress else [])],
             "allow": allow,
             "deny": rules,
         },

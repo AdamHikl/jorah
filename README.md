@@ -2,17 +2,52 @@
 
 A personal "Jarvis": one central agent you talk to, which sees, listens, speaks and acts through a fleet of devices.
 
-- **Gateway / organizer:** [OpenClaw](https://docs.openclaw.ai) (pinned `2026.11.6`, see `config/versions.env`), profile `jorah` (state in `~/.openclaw-jorah`).
-- **Brain model:** Claude through Jorah's own Claude Code login (`~/.claude-jorah`), separate from `~/.claude`. A manual switch moves it to an API key and back: see `docs/switch-brain.md`.
-- **Specialist:** Claude Code, launched by Jorah through ACP (`@openclaw/acpx`), using the same login.
-- **First channel:** Telegram.
-- **Later:** phone/Mac device nodes, smart glasses, robots as nodes or MCP servers.
+Last checked: 2026-12-05.
 
-**Who it's for:** one person, its owner. Jorah runs on the owner's own Mac and PC for the owner alone; it is not a hosted service.
+**Who it's for:** one person, its owner. Jorah runs on the owner's own PC for the owner alone; it is not a hosted service.
 
-**Built with:** OpenClaw configuration and skills, shell scripts (`just` targets), a Python voice service (`services/jorah-voice`) and a Swift Mac audio client (`clients/mac-ear`).
+**Live status:** [`docs/runbooks/jorah-on-pc.md`](docs/runbooks/jorah-on-pc.md) is the source of truth for what is installed, tested and still open. This README gives the shape only.
 
-**Roadmap:** [`docs/plan/10-roadmap.md`](docs/plan/10-roadmap.md) is the build order; [`docs/plan/`](docs/plan/README.md) holds the full plan.
+## Where it runs
+
+- **Gateway:** [OpenClaw](https://docs.openclaw.ai), version pinned in [`config/versions.env`](config/versions.env), profile `jorah`.
+- **Host:** the `jorah` WSL distro on the PC. It starts at boot and keeps working with the Mac closed.
+- **Network:** the Gateway listens on loopback only. Clients reach it over the tailnet through Tailscale Serve, never the public internet.
+- **Agents:** one-agent design. `main` answers on Haiku 5.5 and consults `deep` (Opus 5.5) without an approval card. `background` runs shell work. Project rooms are separate agents; `arm` is the first (stage 1).
+- **Billing:** the Max plan or Jorah's own API key, switched from the Mac HUD ([ADR 0009](docs/adr/0009-hud-brain-switch.md)).
+- **Voice:** local on the PC (`services/jorah-voice`): Parakeet v3 for speech recognition, Qwen3-TTS for Jorah's voice. No audio leaves the PC.
+
+## How it is reached
+
+Live:
+
+- Telegram.
+- The Mac HUD (`clients/mac-hud`): chat, approval cards, kill switch, PC stats, brain switch and drive mode. Voice runs through it too.
+- `clients/mac-ear`, the Mac's microphone.
+- Talk on the iPhone.
+
+Source only, not live yet: the HUD's Studio mode, the phone layer, and voice-confirmed cards.
+
+## Plugins
+
+| State | Plugins |
+|---|---|
+| Live | `jorah-guard`, `jorah-github`, `jorah-errands`, `jorah-projects`, `jorah-youtube`, `jorah-voice-provider` |
+| Source only | `jorah-video`, `jorah-proactive`, `jorah-google`, `jorah-phone`, `jorah-ios`, `jorah-sites` |
+| Test only | `jorah-github-standin`, `jorah-guard-spike`, `jorah-hook-probe` |
+
+Each plugin's `openclaw.plugin.json` says what it does. Check the runbook before trusting this table.
+
+## Safety
+
+- **Guard:** `jorah-guard` fails closed. A chat that has read outside text (web, mail, files) gets an approval card before it changes memory, rules, skills, schedules or coding jobs.
+- **Sandbox:** sessions and delegated Claude Code run sandboxed and fail closed if the sandbox can't start.
+- **Permissions:** [`config/permission-matrix.json`](config/permission-matrix.json) lists what each tool may do and when it needs a card.
+- **Drift check:** a nightly check compares the files on the PC with what was deployed from this repo (`scripts/pc/deploy_reviewed.py`).
+- **Evidence:** every live change is recorded in `docs/evidence/<issue>/`, with private content removed.
+- **Autonomy:** the direction is "free inside, gates at the edge": Jorah acts freely inside its boundary, and cards stay only for irreversible, destructive or outward steps. Its rules (R1 to R8) go live one by one; the runbook says which are on ([`docs/plan/13-autonomy.md`](docs/plan/13-autonomy.md) §10).
+- **Brain:** never moves to the API on its own. Only the owner switches it.
+- **Skills:** no community (ClawHub) skills unless read first.
 
 **Data:** the repository holds code, config and plans only. Jorah's memory, the owner's personal details and anything read from mail, messages or contacts stay on the owner's machines and are git-ignored.
 
@@ -20,94 +55,40 @@ A personal "Jarvis": one central agent you talk to, which sees, listens, speaks 
 
 | Path | What |
 |---|---|
-| `workspace/` | Jorah's workspace: `AGENTS.md` (rules, Claude Code delegation), `SOUL.md`, `USER.md`, `IDENTITY.md`, `skills/` |
+| `workspace/` | Jorah's own workspace: `AGENTS.md` (Jorah's runtime rules), `SOUL.md`, `IDENTITY.md`, `skills/` |
+| `workspace-deep/`, `workspace-background/`, `workspace-site-reader/` | Rules for the other agents |
+| `rooms/` | Project room workspaces |
 | `workspace/memory/`, `MEMORY.md`, `USER.md`, `DREAMS.md` | Jorah's private memory (git-ignored) |
-| `sandbox/` | Scratch folder for delegated Claude Code tasks (git-ignored) |
-| `~/work/<repo>` | Jorah's own clones of real projects, separate from `~/Documents` (see Working on projects) |
-| `config/memory.patch.json5` | Memory stack config |
-| `scripts/configure.sh` | Sets up the non-secret OpenClaw config on a new profile. Refuses an existing one, and `--diff` previews without writing |
-| `scripts/setup-permissions.sh` | Writes `~/.claude-jorah/settings.json`: what delegated Claude Code may do |
-| `scripts/setup-continuity.sh` | Links transcripts so chats survive, sets the hourly Haiku heartbeat |
-| `scripts/setup-learning.sh` | Checks learning setup; creates the daily review only with `--create-review-job` |
-| `config/learning-review.prompt.md` | Prompt for the optional daily learning review |
-| `scripts/switch-brain.sh` | Switches the brain between the Claude login and an API key (`cli`, `api`, `status`) |
-| `docs/switch-brain.md` | Runbook for that switch |
-| `scripts/snapshot-brain.sh` | Commits what Jorah has learned to `~/.jorah-brain`, a local-only git repo with no remote |
+| `plugins/` | Jorah's OpenClaw plugins (table above) |
+| `services/` | Services on the PC: voice, watchdog, projects, phone, media and YouTube tools |
+| `clients/` | Mac clients: `mac-hud`, `mac-ear` |
+| `config/` | Versions, permission matrix, lanes, rooms; `config/pc/` holds the config patches applied to the PC |
+| `deploy/` | systemd units for the PC |
+| `scripts/pc/` | Install, deploy and maintenance scripts for the PC |
+| `scripts/` | Repo checks and the original Mac setup scripts |
+| `packages/contracts/` | Shared result schemas |
+| `docs/plan/` | The full plan; [`10-roadmap.md`](docs/plan/10-roadmap.md) §2a is the build order |
+| `docs/adr/` | Decision records |
+| `docs/runbooks/` | How each part is installed, tested and undone |
+| `docs/evidence/` | Records of live changes and tests |
 
-## Memory
+## Commands
 
-| Human memory | Jorah's layer | Where it lives |
-|---|---|---|
-| Working | Current session; saved to disk before compaction | Session |
-| Episodic | Daily notes, indexed transcripts, Active Memory (`escalate`) | `workspace/memory/` |
-| Semantic | `USER.md`, `MEMORY.md`, Memory Wiki (`bridge`) | `workspace/`, `~/.openclaw-jorah/wiki/main` |
-| Associative | Hybrid search with local EmbeddingGemma, recency decay | Agent SQLite index |
-| Consolidation | Dreaming (nightly); review in `DREAMS.md` | `workspace/` |
-| Procedural | Skill Workshop, saved in the same turn on the CLI login; say "undo" to revert | `~/.openclaw-jorah/agents/main/agent/workshop-skills` |
-| Prospective | Standing intents, scheduled tasks | Agent SQLite, cron |
+The `justfile` holds the commands.
 
-On the Claude CLI runtime, background self-learning reviews don't run. Jorah saves corrections in the same turn through `skill_workshop`, following `workspace/AGENTS.md`. An optional daily review is created by `scripts/setup-learning.sh --create-review-job`. Download the embedding model once per machine:
+| Command | What |
+|---|---|
+| `just check` | Runs the next four rows plus the planted-secret test; must pass before a push |
+| `just secrets` | Secret scan (redacted) |
+| `just guards` | Tests for the git guards |
+| `just unit` | Unit tests for services and plugins |
+| `just shellcheck`, `just licenses`, `just supply-chain` | Script lint, licence check, dependency checks |
+| `just mac-hud`, `just mac-hud-test`, `just mac-hud-install` | Build, test and install the Mac HUD |
+| `just mac-ear` | Build and self-test the Mac ear |
 
-```bash
-openclaw --profile jorah models auth login --provider llama-cpp --method local
-```
+## Building Jorah
 
-## Set up on a machine
-
-Requires Node 24.22.1+ (24.x) or 26.12.1+.
-
-```bash
-./scripts/configure.sh
-CLAUDE_CONFIG_DIR=$HOME/.claude-jorah claude auth login
-CLAUDE_CONFIG_DIR=$HOME/.claude-jorah openclaw --profile jorah models auth login --provider anthropic --method cli --set-default
-openclaw --profile jorah channels add   # Telegram bot token
-CLAUDE_CONFIG_DIR=$HOME/.claude-jorah ACPX_CLAUDE_INCLUDE_USER_SETTINGS=1 openclaw --profile jorah gateway run < /dev/null    # foreground, with no prompts
-openclaw --profile jorah doctor
-```
-
-`< /dev/null` matters: with a terminal attached, a denied Claude Code action waits for `y/N` in that terminal instead of being refused.
-
-Then message the bot on Telegram and approve the pairing request:
-
-```bash
-openclaw --profile jorah pairing list
-openclaw --profile jorah pairing approve <code>
-```
-
-Check Claude Code delegation from chat with `/acp doctor`, then `/acp spawn claude`.
-
-## Conversation continuity
-
-`scripts/setup-continuity.sh` (`configure.sh` calls it on a new profile) does two things:
-
-- Links `~/.claude/projects/<workspace key>` to `~/.claude-jorah/projects/<workspace key>`. OpenClaw 2026.10.9 only looked for Claude transcripts under `~/.claude`, so without the link Jorah lost the conversation when its Claude process exited. 2026.11.6 follows `CLAUDE_CONFIG_DIR` and doesn't need it; the link is harmless. On the PC the link was made by hand on 2026-11-22 (the script derives the key from the repo's `workspace/`, not `/home/jorah/workspace`).
-- On a new profile, or with `--set-heartbeat`, sets `agents.defaults.heartbeat` to hourly, `anthropic/claude-haiku-5-5`, `isolatedSession: true`, so heartbeats run in `agent:main:main:heartbeat` and leave the main chat alone.
-
-Side effect of the link: `claude --resume` run from `workspace/` under your own `~/.claude` lists Jorah's transcripts.
-
-## Working on projects
-
-Jorah works in its own clones under `~/work`, never in `~/Documents`. The two copies sync only through GitHub.
-
-- **Clones:** full clones, not worktrees, so `.env` files and untracked work stay out. Pushing is disabled on each clone with `git remote set-url --push origin no-push://local-only`.
-- **Branches:** `jorah/<task>`, local only for now. You review and push them yourself.
-- **Dependencies:** install them from outside the sandbox, because delegated tasks have no network. Go uses the shared cache in `~/work/.cache/go`.
-- **Pushing later:** this needs a bot account with access only to chosen repos, and `main` protected on GitHub. For `robo-sk/cognio` the repo owner has to set that up.
-
-## Safety defaults
-
-- Gateway binds to loopback only; reach it remotely through Tailscale, never the public internet.
-- Only `claude` is an allowed ACP agent.
-- Delegated Claude Code runs in the macOS sandbox (`scripts/setup-permissions.sh`). Commands can write only in `sandbox/`, `~/work` and Claude Code's temp folder, can't read the rest of the home directory, and have no network. It fails closed if the sandbox can't start.
-- It can run tests and create venvs there. Installing packages needs `JORAH_PACKAGE_NETWORK=1 ./scripts/setup-permissions.sh`, which opens only the npm and PyPI registries; install scripts then run, and anything in those folders could be sent to those hosts.
-- File tools can't read outside the working folder, and secret folders and `workspace/` are denied outright. `Bash` deny rules are simple text matches, so treat the sandbox as the real boundary.
-- claude.ai connectors, subagents, worktrees, schedules and peer messaging are off for delegated tasks.
-- Always pass `cwd` when spawning: a spawn without it starts in `workspace/`, not `sandbox/`.
-- Not covered: Jorah's own `exec` tool, and any other folder Jorah explicitly passes as `cwd`.
-- The brain never moves to the API on its own. On the login route a saved API key is blocked (`auth.order.anthropic: []` and no provider key reference). Never put a key in an environment variable: delegated Claude Code inherits the gateway's environment and would bill the API.
-- `nonInteractivePermissions=deny`: Claude Code actions that would need a permission prompt are denied rather than auto-approved. Raising `permissionMode` to `approve-all` lets it write and run commands unattended; that is a deliberate choice, not a default.
-- No community (ClawHub) skills unless read first.
-- Upgrade OpenClaw deliberately: bump `PINNED_VERSION` in `scripts/configure.sh`, back up with `openclaw --profile jorah backup`, then `openclaw --profile jorah doctor --fix`.
+Build sessions (Claude Code and other agents) follow [`CLAUDE.md`](CLAUDE.md): one issue per worktree, `just check` before a push, Adam's yes before any install, config change or service. Deploy to the PC with `scripts/pc/deploy_reviewed.py`.
 
 ## License
 

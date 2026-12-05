@@ -1,0 +1,41 @@
+// LIVE `jorah` profile: looser Dreaming deep-phase gates (L4, docs/evidence/learning/L4/dreaming.md).
+// Option 2 of the Dreaming fix, ranked BELOW local embeddings. NOT APPLIED. Needs Adam's yes.
+//
+// Why ranked lower: it promotes more without making recall better. Candidates still need recalls,
+// and recalls still come only from memory_search hits, so with keyword search this mostly lets
+// through the few entries that already got lucky hits. It also lowers the bar for text Dreaming
+// cannot filter: spoken turns and outside text in agent:main:main (see dreaming-safe.patch.json5).
+// Use it only together with option 1, or as a short trial with the MEMORY.md preimage and a
+// learning_snapshot.py snapshot taken first.
+//
+// Keys: the live 2026.11.6 config schema accepts phases.deep.{minScore, minRecallCount,
+// minUniqueQueries, recencyHalfLifeDays, maxAgeDays} (checked read-only with `config schema`,
+// 2026-12-05), although reference/memory-config.md calls the thresholds internal. If the dry run
+// rejects a key, drop that key; do not work around it.
+// Defaults today: minScore 0.75, minRecallCount 3, minUniqueQueries 3, recencyHalfLifeDays 14,
+// maxAgeDays 30.
+//
+// Dry run: openclaw --profile jorah config patch --file config/pc/dreaming-thresholds.patch.json5 --dry-run
+// Expected: "Dry run successful", 3 updates under plugins.entries.memory-core.config.dreaming.phases.deep.
+// Check (Gateway stopped): `openclaw --profile jorah memory promote-explain <selector> --json` shows
+// the gates with the new values.
+// Undo: `config unset` each of the three paths (back to the defaults above); restart.
+{
+  plugins: {
+    entries: {
+      "memory-core": {
+        config: {
+          dreaming: {
+            phases: {
+              deep: {
+                minScore: 0.65,
+                minRecallCount: 2,
+                minUniqueQueries: 2,
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+}

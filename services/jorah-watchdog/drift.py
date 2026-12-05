@@ -26,6 +26,12 @@ only AGENTS.md, SOUL.md, IDENTITY.md and DEEP.md may be recorded, plus main's re
 (workspace/skills/<name>/SKILL.md), DIRECTOR.md and youtube/strategy.md in main's workspace: never
 USER.md, MEMORY.md or memory/. Files not in the manifest
 are listed by name and never opened.
+
+Learned files (docs/contracts/jorah-learning-v1.md section 3) are checked apart from the manifest and
+are never recorded: LESSONS.md, memory/inbox/skill-proposals.md and each folder in main's workshop
+skills (tree hash, same algorithm as scripts/pc/learning_snapshot.py). A learned file whose hash is
+the sha256_after of the last v1 row for it in applied.jsonl is reported, not alarmed; any other
+change is learned drift and alarms. Only hashes are compared; their contents are never printed.
 """
 
 import argparse
@@ -64,6 +70,18 @@ MAX_LISTED = 20
 # the watchdog's user can't look. Only name and version are read from each package.json, for the
 # advisory watch.
 PACKAGE_GLOB = "/home/jorah/.openclaw-jorah/npm/projects/*/node_modules/@openclaw/*/package.json"
+# Learned files: written only by the learning loop's promoter, which logs each write in applied.jsonl.
+HOME = "/home/jorah"
+APPLIED = "/home/jorah/.local/state/jorah-learning/applied.jsonl"
+APPLIED_MAX = 16 * 1024 * 1024
+WORKSHOP = ".openclaw-jorah/agents/main/agent/workshop-skills"
+# applied.jsonl target -> (path under HOME, kind). Workshop skill folders are added per folder found.
+LEARNED_TARGETS = {
+    "workspace/LESSONS.md": ("workspace/LESSONS.md", "file"),
+    "workspace/memory/inbox/skill-proposals.md": ("workspace/memory/inbox/skill-proposals.md", "file"),
+}
+TARGET_ALIASES = {"memory/inbox/skill-proposals.md": "workspace/memory/inbox/skill-proposals.md"}
+LESSONS_TEMPLATE = "workspace/LESSONS.md"  # under the tree: the reviewed starting file
 
 
 def log(line):
@@ -122,6 +140,124 @@ def sha256_file(path):
         return None
 
 
+def tree_sha256(path):
+    """SHA-256 over f"{relpath}\\0{file sha256}\\n" for each regular file under path, in sorted
+    relative-path order; symlinks skipped; None when missing. A copy of
+    scripts/pc/learning_snapshot.tree_sha256 (this runs from another install dir); a test keeps them equal."""
+    if os.path.islink(path) or not os.path.isdir(path):
+        return None
+    entries = []
+    for root, dirs, files in os.walk(path):
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        for name in files:
+            full = os.path.join(root, name)
+            file_hash = sha256_file(full)
+            if file_hash is not None:
+                entries.append((os.path.relpath(full, path).replace(os.sep, "/"), file_hash))
+    digest = hashlib.sha256()
+    for rel, file_hash in sorted(entries):
+        digest.update(f"{rel}\0{file_hash}\n".encode())
+    return digest.hexdigest()
+
+
+def canonical_target(target):
+    """The learned target an applied.jsonl target names, or None when it isn't one."""
+    if not isinstance(target, str):
+        return None
+    target = TARGET_ALIASES.get(target, target)
+    if target in LEARNED_TARGETS:
+        return target
+    parts = target.split("/")
+    if len(parts) == 2 and parts[0] == "workshop-skills" and SKILL_NAME.fullmatch(parts[1]):
+        return target
+    return None
+
+
+def learned_targets(home=HOME):
+    """{target: (absolute path, "file" | "tree")}: the fixed files and every skill folder in the workshop."""
+    out = {t: (os.path.join(home, rel), kind) for t, (rel, kind) in LEARNED_TARGETS.items()}
+    workshop = os.path.join(home, WORKSHOP)
+    try:
+        names = sorted(os.listdir(workshop)) if not os.path.islink(workshop) else []
+    except OSError:
+        names = []
+    for name in names:
+        full = os.path.join(workshop, name)
+        if SKILL_NAME.fullmatch(name) and not os.path.islink(full) and os.path.isdir(full):
+            out[f"workshop-skills/{name}"] = (full, "tree")
+    return out
+
+
+def read_applied(path=APPLIED, cap=APPLIED_MAX):
+    """({target: last v1 row}, unknown rows, malformed lines), or None when the file is missing.
+    Rows with another "v" or a target that isn't a learned file count as unknown. Reads at most the
+    last `cap` bytes; a symlink raises OSError (never followed)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as handle:
+        size = os.fstat(handle.fileno()).st_size
+        if size > cap:
+            handle.seek(size - cap)
+            handle.readline()
+        data = handle.read(cap)
+    last, unknown, malformed = {}, 0, 0
+    for line in data.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            malformed += 1
+            continue
+        if not isinstance(row, dict):
+            malformed += 1
+            continue
+        if row.get("v") != 1 or isinstance(row.get("v"), bool):
+            unknown += 1
+            continue
+        target = canonical_target(row.get("target"))
+        if target is None:
+            unknown += 1
+            continue
+        last[target] = row
+    return last, unknown, malformed
+
+
+def learned(applied=APPLIED, home=HOME, tree=TREE):
+    """The learned section of the report. Never raises on a bad or missing applied.jsonl."""
+    rows = read_applied(applied)
+    section = {"applied": "missing" if rows is None else "ok", "learned": [], "learned_drift": [],
+               "applied_unknown_rows": 0, "applied_malformed_lines": 0}
+    last = {}
+    if rows is not None:
+        last, section["applied_unknown_rows"], section["applied_malformed_lines"] = rows
+    targets = learned_targets(home)
+    workshop = os.path.join(home, WORKSHOP)
+    for target in last:
+        if target not in targets:  # a workshop skill folder with a row but no folder now
+            targets[target] = (os.path.join(workshop, target.split("/", 1)[1]), "tree")
+    for target, (path, kind) in sorted(targets.items()):
+        current = tree_sha256(path) if kind == "tree" else sha256_file(path)
+        row = last.get(target)
+        if row is not None:
+            expected = row.get("sha256_after")
+            change = row.get("change") if isinstance(row.get("change"), str) else None
+            if (current is not None and current == expected) or (current is None and not expected):
+                section["learned"].append({"target": target, "change": change, "ts": row.get("ts")})
+            else:
+                reason = "missing" if current is None else "changed outside the promoter"
+                section["learned_drift"].append({"target": target, "change": change, "reason": reason})
+        elif current is None:
+            continue
+        elif target == "workspace/LESSONS.md" and current == sha256_file(os.path.join(tree, LESSONS_TEMPLATE)):
+            section["learned"].append({"target": target, "change": None, "template": True})
+        else:
+            section["learned_drift"].append({"target": target, "change": None, "reason": "no applied row"})
+    return section
+
+
 def tree_files(tree):
     """Every regular file under the tree, by path only. Nothing is opened."""
     out = []
@@ -165,9 +301,21 @@ def packages(pattern=PACKAGE_GLOB):
     return {name: sorted(versions) for name, versions in sorted(found.items())}
 
 
-def check(manifest_path, tree=TREE, now=None):
-    """The report: what changed, went missing or appeared outside a deploy. Never raises."""
+def check(manifest_path, tree=TREE, now=None, applied=APPLIED, home=HOME):
+    """The report: what changed, went missing or appeared outside a deploy, plus the learned files.
+    Never raises. The learned section is there even when the manifest is unusable."""
     now = time.time() if now is None else now
+    try:
+        section = learned(applied, home, tree)
+    except OSError as error:
+        section = {"applied": f"error ({type(error).__name__})", "learned": [], "learned_drift": [],
+                   "applied_unknown_rows": 0, "applied_malformed_lines": 0}
+    report = _check_manifest(manifest_path, tree, now)
+    report.update(section)
+    return report
+
+
+def _check_manifest(manifest_path, tree, now):
     try:
         manifest = json.loads(Path(manifest_path).read_text())
         files = manifest["files"]
@@ -238,9 +386,29 @@ def hashes(paths, tree=TREE, live_allowed=LIVE_ALLOWED, rooms=ROOMS_ALLOWED):
 
 
 def report_text(report):
-    """What to tell Adam, or None when everything matches."""
-    if not report.get("ok"):
+    """What to tell Adam, or None when everything matches. Learned files changed by the promoter
+    (matching applied.jsonl) never cause a message on their own."""
+    drifted = report.get("learned_drift") or []
+    learned_part = None
+    if drifted:
+        lines = [f"{d['target']} ({d.get('reason')}; last change {d.get('change') or 'none'})"
+                 for d in drifted[:MAX_LISTED]]
+        more = f" and {len(drifted) - len(lines)} more" if len(drifted) > len(lines) else ""
+        learned_part = ("Learned files changed outside the promoter (no matching applied.jsonl row):\n"
+                        + "\n".join(f"- {line}" for line in lines) + more)
+    applied_note = (f"\nLearned changes applied by the promoter: {len(report['learned'])}"
+                    if report.get("learned") else "")
+    reviewed = _reviewed_text(report) if report.get("ok") else None
+    if reviewed is None and learned_part is None:
         return None
+    if reviewed is None:
+        return ("Jorah's drift check: learned files on the PC changed outside the learning promoter.\n"
+                + learned_part + "\nFind out who changed them; scripts/pc/learning_snapshot.py list and "
+                "restore can put them back." + applied_note)
+    return reviewed + ("\n" + learned_part if learned_part else "") + (applied_note if learned_part else "")
+
+
+def _reviewed_text(report):
     parts = []
 
     def listed(label, items):
@@ -248,12 +416,12 @@ def report_text(report):
         more = f" and {len(items) - len(shown)} more" if len(items) > len(shown) else ""
         parts.append(f"{label}:\n" + "\n".join(f"- {item}" for item in shown) + more)
 
-    if report["changed"]:
+    if report.get("changed"):
         listed("Changed since deployed", [f"{c['path']} (deployed from {str(c.get('commit'))[:7]})"
                                           for c in report["changed"]])
-    if report["missing"]:
+    if report.get("missing"):
         listed("Missing", report["missing"])
-    if report["unrecorded"]:
+    if report.get("unrecorded"):
         listed("In /opt/jorah but never recorded by a deploy", report["unrecorded"])
     if not parts:
         return None
@@ -270,19 +438,23 @@ def main(argv=None):
     parser.add_argument("--manifest", default=MANIFEST)
     parser.add_argument("--report", default=REPORT)
     parser.add_argument("--tree", default=TREE)
+    parser.add_argument("--applied", default=APPLIED)
+    parser.add_argument("--learned-home", default=HOME, help="home holding the learned files (tests)")
     args = parser.parse_args(argv)
     if args.command == "show":
         print(json.dumps(load_json(args.report, {}), indent=1))
         return 0
     if args.command == "check":
-        report = check(args.manifest, args.tree)
+        report = check(args.manifest, args.tree, applied=args.applied, home=args.learned_home)
         report["packages"] = packages()
         write_json(args.report, report)
+        learned_line = (f"; learned: {len(report['learned'])} applied, {len(report['learned_drift'])} drift, "
+                        f"applied.jsonl {report['applied']}, {report['applied_unknown_rows']} unknown rows")
         if report["ok"]:
             log(f"checked {report['files']} files: {len(report['changed'])} changed, {len(report['missing'])} "
-                f"missing, {len(report['unrecorded'])} unrecorded")
+                f"missing, {len(report['unrecorded'])} unrecorded" + learned_line)
         else:
-            log(f"check failed: {report['error']}")
+            log(f"check failed: {report['error']}" + learned_line)
         return 0
     if args.command == "hashes":
         print(json.dumps(hashes(args.paths, args.tree), indent=0, sort_keys=True))

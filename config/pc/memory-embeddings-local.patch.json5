@@ -1,0 +1,69 @@
+// LIVE `jorah` profile: local embeddings for memory search (L4, docs/evidence/learning/L4/dreaming.md).
+// Option 1 of the Dreaming fix. NOT APPLIED. Needs Adam's yes, and run C on real memory first
+// (docs/evidence/memory-embeddings-2026-12-01/README.md: "Live (and run C on real memory) each need
+// their own yes").
+//
+// Why: Dreaming promotes only candidates with >= 3 recalls from >= 3 distinct queries, and a recall
+// is counted only when memory_search returns the entry. With `provider: "none"` keyword search needs
+// every query term to match, so Jorah's natural-language searches rarely hit (dev eval: 9/20 top-5
+// hits with keywords, 16/20 with local embeddings). No hits, no recalls, no promotions.
+//
+// What it does (same shape as config/pc/dev/embeddings-eval.patch.json5, which passed on jorah-dev):
+// - turns on @openclaw/llama-cpp-provider and adds "llama-cpp" to plugins.allow. The allow array is
+//   the WHOLE list: the 18 live entries read 2026-12-05 (read-only `config get plugins.allow`) plus
+//   "llama-cpp". Re-read it right before the dry run; if it changed, rebuild this array from it.
+// - pins the managed llama.cpp router to 127.0.0.1:43195 (dev uses 43185; both are inside the
+//   firewall's 43181-43199, and the dev eval showed no firewall change is needed);
+// - reuses the EmbeddingGemma GGUF already in the live profile (models/llama.cpp/, 329 MB, Nov 1),
+//   so no model download. `models: []`, so no chat model is ever fetched.
+// Before the dry run (adam-steps.md, option 1): install the plugin at 2026.11.6 into the live
+// profile (it is installed only in jorah-dev today), copy the b10809 llama-server and the
+// models-embed.ini preset from jorah-dev's tools/llama.cpp into the live profile's tools/llama.cpp
+// with the dev paths in the .ini replaced, and back up openclaw.json.
+//
+// Dry run: openclaw --profile jorah config patch --file config/pc/memory-embeddings-local.patch.json5 --dry-run
+// Expected: "Dry run successful", updates under plugins.allow, plugins.entries.llama-cpp,
+// models.providers.llama-cpp and memory.search. Then restart the Gateway (Adam's step).
+// Check (Gateway stopped): `openclaw --profile jorah memory status --deep --agent main` shows
+// provider local, vector available, searchMode hybrid, no fts fallback.
+// Undo: copy back the openclaw.json backup (check the sha256), or `config set memory.search.provider
+// none` and remove "llama-cpp" from plugins.allow; restart.
+{
+  plugins: {
+    allow: [
+      "anthropic", "telegram", "acpx", "memory-core", "active-memory", "memory-wiki", "device-pair",
+      "talk-voice", "browser", "duckduckgo", "jorah-voice-provider", "jorah-github", "jorah-guard",
+      "jorah-projects", "jorah-errands", "tts-local-cli", "jorah-youtube", "jorah-video", "llama-cpp",
+    ],
+    entries: { "llama-cpp": { enabled: true } },
+  },
+  models: {
+    providers: {
+      "llama-cpp": {
+        baseUrl: "http://127.0.0.1:43195/v1",
+        api: "openai-completions",
+        timeoutSeconds: 600,
+        localService: {
+          command: "/home/jorah/.openclaw-jorah/tools/llama.cpp/b10809/linux-x64/llama-server",
+          args: [
+            "--host", "127.0.0.1", "--port", "43195",
+            "--models-preset", "/home/jorah/.openclaw-jorah/tools/llama.cpp/models-embed.ini",
+            "--models-max", "1", "--metrics", "--no-ui",
+          ],
+          healthUrl: "http://127.0.0.1:43195/health",
+          readyTimeoutMs: 180000,
+          idleStopMs: 600000,
+        },
+        models: [],
+      },
+    },
+  },
+  memory: {
+    search: {
+      provider: "local",
+      local: {
+        modelPath: "/home/jorah/.openclaw-jorah/models/llama.cpp/hf_ggml-org_embeddinggemma-300m-qat-Q8_0.gguf",
+      },
+    },
+  },
+}

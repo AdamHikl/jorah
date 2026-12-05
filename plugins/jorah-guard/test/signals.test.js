@@ -23,7 +23,7 @@ const rows = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().spl
 
 test("signalRow: every contract field, enums checked, no extra fields", () => {
   const r = signalRow({ kind: "correction", source: "adam-typed", agent: "main", session: "s-1", turn: "run-1", skill: "tea", simhash: "0123456789abcdef", taint: ["spoken", "cron", "spoken"], text: "secret words", note: "x" }, NOW);
-  assert.deepEqual(Object.keys(r).sort(), ["agent", "card_class", "kind", "outcome", "ref", "session", "simhash", "skill", "source", "taint", "ts", "turn", "v"].sort());
+  assert.deepEqual(Object.keys(r).sort(), ["agent", "card_class", "kind", "outcome", "ref", "session", "session_key", "simhash", "skill", "source", "taint", "ts", "turn", "v"].sort());
   assert.equal(r.v, 1);
   assert.equal(r.ts, "2026-12-05T10:00:00Z");
   assert.deepEqual(r.taint, ["spoken", "cron"], "deduped, in the contract's order");
@@ -35,6 +35,25 @@ test("signalRow: every contract field, enums checked, no extra fields", () => {
   assert.equal(signalRow({ kind: "unlearn_request", source: "adam-typed", ref: "L-0012" }).ref, "L-0012");
   assert.equal(signalRow({ kind: "correction", source: "adam-typed", simhash: "not hex" }).simhash, null);
   assert.equal(signalRow({ kind: "tool_error", source: "tool", ref: "web fetch: boom happened" }).ref, null, "a ref is a name, never a message");
+});
+
+test("signalRow: session_key (amendments 2026-12-05) is an id or null", () => {
+  const r = signalRow({ kind: "correction", source: "adam-typed", session: "sess-1", session_key: "agent:main:main" }, NOW);
+  assert.equal(r.session, "sess-1");
+  assert.equal(r.session_key, "agent:main:main");
+  assert.equal(signalRow({ kind: "correction", source: "adam-typed", session_key: "has spaces in it" }, NOW).session_key, null);
+  assert.equal(signalRow({ kind: "correction", source: "adam-typed" }, NOW).session_key, null);
+});
+
+test("signalRow: a turn row is Adam's only, with no text, hash, skill or ref", () => {
+  const r = signalRow({ kind: "turn", source: "adam-spoken", agent: "main", session: "s", session_key: "agent:main:main", turn: "r1", simhash: "0123456789abcdef", skill: "tea", ref: "x", text: "words" }, NOW);
+  assert.equal(r.kind, "turn");
+  assert.equal(r.source, "adam-spoken");
+  assert.equal(r.simhash, null);
+  assert.equal(r.skill, null);
+  assert.equal(r.ref, null);
+  assert.ok(!JSON.stringify(r).includes("words"));
+  for (const source of ["guard", "tool", "deterministic"]) assert.equal(signalRow({ kind: "turn", source }, NOW), null, source);
 });
 
 test("LEARN_ID: lesson and applied-change ids only", () => {
@@ -166,11 +185,33 @@ test("plugin: Adam's correction, undo and forget become signals with a hash, nev
   await h.turn("undo that");
   await h.turn("zabudni na to");
   await h.turn(`what time is it ${SECRET}`);
-  const s = h.signals().filter((r) => r.kind !== "session_taint");
+  const s = h.signals().filter((r) => r.kind !== "session_taint" && r.kind !== "turn");
   assert.deepEqual(s.map((r) => [r.kind, r.source]), [["correction", "adam-typed"], ["undo", "adam-typed"], ["forget", "adam-typed"]]);
   assert.match(s[0].simhash, /^[0-9a-f]{16}$/);
   assert.equal(s[0].session, "sess-adam");
   assert.equal(s[0].agent, "main");
+  assert.ok(!readFileSync(h.signalsAt, "utf8").includes("Kvetinka"));
+});
+
+test("plugin: every row carries the session key; one turn row per Adam turn to main, none for others", async () => {
+  const h = await harness();
+  const ctx = await h.turn(`no, that's wrong: ${SECRET}`);
+  await h.hooks.before_agent_run({ prompt: "again" }, ctx); // the same run twice: one turn row
+  await h.turn("what time is it");
+  await h.turn("hello", { agentId: "main", sessionKey: "agent:main:telegram:dm:999", requester: { channel: "telegram", senderId: "stranger", senderIsOwner: false } });
+  await h.turn("hello", { agentId: "deep", sessionKey: "agent:deep:main", requester: { channel: "telegram", senderId: "owner-id", senderIsOwner: true } });
+  const all = h.signals();
+  const turns = all.filter((r) => r.kind === "turn");
+  assert.equal(turns.length, 2);
+  for (const t of turns) {
+    assert.equal(t.source, "adam-typed");
+    assert.equal(t.agent, "main");
+    assert.equal(t.session, "sess-adam");
+    assert.equal(t.session_key, "agent:main:main");
+    assert.equal(t.simhash, null);
+  }
+  assert.equal(all.find((r) => r.kind === "correction").session_key, "agent:main:main");
+  for (const r of all) assert.ok(typeof r.session_key === "string" && r.session_key.startsWith("agent:"), r.kind);
   assert.ok(!readFileSync(h.signalsAt, "utf8").includes("Kvetinka"));
 });
 
@@ -193,7 +234,7 @@ test("plugin: a skill change after Adam's turn is a correction once and a learne
   await h.after(ctx, "skill_workshop", { action: "view", name: "tea" }, view.id);
   const fail = await h.call(ctx, "web_search", { query: SECRET });
   await h.after(ctx, "web_search", { query: SECRET }, fail.id, `boom ${SECRET}`);
-  const s = h.signals().filter((x) => x.kind !== "session_taint");
+  const s = h.signals().filter((x) => x.kind !== "session_taint" && x.kind !== "turn");
   assert.deepEqual(s.map((x) => [x.kind, x.source, x.skill, x.ref]), [
     ["correction", "adam-typed", "tea", null],
     ["learned", "tool", "tea", null],

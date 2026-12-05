@@ -935,7 +935,9 @@ export function withNote(d, line) {
 
 // ---- Red lines and memory files (memory contract, 2026-11-30) -----------------------------------
 
-const RED_LINE_DEFAULT = ["SOUL.md", "AGENTS.md", "DEEP.md", "DIRECTOR.md", "youtube/strategy.md"];
+// LESSONS.md and memory/inbox/skill-proposals.md (2026-12-05): the learning promoter writes them from
+// outside the agent's tools; the agent reads them but never writes them.
+const RED_LINE_DEFAULT = ["SOUL.md", "AGENTS.md", "DEEP.md", "DIRECTOR.md", "youtube/strategy.md", "LESSONS.md", "memory/inbox/skill-proposals.md"];
 
 // The red-line files a write, edit or patch touches (any path form, a Move to or a Delete File),
 // in Jorah's own workspace, the calling room's or any room's.

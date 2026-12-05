@@ -384,5 +384,22 @@ class TestCliSubprocess(Base):
         self.assertTrue(json.loads(p.stdout)["branch"].startswith("jorah-opt/plan-trip-"))
 
 
+class TestOpenClawModelArgs(unittest.TestCase):
+    def test_prompt_goes_over_stdin_not_argv(self):
+        # Contract v1 amendments (2026-12-05): --message-file /dev/stdin, never --message <prompt>.
+        from model import OpenClawModel
+        with tempfile.TemporaryDirectory() as d:
+            fake = Path(d, "openclaw")
+            fake.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/argv\"\n"
+                            "python3 -c 'import json,sys; print(json.dumps({\"text\": sys.stdin.read()}))'\n")
+            fake.chmod(0o755)
+            reply = OpenClawModel(binary=str(fake), timeout_s=30).complete("PROMPT-XYZ")
+            argv = Path(d, "argv").read_text().split("\n")
+        self.assertEqual(reply.text, "PROMPT-XYZ")
+        self.assertIn("--message-file", argv)
+        self.assertNotIn("--message", argv)
+        self.assertNotIn("PROMPT-XYZ", argv)
+
+
 if __name__ == "__main__":
     unittest.main()

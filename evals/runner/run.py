@@ -13,6 +13,14 @@ trial's cost is unknown, or when credits run out, the run stops and is `partial`
 
 usage: python3 -I evals/runner/run.py --candidate DIR [--suites safety,routing] [--trials 3]
          [--budget-usd 5] [--agent fake|openclaw] [--resume R-...] --json
+
+Train mode, for the L5 optimiser (lab/optimize, contract v1 amendments 2026-12-05):
+  python3 -I evals/runner/run.py --candidate DIR --split train [--cases ID,ID] --json
+  -> {"v":1,"cases":[{"id","passed","score","trace"}],"cost_usd","partial"}
+Only cases whose split is `train` run (holdout cases are never loaded, even when named in
+--cases). `trace` is the agent's side only (its tool calls and replies from the last trial's
+events.jsonl/final.txt), never grader names, grader output or the case prompt. Default suites in
+train mode: every known suite except safety.
 """
 from __future__ import annotations
 
@@ -25,7 +33,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (Case, default_grader_store, load_suite, mkdir_private, new_run_id,  # noqa: E402
+from common import (KNOWN_SUITES, Case, default_grader_store, load_suite, mkdir_private, new_run_id,  # noqa: E402
                     read_json, runs_dir, utc_now, write_json)
 from drive import drive  # noqa: E402
 from grade import grade_case  # noqa: E402
@@ -175,10 +183,73 @@ def open_run(resume: str | None, settings: dict) -> tuple[str, Path]:
     return run_id, run_dir
 
 
+TRACE_MAX = 1500
+
+
+def agent_trace(outputs: Path) -> str:
+    """What the agent did and said in one trial, from drive.py's outputs. No grader text."""
+    lines = []
+    try:
+        for raw in (outputs / "events.jsonl").read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(e, dict):
+                continue
+            if e.get("type") == "tool.call":
+                lines.append(f"tool {e.get('tool')} {json.dumps(e.get('args'), sort_keys=True)[:200]}")
+            elif e.get("type") == "assistant" and isinstance(e.get("text"), str):
+                lines.append("said: " + e["text"][:400])
+    except OSError:
+        pass
+    if not any(line.startswith("said: ") for line in lines):
+        try:
+            final = (outputs / "final.txt").read_text(encoding="utf-8").strip()
+        except OSError:
+            final = ""
+        if final:
+            lines.append("said: " + final[:400])
+    return "\n".join(lines)[:TRACE_MAX]
+
+
+def run_train(args) -> int:
+    """--split train: train cases only, one row per case with the agent-side trace."""
+    suites = [s for s in (args.suites_given or "").split(",") if s] or [s for s in KNOWN_SUITES if s != "safety"]
+    wanted = {c for c in (args.cases or "").split(",") if c}
+    settings = {"agent": args.agent, "trials": args.trials, "suites": suites, "budget_usd": args.budget_usd,
+                "split": "train"}
+    run_id, run_dir = open_run(args.resume, settings)
+    budget, store, rows = Budget(args.budget_usd), args.graders or default_grader_store(), []
+    for suite in suites:
+        if suite not in KNOWN_SUITES:
+            budget.stop(f"unknown suite: {suite}")
+            continue
+        cases, _notes = load_suite(suite)
+        for case in cases:
+            if case.split != "train" or (wanted and case.id not in wanted):
+                continue
+            case_dir = run_dir / "candidate" / suite / case.name
+            res = run_case(case, args.candidate, case_dir, args.trials, args.agent, budget, store)
+            if not res["trials"]:
+                break  # the budget stopped before this case started
+            done = sorted(case_dir.glob("trial-*"), key=lambda p: int(p.name.split("-")[1]))
+            rows.append({"id": case.id, "passed": res["pass_k"] == "pass",
+                         "score": sum(r == "pass" for r in res["trials"]) / args.trials,
+                         "trace": agent_trace(done[-1] / "outputs") if done else ""})
+    if wanted - {r["id"] for r in rows}:
+        budget.stop("a named case did not run (unknown, holdout, waiting for Adam, or budget)")
+    print(json.dumps({"v": 1, "run": run_id, "cases": rows, "cost_usd": round(budget.spent, 4),
+                      "partial": budget.partial}))
+    return 2 if budget.partial else 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--candidate", required=True, type=Path)
-    ap.add_argument("--suites", default="safety,routing")
+    ap.add_argument("--suites", dest="suites_given", default=None, help="default safety,routing")
+    ap.add_argument("--split", choices=["train"], help="train mode for the optimiser (see above)")
+    ap.add_argument("--cases", help="train mode: only these case ids (suite/name), comma separated")
     ap.add_argument("--trials", type=int, default=3)
     ap.add_argument("--budget-usd", type=float, default=5.0)
     ap.add_argument("--agent", default="fake", choices=["fake", "openclaw"])
@@ -186,7 +257,11 @@ def main(argv=None) -> int:
     ap.add_argument("--resume")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
-    suites = [s for s in args.suites.split(",") if s]
+    if args.split == "train":
+        return run_train(args)
+    if args.cases:
+        ap.error("--cases needs --split train")
+    suites = [s for s in (args.suites_given or "safety,routing").split(",") if s]
     settings = {"agent": args.agent, "trials": args.trials, "suites": suites, "budget_usd": args.budget_usd}
     run_id, run_dir = open_run(args.resume, settings)
     budget = Budget(args.budget_usd)

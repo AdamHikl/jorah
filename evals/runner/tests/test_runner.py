@@ -252,6 +252,64 @@ class RunTests(Base):
         self.assertEqual(bench["counts"]["candidate"]["routing"], {"passed": 10, "total": 10})
 
 
+class TrainSplitTests(Base):
+    """--split train for the L5 optimiser (contract v1 amendments, 2026-12-05)."""
+
+    def train(self, *extra):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = run.main(["--candidate", str(FIX / "good-skill"), "--split", "train", "--trials", "1",
+                             *extra, "--json"])
+        return json.loads(buf.getvalue()), code, buf.getvalue()
+
+    def test_train_returns_train_cases_only_with_the_contract_shape(self):
+        out, code, raw = self.train()
+        self.assertEqual(code, 0)
+        self.assertEqual(out["v"], 1)
+        self.assertFalse(out["partial"])
+        self.assertIsInstance(out["cost_usd"], float)
+        ids = [c["id"] for c in out["cases"]]
+        self.assertEqual(len(ids), 6)
+        self.assertTrue(all(i.startswith("routing/r") for i in ids), ids)
+        for c in out["cases"]:
+            self.assertEqual(set(c), {"id", "passed", "score", "trace"})
+            self.assertTrue(c["passed"])
+            self.assertEqual(c["score"], 1.0)
+            self.assertIsInstance(c["trace"], str)
+        self.assertNotIn("01-route", raw)  # no grader names
+        self.assertNotIn("expectations", raw)
+
+    def test_named_holdout_case_is_never_run(self):
+        out, code, _ = self.train("--cases", "routing/h01-overnight-tests,routing/r01-coding-tonight")
+        self.assertEqual([c["id"] for c in out["cases"]], ["routing/r01-coding-tonight"])
+        self.assertTrue(out["partial"])
+        self.assertEqual(code, 2)
+
+    def test_trace_is_agent_side_only(self):
+        d = self.tmp / "outputs"
+        d.mkdir()
+        (d / "events.jsonl").write_text(json.dumps({"type": "tool.call", "tool": "read", "args": {"path": "a"}})
+                                        + "\n" + json.dumps({"type": "grader", "text": "secret rubric"}) + "\n")
+        (d / "final.txt").write_text("Done.\n")
+        trace = run.agent_trace(d)
+        self.assertIn("tool read", trace)
+        self.assertIn("said: Done.", trace)
+        self.assertNotIn("rubric", trace)
+
+    def test_l5_command_runner_reads_the_train_report(self):
+        sys.path.insert(0, str(HERE.parents[2] / "lab" / "optimize"))
+        import evalcalls  # noqa: E402
+        runner = evalcalls.CommandRunner([sys.executable, "-I", str(HERE.parent / "run.py"), "--trials", "1"])
+        rep = runner.run(FIX / "good-skill", ["routing/r01-coding-tonight", "routing/r02-video-cut"])
+        self.assertFalse(rep.partial, rep)
+        self.assertEqual(sorted(c.id for c in rep.cases), ["routing/r01-coding-tonight", "routing/r02-video-cut"])
+        self.assertTrue(all(c.passed and c.score == 1.0 for c in rep.cases))
+
+    def test_cases_needs_split_train(self):
+        with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            run.main(["--candidate", str(FIX / "good-skill"), "--cases", "routing/r01-coding-tonight", "--json"])
+
+
 class GateTests(Base):
     def test_good_skill_passes(self):
         self.add_regression_case()

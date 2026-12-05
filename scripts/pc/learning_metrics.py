@@ -15,7 +15,9 @@ Definitions (window = the last --days days, default 30):
             signal rows that carry a turn id: Adam's corrections, undo and forget, the learned, card
             and tool_error rows of the turn, and the session_taint rows of the turn. A turn that
             raised no signal at all is not in the file, so this undercounts tasks and the rates
-            below are upper bounds. Reported as `n` and in `tasks_basis`.
+            below are upper bounds. Reported as `n` and in `tasks_basis`. When the window holds any
+            `turn` rows (one per Adam turn to main, contract amendments 2026-12-05), the tasks are
+            the distinct (session, turn) of those rows instead and `tasks_basis` is "turns".
   repeat    A correction whose simhash is within Hamming distance 3 of an earlier correction in
             the 30 days before it, with the same skill (or both without one).
   repeat_correction_rate   repeats per 100 tasks.
@@ -122,11 +124,17 @@ def compute(signals_path, applied_path, now, days=30):
         # Repeats look back up to 30 days before the window starts.
         history = [r for r in sig if r.get("kind") == "correction" and r["_ts"] >= since - dt.timedelta(days=REPEAT_DAYS)]
         window = [r for r in sig if r["_ts"] >= since]
-        tasks = {(r.get("session"), r.get("turn")) for r in window if r.get("turn")}
+        turn_rows = [r for r in window if r.get("kind") == "turn" and r.get("turn") and r.get("source") in ADAM]
         bad_turns = {(r.get("session"), r.get("turn")) for r in window
                      if r.get("turn") and r.get("kind") in ("correction", "undo") and r.get("source") in ADAM}
+        if turn_rows:
+            tasks = {(r.get("session"), r.get("turn")) for r in turn_rows}
+            bad_turns &= tasks
+            basis = {"tasks_basis": "turns", "skipped_rows": skipped}
+        else:
+            tasks = {(r.get("session"), r.get("turn")) for r in window if r.get("turn")}
+            basis = {"tasks_basis": "distinct (session, turn) in signals; a lower bound", "skipped_rows": skipped}
         rep = [r for r in repeats(history) if r["_ts"] >= since]
-        basis = {"tasks_basis": "distinct (session, turn) in signals; a lower bound", "skipped_rows": skipped}
         if tasks:
             row("repeat_correction_rate", round(100 * len(rep) / len(tasks), 2), "per_100_tasks", len(tasks), repeats=len(rep), **basis)
             row("first_time_right", round(1 - len(bad_turns) / len(tasks), 4), "ratio", len(tasks), **basis)

@@ -9,6 +9,9 @@ Per layer mode from config/learning.json:
 Conditions, cheapest first: 1 outside signal, 2 no tainted source, 6 target not protected (plus the
 text rules), 5 caps, 3 eval gate pass, 4 second check agrees, 7 snapshot taken, then write and log
 in applied.jsonl. `unknown` from the gate, the second check or a missing tool means propose.
+The `facts` layer (inbox only, tagged observed) skips condition 3 and records `gate: "n/a"`; every
+other condition still holds for it (contract v1 amendments, 2026-12-05). `lessons` and `skills`
+keep the gate.
 
 Usage:
   python3 -I promote.py run [--dry-run] [--json]
@@ -192,6 +195,11 @@ def cheap_checks(it: dict, of: str, after: dict, target: str, sigrows: list[dict
     return reasons
 
 
+# Layers whose auto changes need the eval gate (condition 3). `facts` only add a tagged line to
+# memory/inbox/, which nothing loads as a rule, so they skip it (product owner, 2026-12-05).
+GATED_LAYERS = ("lessons", "skills")
+
+
 def run_gate(target: str, new: str, cfg: dict) -> tuple[str, str]:
     """(verdict, enum detail). Missing script, a crash, exit 2 or bad output: unknown."""
     script = common.gate_script()
@@ -239,13 +247,14 @@ Reply with JSON only: {"verdict": "agree"} or {"verdict": "disagree", "reason": 
 """
 
 
-def second_check(it: dict, of: str, after: dict, ev: list[dict]) -> str:
-    """agree | disagree | unknown. The model sees the proposal and the cited evidence only."""
+def second_check(it: dict, of: str, after: dict, ev: list[dict], keys: dict[str, str] | None = None) -> str:
+    """agree | disagree | unknown. The model sees the proposal and the cited evidence only.
+    `keys` maps a signal's session to its session key (read by key when L1 gave one)."""
     texts = {}
     for e in ev:
         s = e.get("session")
         if s and s not in texts:
-            t = adapter.read_session(s)
+            t = adapter.read_session(sig.read_key(s, keys or {}))
             if t is None:
                 return "unknown"
             texts[s] = t
@@ -364,12 +373,14 @@ class Promoter:
         items_after[it["id"]] = after
         new = new_content(target, items_after, after, self.day)
         gate = second = "not_run"
-        if not reasons:
+        if not reasons and layer not in GATED_LAYERS:
+            gate = "n/a"
+        elif not reasons:
             gate, detail = run_gate(target, new, self.cfg)
             if gate != "pass":
                 reasons.append(detail)
         if not reasons:
-            second = second_check(it, of, after, change_evidence(it, of))
+            second = second_check(it, of, after, change_evidence(it, of), sig.session_keys(self.sigrows))
             if second != "agree":
                 reasons.append(f"second_{second}")
         if not reasons and self.write(it, of, after, target, new, "auto", gate, second):

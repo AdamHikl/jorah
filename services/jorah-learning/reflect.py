@@ -33,7 +33,8 @@ def prompt_path() -> Path:
 
 
 def select(rows: list[dict], day: str) -> dict[str, dict[str, str]]:
-    """{session: {turn: kind}} for qualifying, untainted main sessions of that day."""
+    """{session: {turn: kind}} for qualifying, untainted main sessions of that day. `turn` rows (one
+    per Adam turn, the metrics' denominator) never select a session: they are not in QUALIFYING."""
     tainted = sig.tainted_sessions(rows)
     out: dict[str, dict[str, str]] = {}
     for r in rows:
@@ -146,9 +147,10 @@ def run(day: str | None = None, dry_run: bool = False, force: bool = False) -> d
         return summary
     sigrows = sig.load()
     selection = select(sigrows, day)
+    keys = sig.session_keys(sigrows)
     texts = {}
     for s in list(selection):
-        t = adapter.read_session(s)
+        t = adapter.read_session(sig.read_key(s, keys))
         if t is None:
             summary["unreadable"] += 1
             del selection[s]

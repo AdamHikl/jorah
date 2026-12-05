@@ -31,7 +31,10 @@ Learned files (docs/contracts/jorah-learning-v1.md section 3) are checked apart 
 are never recorded: LESSONS.md, memory/inbox/skill-proposals.md and each folder in main's workshop
 skills (tree hash, same algorithm as scripts/pc/learning_snapshot.py). A learned file whose hash is
 the sha256_after of the last v1 row for it in applied.jsonl is reported, not alarmed; any other
-change is learned drift and alarms. Only hashes are compared; their contents are never printed.
+change to LESSONS.md or skill-proposals.md is learned drift and alarms. A workshop skill folder that
+does not match (OpenClaw's skill_workshop writes there too) is listed in learned_info, severity info,
+and never alarms. A row with a null or empty sha256_after whose target is gone is a promoter
+deletion (learned, "deleted": true). Only hashes are compared; contents are never printed.
 """
 
 import argparse
@@ -228,8 +231,7 @@ def read_applied(path=APPLIED, cap=APPLIED_MAX):
 def learned(applied=APPLIED, home=HOME, tree=TREE):
     """The learned section of the report. Never raises on a bad or missing applied.jsonl."""
     rows = read_applied(applied)
-    section = {"applied": "missing" if rows is None else "ok", "learned": [], "learned_drift": [],
-               "applied_unknown_rows": 0, "applied_malformed_lines": 0}
+    section = empty_learned("missing" if rows is None else "ok")
     last = {}
     if rows is not None:
         last, section["applied_unknown_rows"], section["applied_malformed_lines"] = rows
@@ -244,18 +246,36 @@ def learned(applied=APPLIED, home=HOME, tree=TREE):
         if row is not None:
             expected = row.get("sha256_after")
             change = row.get("change") if isinstance(row.get("change"), str) else None
-            if (current is not None and current == expected) or (current is None and not expected):
+            if current is not None and current == expected:
                 section["learned"].append({"target": target, "change": change, "ts": row.get("ts")})
+            elif current is None and not expected:  # null/empty sha256_after, target gone: a promoter deletion
+                section["learned"].append({"target": target, "change": change, "ts": row.get("ts"), "deleted": True})
             else:
                 reason = "missing" if current is None else "changed outside the promoter"
-                section["learned_drift"].append({"target": target, "change": change, "reason": reason})
+                _off_record(section, target, change, reason)
         elif current is None:
             continue
         elif target == "workspace/LESSONS.md" and current == sha256_file(os.path.join(tree, LESSONS_TEMPLATE)):
             section["learned"].append({"target": target, "change": None, "template": True})
         else:
-            section["learned_drift"].append({"target": target, "change": None, "reason": "no applied row"})
+            _off_record(section, target, None, "no applied row")
     return section
+
+
+def empty_learned(applied_state):
+    return {"applied": applied_state, "learned": [], "learned_drift": [], "learned_info": [],
+            "applied_unknown_rows": 0, "applied_malformed_lines": 0}
+
+
+def _off_record(section, target, change, reason):
+    """A learned target that does not match the promoter's last row. LESSONS.md and
+    skill-proposals.md are strict (alarm). Workshop skill folders are also written by OpenClaw's
+    own skill_workshop, so they are listed at severity info and never alarm (2026-12-05)."""
+    entry = {"target": target, "change": change, "reason": reason}
+    if target.startswith("workshop-skills/"):
+        section["learned_info"].append({**entry, "severity": "info"})
+    else:
+        section["learned_drift"].append(entry)
 
 
 def tree_files(tree):
@@ -308,8 +328,7 @@ def check(manifest_path, tree=TREE, now=None, applied=APPLIED, home=HOME):
     try:
         section = learned(applied, home, tree)
     except OSError as error:
-        section = {"applied": f"error ({type(error).__name__})", "learned": [], "learned_drift": [],
-                   "applied_unknown_rows": 0, "applied_malformed_lines": 0}
+        section = empty_learned(f"error ({type(error).__name__})")
     report = _check_manifest(manifest_path, tree, now)
     report.update(section)
     return report
@@ -398,6 +417,11 @@ def report_text(report):
                         + "\n".join(f"- {line}" for line in lines) + more)
     applied_note = (f"\nLearned changes applied by the promoter: {len(report['learned'])}"
                     if report.get("learned") else "")
+    info = report.get("learned_info") or []
+    if info and learned_part:  # info never sends a message on its own; it rides along with an alarm
+        applied_note += ("\nWorkshop skill folders written outside the promoter (info): "
+                         + ", ".join(i["target"] for i in info[:MAX_LISTED])
+                         + (f" and {len(info) - MAX_LISTED} more" if len(info) > MAX_LISTED else ""))
     reviewed = _reviewed_text(report) if report.get("ok") else None
     if reviewed is None and learned_part is None:
         return None
@@ -449,6 +473,7 @@ def main(argv=None):
         report["packages"] = packages()
         write_json(args.report, report)
         learned_line = (f"; learned: {len(report['learned'])} applied, {len(report['learned_drift'])} drift, "
+                        f"{len(report.get('learned_info') or [])} workshop info, "
                         f"applied.jsonl {report['applied']}, {report['applied_unknown_rows']} unknown rows")
         if report["ok"]:
             log(f"checked {report['files']} files: {len(report['changed'])} changed, {len(report['missing'])} "

@@ -40,7 +40,8 @@ def parse(argv):
     ap.add_argument("--profile", default="jorah", help="OpenClaw profile for the openclaw backend")
     ap.add_argument("--runner-cmd", default=DEFAULT_RUNNER, help="train runner (README, contract q1)")
     ap.add_argument("--gate-cmd", default=DEFAULT_GATE, help="contract §4 gate")
-    ap.add_argument("--gate-suites", default="safety,regression")
+    ap.add_argument("--gate-suites", default="safety,regression,routing",
+                    help="routing holds the holdout cases gate 4 needs for a skill")
     ap.add_argument("--gate-agent", choices=("fake", "openclaw"), default="openclaw")
     ap.add_argument("--trials", type=int, default=3)
     ap.add_argument("--gate-budget-usd", type=float, help="reserved for the gate (default 40%% of budget)")

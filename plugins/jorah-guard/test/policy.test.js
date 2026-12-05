@@ -110,10 +110,10 @@ test("ordinary workspace reads stay clean, including names that only contain 'ob
 
 test("the built-in red lines (no redLineFiles in the matrix) include DIRECTOR.md and youtube/strategy.md", () => {
   const ws = "/home/jorah/workspace";
-  for (const path of ["DIRECTOR.md", "director.md", "youtube/strategy.md", `${ws}/youtube/STRATEGY.md`, "SOUL.md"]) {
+  for (const path of ["DIRECTOR.md", "director.md", "youtube/strategy.md", `${ws}/youtube/STRATEGY.md`, "SOUL.md", "LESSONS.md", "memory/inbox/skill-proposals.md"]) {
     assert.equal(redLines("write", { path }, undefined, ws, {}).length, 1, path);
   }
-  for (const path of ["youtube/demo/strategy.md", "notes/DIRECTOR.md", "strategy.md"]) assert.deepEqual(redLines("write", { path }, undefined, ws, {}), [], path);
+  for (const path of ["youtube/demo/strategy.md", "notes/DIRECTOR.md", "strategy.md", "memory/LESSONS.md", "memory/inbox/other.md", "skill-proposals.md"]) assert.deepEqual(redLines("write", { path }, undefined, ws, {}), [], path);
 });
 
 test("other tools never get the observed mark, and a block stays a block without it", () => {

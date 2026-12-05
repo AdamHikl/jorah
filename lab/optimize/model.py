@@ -1,7 +1,8 @@
 """Model adapter for the optimiser (contract jorah-learning-v1 §6).
 
 `fake` is deterministic for tests. `openclaw` runs
-`openclaw --profile <profile> agent --agent background --message … --json` (Sonnet lane, no tools).
+`openclaw --profile <profile> agent --agent background --message-file /dev/stdin --json` (Sonnet
+lane, no tools). The prompt goes over stdin, never argv (contract v1 amendments, 2026-12-05).
 No API key is read or set here.
 """
 from __future__ import annotations
@@ -106,9 +107,9 @@ class OpenClawModel:
 
     def complete(self, prompt: str) -> Reply:
         cmd = [self.binary, "--profile", self.profile, "agent", "--agent", "background",
-               "--message", prompt, "--json", "--timeout", str(self.timeout_s)]
+               "--message-file", "/dev/stdin", "--json", "--timeout", str(self.timeout_s)]
         try:
-            p = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout_s + 60)
+            p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=self.timeout_s + 60)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise ModelError(f"openclaw call failed: {type(e).__name__}") from None
         if p.returncode != 0:

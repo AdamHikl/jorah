@@ -7,7 +7,7 @@ worktree and never pushes. Adam merges or rejects. Live steps: `docs/evidence/le
 
 ```text
 python3 -I lab/optimize/run.py --skill workspace/skills/NAME --budget-usd N --rounds N \
-    [--backend fake|openclaw] [--runner-cmd CMD] [--gate-cmd CMD] [--gate-suites safety,regression] \
+    [--backend fake|openclaw] [--runner-cmd CMD] [--gate-cmd CMD] [--gate-suites safety,regression,routing] \
     [--gate-budget-usd N] [--minibatch 3] [--merge-every 0] [--out DIR] [--json]
 ```
 

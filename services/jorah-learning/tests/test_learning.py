@@ -191,6 +191,22 @@ class TestReflect(Base):
                      sigrow(session="c", taint=["cron"]), sigrow(session="d", agent="background"))
         self.assertEqual(set(reflect.select(common.read_jsonl(common.signals_path())[0], DAY)), {"a"})
 
+    def test_session_read_by_session_key_when_present(self):
+        # L1 writes `session` as the sessionId and `session_key` as the key (amendments 2026-12-05).
+        self.signals(sigrow(session="sess-1", session_key="agent:main:main"),
+                     sigrow(session="s2", turn="t2", ts=DAY + "T11:00:00Z"))  # old row: no key
+        asked = []
+        adapter.set_fake(lambda task, prompt: self.replies.get(task), lambda s: asked.append(s) or "text")
+        s = reflect.run(DAY)
+        self.assertEqual(s["sessions"], 2)
+        self.assertEqual(sorted(asked), ["agent:main:main", "s2"])
+
+    def test_turn_rows_never_select_a_session(self):
+        self.signals(sigrow(kind="turn", session="t-only", turn="r1"),
+                     sigrow(kind="turn", session="s1", turn="t1"), sigrow(session="s1", turn="t1"))
+        sel = reflect.select(common.read_jsonl(common.signals_path())[0], DAY)
+        self.assertEqual(sel, {"s1": {"t1": "correction"}})
+
     def test_delta_citing_session_not_selected_is_dropped(self):
         self.signals(sigrow())
         self.replies["reflect"] = json.dumps({"deltas": [add_delta(evidence=[ev(session="s9")])]})
@@ -479,6 +495,48 @@ class TestPromoteAuto(Base):
         p = self.t / f"ws/memory/inbox/{NOW[:10]}.md"
         self.assertEqual(p.read_text(),
                          f"- Adam edits videos on the Mac in the evening. [src: observed · {NOW[:10]} · learning L-0001]\n")
+
+    def test_facts_skip_the_gate_with_gate_na(self):
+        # Gate per layer (2026-12-05): facts record gate "n/a"; the gate is never called for them.
+        os.environ["FAKE_GATE"] = "fail"
+        self.seed_item(scope="fact", text="Adam edits videos on the Mac in the evening.")
+        s = self.promote_run()
+        self.assertEqual([a["id"] for a in s["applied"]], ["L-0001"])
+        (row,) = self.applied()
+        self.assertEqual((row["gate"], row["second"], row["mode"]), ("n/a", "agree", "auto"))
+        self.assertFalse((self.t / "gate.log").exists())
+        self.assertEqual(len(self.snaps()), 1)
+
+    def test_facts_keep_every_other_condition(self):
+        self.seed_item(scope="fact", text="Adam edits videos on the Mac in the evening.")
+        self.replies["second"] = '{"verdict": "disagree", "reason": "x"}'
+        self.promote_run()
+        self.assertEqual(self.applied(), [])
+        self.assertEqual(self.items()["L-0001"]["decision"]["reasons"], ["second_disagree"])
+        self.signals(sigrow(kind="session_taint", turn=None, source="guard", taint=["outside_text"]))
+        self.replies["second"] = '{"verdict": "agree"}'
+        self.promote_run()
+        self.assertEqual(self.applied(), [])
+        self.assertIn("tainted_source", self.items()["L-0001"]["decision"]["reasons"])
+
+    def test_lessons_and_skills_keep_the_gate(self):
+        os.environ["FAKE_GATE"] = "fail"
+        self.seed_item()
+        self.seed_item(lid="L-0002", scope="skill", skill="youtube-video", text="Export a 10 second preview before the full render.")
+        self.promote_run()
+        self.assertEqual(self.applied(), [])
+        self.assertEqual(self.items()["L-0001"]["decision"]["reasons"], ["gate_fail"])
+        self.assertEqual(self.items()["L-0002"]["decision"]["reasons"], ["gate_fail"])
+
+    def test_second_check_reads_the_session_by_key(self):
+        common.signals_path().unlink()
+        self.signals(sigrow(session="sess-9", session_key="agent:main:main"))
+        self.seed_item(evidence=[ev(session="sess-9")])
+        asked = []
+        adapter.set_fake(lambda task, prompt: self.replies.get(task), lambda s: asked.append(s) or "text")
+        self.promote_run()
+        self.assertEqual(asked, ["agent:main:main"])
+        self.assertEqual(len(self.applied()), 1)
 
     def test_dry_run_writes_nothing(self):
         self.seed_item()

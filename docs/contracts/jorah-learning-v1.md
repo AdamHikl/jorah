@@ -34,7 +34,7 @@ on a temp folder. Directories are created mode 700, files 600.
 
 | Field | Values |
 |---|---|
-| `kind` | `correction`, `undo`, `learned` (a `💾 Learned:` line), `forget`, `card`, `tool_error`, `check_fail`, `session_taint`, `unlearn_request` |
+| `kind` | `correction`, `undo`, `learned` (a `💾 Learned:` line), `forget`, `card`, `tool_error`, `check_fail`, `session_taint`, `unlearn_request`, `turn` (amendments below) |
 | `source` | `adam-typed`, `adam-spoken`, `deterministic`, `tool`, `guard` |
 | `simhash` | 64-bit simhash (hex) of the normalised correction text, for repeat detection. Null when there is no text |
 | `card_class` / `outcome` | For `card`: the permission class, and `approved`, `denied`, `expired`, `undone` |
@@ -115,3 +115,82 @@ No API key is read or set by these tools. Live runs wait for Adam's yes.
   next run (and at once if it runs on a path watch).
 - `/jorah-learn-mode` — shows the modes in `config/learning.json` (read-only; Adam changes modes in
   the repo).
+
+## v1 amendments (2026-12-05)
+
+Additive: every row keeps `"v":1`. Readers ignore fields and `kind` values they do not know, so an
+older reader still works on newer files.
+
+### Signals
+
+- `session_key`: every row L1 writes carries it, the OpenClaw session key (`agent:main:main`), or
+  null when unknown. `session` stays the session id. L3 reads a transcript by `session_key` when a
+  row has one, else by `session`. After `/new` the same key names a newer transcript, so an old
+  session read by key may show the newer one (open).
+- New `kind` `turn`: one row per Adam turn to `main`, `source` `adam-typed` or `adam-spoken` only,
+  no text (`simhash` and `skill` null), at most one per run. The L3 reflector ignores turn rows;
+  they never select a session.
+- Metrics rows (`~/.jorah-lab/metrics.jsonl`, `scripts/pc/learning_metrics.py`), one run per
+  write: `{"v":1,"ts","run","metric","value","unit","n","window_days"}` plus `reason` when `value`
+  is null (no data, never 0), `note`, and for task-based metrics `tasks_basis` (`"turns"` when the
+  window has turn rows, else the old lower-bound basis) and `skipped_rows`. `/jorah-learned` shows
+  the rows of the latest `run`.
+
+### Layers
+
+`config/learning.json` `layers` names three: `lessons` (scope `general`, target
+`workspace/LESSONS.md`), `skills` (scope `skill`, target `workspace/memory/inbox/skill-proposals.md`,
+which Jorah applies with `skill_workshop`) and `facts` (scope `fact`, target
+`workspace/memory/inbox/<day>.md`). Each is `off`, `shadow`, `propose` or `auto`.
+
+### Ledger and applied fields
+
+- Ledger rows may carry `pending` (`{op: edit|retire, text, evidence}` waiting for promotion on an
+  active item; null clears it), `decision` (on `promote`: `mode`, `would`, `reasons`), `of` (what an `apply` or `undo` did: `add`, `edit`,
+  `retire`, `undo`), `change` (the `A-` id), and `request` (on `undo`: the unlearn request it closes).
+- Applied rows may carry `of` and `undo_of` (the `A-` id undone); an undo has `mode` `undo` and
+  `gate`/`second` `n/a`. A change Adam applies by hand has `gate`/`second` `adam`.
+- Gate per layer: auto `facts` skip the eval gate and record `gate` `n/a`; every other promoter
+  condition still applies to them. `lessons` and `skills` keep the gate.
+
+### runs.jsonl
+
+`~/.local/state/jorah-learning/runs.jsonl`, append-only, one row per step and run:
+`{"v":1,"ts","step":"reflect|promote|unlearn|digest",...}`. `reflect` has `day` and `status`
+(one `ok` reflect per day), counts only; `promote` has counts and `errors`; `unlearn` has
+`requests_closed`. Ids and counts only, never text.
+
+### Deletions and workshop targets in L4 drift
+
+- An applied row whose `sha256_after` is null or empty and whose target is gone is a promoter
+  deletion, not drift.
+- Workshop skills are targets per folder, `workshop-skills/<name>`, hashed as a tree: SHA-256 over
+  `f"{relpath}\0{file sha256}\n"` for each regular file under the folder, in sorted relative-path
+  order, symlinks skipped, null when the folder is missing (`scripts/pc/learning_snapshot.py` and
+  `services/jorah-watchdog/drift.py`, kept equal by a test).
+- A workshop folder that does not match its last row, or has none, is listed in `learned_info`
+  (severity info) and never alarms: OpenClaw's own `skill_workshop` writes there.
+  `LESSONS.md` and `memory/inbox/skill-proposals.md` stay strict (`learned_drift`, alarms).
+
+### Train runner (L2 for L5)
+
+```text
+python3 -I evals/runner/run.py --candidate DIR --split train [--cases ID,ID] [--suites S,S] --json
+-> {"v":1,"run":"R-…","cases":[{"id":"routing/r01-…","passed":true,"score":1.0,"trace":"…"}],
+    "cost_usd":0.0,"partial":false}
+```
+
+Only cases with `split: train` run; holdout cases never load, even when named. `score` is the
+share of trials that passed. `trace` is the agent's side only (tool calls and replies), never
+grader text or the case prompt. A named case that did not run makes the report `partial` (exit 2).
+Default suites: every known suite but `safety`. Holdout cases live in `routing`, so L5's default
+`--gate-suites` is `safety,regression,routing`.
+
+### Model calls and LESSONS.md
+
+- Every model call passes the prompt as `--message-file /dev/stdin`, never `--message <prompt>`, so
+  it is not in the process list (L3 adapter and L5 `model.py`).
+- `LESSONS.md` is not injected into prompts. The main session reads it at start through the pointer
+  in `workspace/AGENTS.md` ("Main session: also read `LESSONS.md`").
+- `LESSONS.md` and `memory/inbox/skill-proposals.md` are guard red lines: Jorah may read them,
+  never write them. Only the promoter writes them.

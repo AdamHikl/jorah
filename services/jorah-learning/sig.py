@@ -39,6 +39,22 @@ def tool_failure_sessions(rows: list[dict]) -> dict[str, set[str]]:
     return by_tool
 
 
+def session_keys(rows: list[dict]) -> dict[str, str]:
+    """{session: session key} from the rows' `session_key` (contract amendments 2026-12-05). L1's
+    `session` may be OpenClaw's sessionId; `openclaw sessions tail --session-key` needs the key."""
+    out: dict[str, str] = {}
+    for r in rows:
+        s, k = r.get("session"), r.get("session_key")
+        if s and isinstance(k, str) and k:
+            out[str(s)] = k
+    return out
+
+
+def read_key(session: str, keys: dict[str, str]) -> str:
+    """What to pass to the session reader: the key when a row named one, else the session itself."""
+    return keys.get(session) or session
+
+
 def find(rows: list[dict], session: str, turn: str) -> list[dict]:
     return [r for r in rows if r.get("session") == session and r.get("turn") == turn]
 

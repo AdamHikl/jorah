@@ -218,7 +218,7 @@ export default {
     const signals = new SignalLog({ file: signalsFile(cfg) });
     const signal = (row) => { try { return signals.write(row); } catch { signals.failed++; return false; } };
     // Every approved, denied, expired or undone card becomes a "card" signal (13-autonomy §9.3).
-    const cards = new CardBook({ onOutcome: (o) => signal({ kind: "card", source: "guard", agent: o.agent, session: sessionOf(o.session), turn: o.run, card_class: o.cls, outcome: o.outcome, taint: taintOf(o.session, o.run, o.agent) }) });
+    const cards = new CardBook({ onOutcome: (o) => signal({ kind: "card", source: "guard", agent: o.agent, ...ids(o.session), turn: o.run, card_class: o.cls, outcome: o.outcome, taint: taintOf(o.session, o.run, o.agent) }) });
     // The signed owner line (R1, ADR 0015). Off without ownerLineKey: no Gateway method, no check,
     // nothing logged, exactly as before. With a key the default is shadow: the result is logged and
     // counted in /jorah-today, and ADR 0011 keeps deciding. "enforce" is its own setting.
@@ -428,6 +428,8 @@ export default {
     const sessionIds = new Map(); // sessionKey -> sessionId
     const noteSessionId = (key, id) => { if (typeof key === "string" && key && typeof id === "string" && id) capPut(sessionIds, key, id); };
     const sessionOf = (key) => (typeof key === "string" ? sessionIds.get(key) ?? key : null);
+    // A signal's session ids: the sessionId when known (else the key) and always the key itself.
+    const ids = (key) => ({ session: sessionOf(key), session_key: typeof key === "string" && key ? key : null });
     const taintOf = (key, runId, agent) => {
       const t = [];
       try {
@@ -453,7 +455,7 @@ export default {
       if (t.every((x) => seen.has(x))) return;
       t.forEach((x) => seen.add(x));
       capPut(taintSeen, session, seen);
-      signal({ kind: "session_taint", source: "guard", agent, session, turn: runId, taint: t });
+      signal({ kind: "session_taint", source: "guard", agent, session, session_key: key, turn: runId, taint: t });
     };
     const correctedRuns = new Set(); // runIds that already wrote a correction (or undo/forget)
     const learnedAt = new Map(); // sessionKey -> when a "learned" signal was last written
@@ -465,7 +467,19 @@ export default {
       const kind = classifyAdamText(own);
       if (!kind) return;
       if (typeof ctx?.runId === "string" && ctx.runId) capSet(correctedRuns, ctx.runId);
-      signal({ kind, source, agent: ctx?.agentId, session: sessionOf(key), turn: ctx?.runId, simhash: kind === "correction" ? simhash(own) : null, taint: taintOf(key, ctx?.runId, ctx?.agentId) });
+      signal({ kind, source, agent: ctx?.agentId, ...ids(key), turn: ctx?.runId, simhash: kind === "correction" ? simhash(own) : null, taint: taintOf(key, ctx?.runId, ctx?.agentId) });
+    };
+    // One "turn" row per Adam turn to main (typed or spoken), at most once a run: the metrics'
+    // denominator. No text; the same ids as every other row.
+    const turnRuns = new Set();
+    const noteTurn = (ctx, key, source) => {
+      if (source !== "adam-typed" && source !== "adam-spoken") return;
+      if (ctx?.agentId !== "main") return;
+      if (typeof ctx?.runId === "string" && ctx.runId) {
+        if (turnRuns.has(ctx.runId)) return;
+        capSet(turnRuns, ctx.runId);
+      }
+      signal({ kind: "turn", source, agent: ctx.agentId, ...ids(key), turn: ctx?.runId, taint: taintOf(key, ctx?.runId, ctx?.agentId) });
     };
     const isSkillWrite = (tool, params) => tool === "skill_workshop" && typeof params?.action === "string" && params.action !== ""
       && !(matrix?.readActions ?? []).includes(params.action);
@@ -562,7 +576,7 @@ export default {
         // once per run, unless the turn's words already gave one.
         if (d.verdict !== "block" && who.typedByOwner && isSkillWrite(tool, event?.params) && typeof ctx?.runId === "string" && !correctedRuns.has(ctx.runId)) {
           capSet(correctedRuns, ctx.runId);
-          signal({ kind: "correction", source: "adam-typed", agent: ctx?.agentId, session: sessionOf(ctx?.sessionKey), turn: ctx.runId, skill: event?.params?.name, simhash: simhash(state.wordsOf(ctx?.sessionKey) ?? ""), taint: taintOf(ctx?.sessionKey, ctx.runId, ctx?.agentId) });
+          signal({ kind: "correction", source: "adam-typed", agent: ctx?.agentId, ...ids(ctx?.sessionKey), turn: ctx.runId, skill: event?.params?.name, simhash: simhash(state.wordsOf(ctx?.sessionKey) ?? ""), taint: taintOf(ctx?.sessionKey, ctx.runId, ctx?.agentId) });
         }
         noteTaint(ctx?.sessionKey, ctx?.runId, ctx?.agentId);
         // A call nobody can be named for says why (memory contract); it stays untrusted either way.
@@ -702,12 +716,12 @@ export default {
         // A tool that failed on its own (not a call the guard refused) is a tool_error signal: the
         // tool's name only, never the error text.
         if (event?.error != null && !(typeof callId === "string" && blockedCalls.has(callId))) {
-          signal({ kind: "tool_error", source: "tool", agent: ctx?.agentId, session: sessionOf(key), turn: ctx?.runId, ref: event?.toolName, taint: taintOf(key, ctx?.runId, ctx?.agentId) });
+          signal({ kind: "tool_error", source: "tool", agent: ctx?.agentId, ...ids(key), turn: ctx?.runId, ref: event?.toolName, taint: taintOf(key, ctx?.runId, ctx?.agentId) });
         }
         // A skill change that went through is what Jorah's "💾 Learned:" line reports (workspace/AGENTS.md).
         if (!refused && isSkillWrite(event?.toolName, event?.params)) {
           if (typeof key === "string") capPut(learnedAt, key, Date.now());
-          signal({ kind: "learned", source: "tool", agent: ctx?.agentId, session: sessionOf(key), turn: ctx?.runId, skill: event?.params?.name, taint: taintOf(key, ctx?.runId, ctx?.agentId) });
+          signal({ kind: "learned", source: "tool", agent: ctx?.agentId, ...ids(key), turn: ctx?.runId, skill: event?.params?.name, taint: taintOf(key, ctx?.runId, ctx?.agentId) });
         }
         if (!matrix) matrix = readMatrix();
         // Review fix 6: a clean-view toolbox_list was decided before it ran (policy.cleanView). If
@@ -842,7 +856,9 @@ export default {
         // children and unknown senders don't.
         const ownTyped = typedByOwner(r, { hud, sessionKey: key, agentId: ctx?.agentId, child: isChild(key) }, settings);
         try {
-          learnFromTurn(ctx, key, prompt, ownTyped ? "adam-typed" : hud === "spoken" && r?.channel === "webchat" ? "adam-spoken" : null);
+          const adamSource = ownTyped ? "adam-typed" : hud === "spoken" && r?.channel === "webchat" ? "adam-spoken" : null;
+          noteTurn(ctx, key, adamSource);
+          learnFromTurn(ctx, key, prompt, adamSource);
           noteTaint(key, ctx?.runId, ctx?.agentId);
         } catch { signals.failed++; }
         if (!ownTyped) { state.setWords(key, ""); return undefined; }
@@ -877,7 +893,7 @@ export default {
         try {
           if (hasLearnedLine(event?.content) && !(typeof key === "string" && Date.now() - (learnedAt.get(key) ?? 0) < 600000)) {
             if (typeof key === "string") capPut(learnedAt, key, Date.now());
-            signal({ kind: "learned", source: "guard", agent: ctx?.agentId, session: sessionOf(key), taint: taintOf(key, null, ctx?.agentId) });
+            signal({ kind: "learned", source: "guard", agent: ctx?.agentId, ...ids(key), taint: taintOf(key, null, ctx?.agentId) });
           }
         } catch { signals.failed++; }
         // Delivery hooks carry no requester, so use the recorded taint; an unknown chat counts as tainted.
@@ -1052,7 +1068,7 @@ export default {
         if (ownerOnly(ctx)) return { text: "Only Adam can unlearn." };
         const id = String(ctx?.args ?? "").trim().toUpperCase();
         if (!LEARN_ID.test(id)) return { text: "Give one id from /jorah-learned, like L-0012 (a lesson) or A-0031 (an applied change)." };
-        const ok = signal({ kind: "unlearn_request", source: "adam-typed", agent: ctx?.agentId, session: sessionOf(ctx?.sessionKey), ref: id });
+        const ok = signal({ kind: "unlearn_request", source: "adam-typed", agent: ctx?.agentId, ...ids(ctx?.sessionKey), ref: id });
         log({ session: ctx?.sessionKey ?? null, tool: "/jorah-unlearn", verdict: ok ? "recorded" : "unrecorded" });
         return { text: ok
           ? `Recorded: undo ${id}. The next learning run rolls it back and the digest shows it.`

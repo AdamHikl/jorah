@@ -308,9 +308,12 @@ class LearnedDrift(unittest.TestCase):
         self.write("workspace/memory/inbox/skill-proposals.md", "p\n")
         self.write(f"{drift.WORKSHOP}/tidy/SKILL.md", "tidy\n")
         self.rows(self.row("workshop-skills/gone", "ab" * 32))
-        drifted = {d["target"]: d["reason"] for d in self.check()["learned_drift"]}
-        self.assertEqual(drifted, {"workspace/memory/inbox/skill-proposals.md": "no applied row",
-                                   "workshop-skills/gone": "missing", "workshop-skills/tidy": "no applied row"})
+        report = self.check()
+        drifted = {d["target"]: d["reason"] for d in report["learned_drift"]}
+        self.assertEqual(drifted, {"workspace/memory/inbox/skill-proposals.md": "no applied row"})
+        info = {d["target"]: (d["reason"], d["severity"]) for d in report["learned_info"]}
+        self.assertEqual(info, {"workshop-skills/gone": ("missing", "info"),
+                                "workshop-skills/tidy": ("no applied row", "info")})
 
     def test_template_baseline_for_lessons(self):
         self.write("workspace/LESSONS.md", "template\n")
@@ -329,12 +332,38 @@ class LearnedDrift(unittest.TestCase):
         self.assertEqual([e["target"] for e in report["learned"]], ["workshop-skills/tidy"])
         self.assertFalse(any(".archive" in d["target"] for d in report["learned_drift"]))
         self.write(f"{drift.WORKSHOP}/tidy/scripts/run.sh", "echo\n")
-        self.assertEqual([d["target"] for d in self.check()["learned_drift"]], ["workshop-skills/tidy"])
+        report = self.check()
+        self.assertEqual(report["learned_drift"], [])
+        self.assertEqual([d["target"] for d in report["learned_info"]], ["workshop-skills/tidy"])
 
     def test_workshop_skill_removed_by_promoter(self):
         self.rows(self.row("workshop-skills/tidy", None))
         report = self.check()
         self.assertEqual([e["target"] for e in report["learned"]], ["workshop-skills/tidy"])
+        self.assertTrue(report["learned"][0]["deleted"])
+
+    def test_deletion_row_with_empty_hash_and_target_gone(self):
+        # Contract amendment 2026-12-05: null or empty sha256_after + target gone = promoter deletion.
+        self.rows(self.row("workspace/LESSONS.md", ""))
+        report = self.check()
+        self.assertEqual([(e["target"], e.get("deleted")) for e in report["learned"]],
+                         [("workspace/LESSONS.md", True)])
+        self.assertEqual(report["learned_drift"], [])
+        self.write("workspace/LESSONS.md", "back by hand\n")
+        self.assertEqual(self.check()["learned_drift"][0]["reason"], "changed outside the promoter")
+
+    def test_workshop_info_never_alarms_but_lessons_stay_strict(self):
+        self.write(f"{drift.WORKSHOP}/tidy/SKILL.md", "tidy\n")
+        self.rows()
+        report = self.check()
+        self.assertEqual(report["learned_drift"], [])
+        self.assertEqual(len(report["learned_info"]), 1)
+        self.assertIsNone(drift.report_text(report))
+        self.write("workspace/memory/inbox/skill-proposals.md", "p\n")
+        text = drift.report_text(self.check())
+        self.assertIn("skill-proposals.md", text)
+        self.assertIn("workshop-skills/tidy", text)
+        self.assertIn("(info)", text)
 
     def test_missing_applied_jsonl(self):
         report = self.check()
@@ -343,7 +372,7 @@ class LearnedDrift(unittest.TestCase):
         self.assertEqual((report["learned"], report["learned_drift"]), ([], []))
         self.assertIsNone(drift.report_text(report))
         self.write(f"{drift.WORKSHOP}/tidy/SKILL.md", "tidy\n")
-        self.assertEqual([d["target"] for d in self.check()["learned_drift"]], ["workshop-skills/tidy"])
+        self.assertEqual([d["target"] for d in self.check()["learned_info"]], ["workshop-skills/tidy"])
 
     def test_symlinked_applied_is_an_error_not_followed(self):
         os.symlink("/etc/hosts", self.applied)

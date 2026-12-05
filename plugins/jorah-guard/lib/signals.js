@@ -13,7 +13,10 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 
-export const SIGNAL_KINDS = new Set(["correction", "undo", "learned", "forget", "card", "tool_error", "check_fail", "session_taint", "unlearn_request"]);
+// "turn" (contract v1 amendments, 2026-12-05): one row per Adam turn to main, no text, so the
+// repeat-correction rate has a real denominator.
+export const SIGNAL_KINDS = new Set(["correction", "undo", "learned", "forget", "card", "tool_error", "check_fail", "session_taint", "unlearn_request", "turn"]);
+const TURN_SOURCES = new Set(["adam-typed", "adam-spoken"]);
 export const SOURCES = new Set(["adam-typed", "adam-spoken", "deterministic", "tool", "guard"]);
 export const CARD_OUTCOMES = new Set(["approved", "denied", "expired", "undone"]);
 export const TAINTS = ["outside_text", "spoken", "cron", "hook", "subagent", "sandboxed"];
@@ -49,8 +52,9 @@ export function signalRow(input, now = new Date()) {
   if (!SIGNAL_KINDS.has(kind)) return null;
   const source = SOURCES.has(input?.source) ? input.source : null;
   if (!source) return null;
+  if (kind === "turn" && !TURN_SOURCES.has(source)) return null;
   const taint = [...new Set(Array.isArray(input?.taint) ? input.taint.filter((t) => TAINT_SET.has(t)) : [])].sort((a, b) => TAINTS.indexOf(a) - TAINTS.indexOf(b));
-  const simhash = typeof input?.simhash === "string" && /^[0-9a-f]{16}$/.test(input.simhash) ? input.simhash : null;
+  const simhash = kind !== "turn" && typeof input?.simhash === "string" && /^[0-9a-f]{16}$/.test(input.simhash) ? input.simhash : null;
   let ref = null;
   if (kind === "unlearn_request") {
     if (typeof input?.ref !== "string" || !LEARN_ID.test(input.ref)) return null;
@@ -65,8 +69,11 @@ export function signalRow(input, now = new Date()) {
     kind,
     agent: nameOrNull(input?.agent),
     session: idOrNull(input?.session),
+    // The OpenClaw session key (agent:main:main), always when the guard knows it: L3 passes it to
+    // `openclaw sessions tail --session-key`; `session` may be the sessionId (contract amendments).
+    session_key: idOrNull(input?.session_key),
     turn: idOrNull(input?.turn),
-    skill: nameOrNull(input?.skill),
+    skill: kind === "turn" ? null : nameOrNull(input?.skill),
     source,
     simhash,
     card_class: card ? nameOrNull(input?.card_class) : null,

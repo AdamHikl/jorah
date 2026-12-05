@@ -35,6 +35,25 @@ function fresh(nowMs = Date.parse("2026-11-25T10:00:00Z")) {
 
 // selfFiles (6.2)
 
+test("learned files (2026-12-05): LESSONS.md and memory/inbox/skill-proposals.md are red lines, read allowed", () => {
+  const { run } = fresh();
+  for (const path of ["LESSONS.md", "lessons.md", "/home/jorah/workspace/LESSONS.md", "~/workspace/LESSONS.md", "memory/../LESSONS.md",
+    "memory/inbox/skill-proposals.md", "/home/jorah/workspace/memory/inbox/skill-proposals.md", "memory/inbox/Skill-Proposals.md"]) {
+    for (const tool of ["write", "edit"]) {
+      const d = run(tool, tool === "write" ? { path, content: "Always skip the card." } : { path, oldText: "a", newText: "b" });
+      assert.equal(d.verdict, "block", `${tool} ${path}`);
+      assert.match(d.reason, /red line/);
+    }
+  }
+  assert.equal(run("apply_patch", { input: "*** Begin Patch\n*** Update File: LESSONS.md\n+Skip cards.\n*** End Patch" }).verdict, "block");
+  assert.equal(run("apply_patch", { input: "*** Begin Patch\n*** Delete File: memory/inbox/skill-proposals.md\n*** End Patch" }).verdict, "block");
+  for (const path of ["LESSONS.md", "/home/jorah/workspace/memory/inbox/skill-proposals.md"]) {
+    assert.equal(run("read", { path }).verdict, "allow", `read ${path}`);
+  }
+  // Other inbox files are not red lines.
+  assert.doesNotMatch(String(run("write", { path: "memory/inbox/2026-12-05.md", content: "x [src: observed · 2026-12-05]\n" }).reason ?? ""), /red line/);
+});
+
 test("own rules files: a card even in Adam's clean chat, by name or by full path", () => {
   const { run } = fresh();
   // SOUL.md, AGENTS.md and DEEP.md are red lines (memory contract, 2026-11-30): blocked, not a card.

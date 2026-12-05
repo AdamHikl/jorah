@@ -56,6 +56,7 @@ unit:
     python3 -m unittest discover -s lab/optimize/tests
     python3 -m unittest discover -s evals/runner/tests
     python3 -m unittest discover -s services/jorah-learning/tests
+    python3 -m unittest discover -s tests/integration/learning
 
 # Mac only. Builds the mic and speaker client, and checks it against a stand-in server.
 mac-ear:

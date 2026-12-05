@@ -76,6 +76,32 @@ class Metrics(unittest.TestCase):
         # 7 of 10 turns hold a correction (6) or an undo (1).
         self.assertEqual(m["first_time_right"]["value"], 0.3)
 
+    def test_turn_rows_are_the_task_count_when_present(self):
+        write(self.signals, [
+            sig("2026-11-20T10:00:00Z", "turn", turn="t1"),
+            sig("2026-11-20T10:00:01Z", "correction", turn="t1", simhash=A),
+            sig("2026-11-21T10:00:00Z", "turn", turn="t2", source="adam-spoken"),
+            sig("2026-11-22T10:00:00Z", "turn", turn="t3"),
+            sig("2026-11-22T10:00:01Z", "correction", turn="t3", simhash=NEAR),  # repeat
+            sig("2026-11-23T10:00:00Z", "turn", turn="t4"),
+            sig("2026-11-23T10:00:00Z", "tool_error", turn="t9", source="tool", ref="web_fetch"),  # not a task now
+        ])
+        m = self.compute()
+        r = m["repeat_correction_rate"]
+        self.assertEqual(r["tasks_basis"], "turns")
+        self.assertEqual(r["n"], 4)
+        self.assertEqual(r["repeats"], 1)
+        self.assertEqual(r["value"], 25.0)
+        self.assertEqual(m["first_time_right"]["value"], 0.5)
+        self.assertEqual(m["first_time_right"]["tasks_basis"], "turns")
+
+    def test_without_turn_rows_the_old_upper_bound_method_stays(self):
+        write(self.signals, [sig("2026-11-20T10:00:00Z", "correction", turn="t1", simhash=A),
+                             sig("2026-11-20T11:00:00Z", "tool_error", turn="t2", source="tool")])
+        r = self.compute()["repeat_correction_rate"]
+        self.assertIn("lower bound", r["tasks_basis"])
+        self.assertEqual(r["n"], 2)
+
     def test_old_correction_outside_30_days_is_not_a_repeat(self):
         write(self.signals, [
             sig("2026-10-01T10:00:00Z", "correction", turn="old", simhash=A),

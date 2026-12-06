@@ -187,10 +187,6 @@ struct PendingVoiceMemosRow: View {
                     Text("Reading…").font(Theme.mono(9)).foregroundStyle(Theme.dim)
                 }
             }
-            if !composer.tray.memos.isEmpty {
-                Text("Not sent with Send yet: the HUD can't send audio until a reviewed change lands")
-                    .font(Theme.mono(9)).foregroundStyle(Theme.dim)
-            }
             if let note = composer.tray.note {
                 Text(note).font(Theme.mono(10)).foregroundStyle(Theme.amber)
             }

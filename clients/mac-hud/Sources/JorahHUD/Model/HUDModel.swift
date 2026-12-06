@@ -948,10 +948,21 @@ final class HUDModel {
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let images = pendingImages
-        guard !text.isEmpty || !images.isEmpty, preparingImages == 0, canWrite else { return }
+        // Voice memos (PR #41, Adam's sign-off): one per message, read when attached, in their own tray.
+        let memoTray = VoiceMemoComposer.shared.tray
+        guard !text.isEmpty || !images.isEmpty || !memoTray.memos.isEmpty, preparingImages == 0, memoTray.reading == 0, canWrite else { return }
         // "arm: …" goes to the arm room's own session (#37); anything else to the conversation on screen.
         if let target = RoomRules.target(forDraft: text, hasPictures: !images.isEmpty) {
+            guard memoTray.memos.isEmpty else {
+                sendError = "Not sent: a voice memo goes to the conversation on screen, not to a room."
+                return
+            }
             sendToRoom(target, images: images)
+            return
+        }
+        // Pictures and a memo share one Gateway frame: together they keep to the pictures' budget.
+        if !memoTray.memos.isEmpty, images.reduce(0, { $0 + $1.prepared.sizeBytes }) + memoTray.totalBytes > ImagePrep.messageBudgetBytes {
+            sendError = "Not sent: the voice memo and the pictures are too big for one message. Send the memo on its own."
             return
         }
         guard let key = currentSessionKey else { return }
@@ -961,33 +972,38 @@ final class HUDModel {
         }
         draft = ""
         pendingImages = []
+        let memos = VoiceMemoComposer.shared.takeForSend()
         attachNote = nil
         sendError = nil
         Task {
             do {
-                _ = try await deliver(text: text, images: images, key: key, viaDrive: false)
+                _ = try await deliver(text: text, images: images, memos: memos, key: key, viaDrive: false)
             } catch {
                 sendError = "Not sent: \(error.localizedDescription)"
-                // Give the pictures back, so a retry doesn't need pasting them again.
+                // Give the pictures and the memo back, so a retry doesn't need attaching them again.
                 if pendingImages.isEmpty { pendingImages = images }
+                VoiceMemoComposer.shared.giveBack(memos)
             }
         }
     }
 
     /// Shows the line and sends it. The composer and drive mode both come here. `wire` is what
     /// goes to the Gateway when it differs from what the screen shows (drive mode's marker).
-    func deliver(text: String, wire: String? = nil, images: [PendingImage], key: String, viaDrive: Bool) async throws -> String? {
+    func deliver(text: String, wire: String? = nil, images: [PendingImage], memos: [VoiceMemo] = [], key: String, viaDrive: Bool) async throws -> String? {
         let idempotencyKey = UUID().uuidString
         let thumbs = images.map { LineImage(id: $0.id, image: $0.thumbnail) }
-        lines.append(ChatLine(id: "u-\(idempotencyKey)", role: .user, text: text, at: Date(), images: thumbs, viaDrive: viaDrive))
+        // The screen names a sent memo; the Gateway gets only Adam's text and the file.
+        let shown = ([text] + memos.map { "🎙 \($0.fileName) (\(VoiceMemoRules.detail($0)))" }).filter { !$0.isEmpty }.joined(separator: "\n")
+        lines.append(ChatLine(id: "u-\(idempotencyKey)", role: .user, text: shown, at: Date(), images: thumbs, viaDrive: viaDrive))
         if !thumbs.isEmpty {
             sentPictures.append((text, thumbs))
             if sentPictures.count > 20 { sentPictures.removeFirst(sentPictures.count - 20) }
         }
         let params = Self.chatSendParams(key: key, message: wire ?? text, idempotencyKey: idempotencyKey,
-                                         images: images, sessionId: mainSessionId)
+                                         images: images, memos: memos, sessionId: mainSessionId)
         await signOwnerLineIfTyped(text: text, id: idempotencyKey, wire: wire, viaDrive: viaDrive)
-        let ack = try await client.request("chat.send", .object(params))
+        // OpenClaw acknowledges an audio upload only after transcribing it (docs: web/webchat.md).
+        let ack = try await client.request("chat.send", .object(params), timeout: memos.isEmpty ? .seconds(30) : .seconds(300))
         let run = ack["runId"].string
         if let run { activeRuns.insert(run) }
         return run
@@ -995,14 +1011,15 @@ final class HUDModel {
 
     /// `chat.send`'s parameters, for the conversation on screen and for a room alike.
     static func chatSendParams(key: String, message: String, idempotencyKey: String,
-                               images: [PendingImage], sessionId: String?) -> [String: JSONValue] {
+                               images: [PendingImage], memos: [VoiceMemo] = [], sessionId: String?) -> [String: JSONValue] {
         var params: [String: JSONValue] = [
             "sessionKey": .string(key),
             "message": .string(message),
             "idempotencyKey": .string(idempotencyKey),
         ]
-        if !images.isEmpty {
-            params["attachments"] = .array(images.map { pending in
+        let audio = VoiceMemoComposer.wireAttachments(memos)
+        if !images.isEmpty || !audio.isEmpty {
+            params["attachments"] = .array(audio + images.map { pending in
                 let p = pending.prepared
                 return .object([
                     "type": .string("image"),

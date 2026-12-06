@@ -498,8 +498,9 @@ struct ConversationView: View {
                 Button("Send") { model.send() }
                     .buttonStyle(HUDButtonStyle(kind: .prominent))
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(!canSend || model.preparingImages > 0
-                              || (model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.pendingImages.isEmpty))
+                    .disabled(!canSend || model.preparingImages > 0 || VoiceMemoComposer.shared.tray.reading > 0
+                              || (model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.pendingImages.isEmpty
+                                  && VoiceMemoComposer.shared.tray.memos.isEmpty))
             }
             .onDrop(of: [.fileURL, .image, .audio], isTargeted: $dropTargeted) { providers in
                 guard canSend else { return false }

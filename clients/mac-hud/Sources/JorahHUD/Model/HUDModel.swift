@@ -204,6 +204,12 @@ final class HUDModel {
     var usageError: String?
     let usage = UsageControl()
 
+    // Live HUD settings (ADR 0019 layer 1), see HUDModel+Settings.swift. Defaults until the PC answers.
+    var hudSettings = ResolvedHUDSettings.defaults
+    var hudSettingsDocument: HUDSettingsDocument?
+    var hudSettingsLocal: [String: HUDSettingValue] = HUDSettings.localOverrides(from: HUDProfile.defaults)
+    @ObservationIgnored var hudSettingsPoll: Task<Void, Never>?
+
     // PC stats (docs/adr/0008-hud-pc-stats.md). Read straight from the PC's reader over Serve, not
     // through the Gateway, so they keep coming while Jorah is paused. Polled only while the PC
     // panel is on screen and the HUD window is visible.
@@ -224,10 +230,11 @@ final class HUDModel {
         return URLSession(configuration: config)
     }()
 
-    /// The last reading, or nil once it is more than 10 seconds old: an old number is not shown as now.
+    /// The last reading, or nil once it is older than `pcStatsMaxAge` (10 s at the default interval):
+    /// an old number is not shown as now.
     func freshPCStats(at now: Date) -> PCStats? {
         if isDemo { return pcStats }
-        guard let pcStats, let asOf = pcStatsAsOf, now.timeIntervalSince(asOf) <= 10 else { return nil }
+        guard let pcStats, let asOf = pcStatsAsOf, now.timeIntervalSince(asOf) <= pcStatsMaxAge else { return nil }
         return pcStats
     }
 
@@ -237,7 +244,7 @@ final class HUDModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 if Self.hudWindowIsVisible { await self.fetchPCStats() }
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .seconds(self.hudSettings.pcPollSeconds))
             }
         }
     }
@@ -610,6 +617,7 @@ final class HUDModel {
         await loadModels()
         await refreshSubagents()
         await refreshCron()
+        startSettingsPoll()
     }
 
     // MARK: - Models

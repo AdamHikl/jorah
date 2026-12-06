@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "about": "ADR 0019 layer 1: the closed list of HUD settings Jorah may change live (tool hud_settings_set, plugins/jorah-hud). The HUD compiles the same list in (clients/mac-hud/Sources/HUDCore/HUDSettings.swift, with today's values as defaults); tests on both sides fail if they drift. Only looks: nothing from the ADR's 'Never live' column (approvals, kill or brain switch, owner line, drive mode, command mode, addresses, scopes, pairing, alerts or unknown markers) may ever be added.",
+  "settings": [
+    { "key": "panel_pc", "type": "bool", "description": "Show the PC stats panel in the command view" },
+    { "key": "panel_usage", "type": "bool", "description": "Show cost per agent (usage) in the BILLS sheet" },
+    { "key": "panel_studio", "type": "bool", "description": "Show the Studio button in the top bar (it stays while Studio mode is on)" },
+    { "key": "panel_rooms", "type": "bool", "description": "Show the project room chips in the session bar" },
+    { "key": "pc_poll_seconds", "type": "int", "min": 1, "max": 60, "description": "Seconds between PC stats readings while the PC panel is on screen" },
+    { "key": "cpu_warm_c", "type": "int", "min": 40, "max": 105, "description": "CPU temperature (C) at which the CPU row turns warm" },
+    { "key": "cpu_hot_c", "type": "int", "min": 40, "max": 105, "description": "CPU temperature (C) at which the CPU row turns hot" },
+    { "key": "gpu_warm_c", "type": "int", "min": 40, "max": 105, "description": "GPU temperature (C) at which the GPU row turns warm" },
+    { "key": "gpu_hot_c", "type": "int", "min": 40, "max": 105, "description": "GPU temperature (C) at which the GPU row turns hot" },
+    { "key": "disk_warm_c", "type": "int", "min": 30, "max": 90, "description": "Disk temperature (C) at which a disk row turns warm" },
+    { "key": "disk_hot_c", "type": "int", "min": 30, "max": 90, "description": "Disk temperature (C) at which a disk row turns hot" },
+    { "key": "fill_warn_percent", "type": "int", "min": 50, "max": 100, "description": "Percent at which a PC panel bar (CPU, RAM, GPU, VRAM, disk) turns amber" }
+  ]
+}

@@ -42,7 +42,7 @@ struct HUDView: View {
                     SchedulePanel()
                     DevicesPanel()
                     HealthPanel()
-                    PCPanel()
+                    if model.hudSettings.panelPC { PCPanel() }
                 }
                 .frame(height: 190)
             }
@@ -128,12 +128,15 @@ struct TopBar: View {
                       : "Claude Code is driving. Click to switch it off.")
                 .accessibilityLabel(model.driveSince == nil ? "Let Claude Code drive" : "Stop Claude Code driving")
             }
-            Toggle(isOn: $model.studioMode) {
-                Label("Studio", systemImage: "film")
+            // Live setting panel_studio (ADR 0019 L1) hides the button, never while Studio mode is on.
+            if model.hudSettings.panelStudio || model.studioMode {
+                Toggle(isOn: $model.studioMode) {
+                    Label("Studio", systemImage: "film")
+                }
+                .toggleStyle(HUDToggleStyle())
+                .help(model.studioMode ? "Back to the HUD" : "Studio mode: video projects, the cut, proxies, gates and the upload pack")
+                .accessibilityLabel(model.studioMode ? "Leave Studio mode" : "Studio mode")
             }
-            .toggleStyle(HUDToggleStyle())
-            .help(model.studioMode ? "Back to the HUD" : "Studio mode: video projects, the cut, proxies, gates and the upload pack")
-            .accessibilityLabel(model.studioMode ? "Leave Studio mode" : "Studio mode")
             Toggle(isOn: $model.commandMode) {
                 Label(model.commandMode ? "Command" : "Calm",
                       systemImage: model.commandMode ? "square.grid.2x2" : "circle")
@@ -145,6 +148,8 @@ struct TopBar: View {
                 Button("Voice confirmation phrase…") { model.showPhraseSheet = true }
                     .disabled(model.isDemo)
                 Button("Forget this pairing", role: .destructive) { model.forgetPairing() }
+                Divider()
+                HUDSettingsMenu()
             } label: {
                 Image(systemName: "gearshape").foregroundStyle(Theme.dim)
             }
@@ -683,8 +688,11 @@ struct SessionBar: View {
                 .disabled(model.phase != .connected)
                 .help("Choose which conversation to show")
                 .accessibilityLabel("Conversation: \(model.currentSessionTitle)")
-                ForEach(RoomRules.builtIn, id: \.id) { room in
-                    RoomChip(room: room)
+                // Live setting panel_rooms (ADR 0019 L1); the chips stay while a room pane is open.
+                if model.hudSettings.panelRooms || model.roomPane != nil {
+                    ForEach(RoomRules.builtIn, id: \.id) { room in
+                        RoomChip(room: room)
+                    }
                 }
                 Spacer()
                 Button {

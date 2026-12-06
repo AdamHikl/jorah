@@ -1,0 +1,13 @@
+{
+  "name": "@jorah/openclaw-jorah-hud",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Mac HUD's live settings: hud_settings_set for Jorah, jorah-hud.settings.get for the HUD (ADR 0019 layer 1)",
+  "type": "module",
+  "license": "MIT",
+  "openclaw": {
+    "extensions": ["./index.js"],
+    "compat": { "pluginApi": ">=2026.10.9", "minGatewayVersion": "2026.10.9" },
+    "build": { "openclawVersion": "2026.10.9", "pluginSdkVersion": "2026.10.9" }
+  }
+}

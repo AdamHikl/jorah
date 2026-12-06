@@ -1,0 +1,23 @@
+// HUD live settings (docs/adr/0019-jorah-changes-the-hud.md, layer 1): plugins/jorah-hud. DRAFT: not applied.
+// scripts/pc/install-hud.sh applies it, after linking the plugin, adding hud_settings_set to main's
+// live tool list (never a fixed copy of that list here) and the plugin to plugins.allow. The guard
+// needs this commit's permission-matrix.json and lanes.json (it reads them at start, so the script
+// restarts the Gateway).
+//
+// stateFile holds only looks (which panels show, the PC stats interval, warning thresholds): no
+// private data. Outside the workspace on purpose, so file tools can't write it past the guard.
+// listFile is left at its default, /opt/jorah/config/hud-settings.json next to the linked plugin.
+//
+// Dry run on the PC: install-hud.sh --dry-run. Undo: install-hud.sh --undo.
+{
+  plugins: {
+    entries: {
+      "jorah-hud": {
+        enabled: true,
+        config: {
+          stateFile: "/home/jorah/.jorah-hud/settings.json",
+        },
+      },
+    },
+  },
+}

@@ -406,7 +406,7 @@ Also in the bundled catalog: `apple-notes` (`memo`) and `things-mac` `[verified:
 
 `on-miss` is a valid `ask` value, and a `denyPaths` list also exists `[verified: local dist/extensions/file-transfer/openclaw.plugin.json]`. The docs' example uses exact paths, and the migration notes treat wildcards as something to approve on purpose `[verified: docs:plugins/reference/file-transfer.md]`, so test `**` before relying on it `[inference]`.
 
-**Cloud drives.** `drive_search` and `drive_get` are in `gog mcp` `[verified: https://gogcli.sh/mcp.html]`, but `drive.readonly` opens all of Drive. Do not add it in the MVP. If needed later, use the `drive.file` scope model so Jorah sees only files it created or was given `[inference: from memory of Google's scope; check it]`. iCloud Drive and OneDrive: use the local inbox instead.
+**Cloud drives.** `drive_search` and `drive_get` are in `gog mcp` `[verified: https://gogcli.sh/mcp.html]`, but `drive.readonly` opens all of Drive. Do not add it in the MVP. If needed later, use the `drive.file` scope model so Jorah sees only files it created or was given `[inference: from memory of Google's scope; check it]`. iCloud Drive and OneDrive: use the local inbox instead. **Superseded 2026-12-06 for Google Drive:** Adam chose read-only Drive with `drive.readonly` (06 D13, C5b).
 
 **Injection risk.** High for documents. PDFs and Office files can hold hidden instructions. Extracted document text is marked as untrusted `[verified: docs:gateway/security/prompt-injection.md]`, but it still belongs in `reader-private`.
 

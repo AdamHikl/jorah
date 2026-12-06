@@ -7,6 +7,11 @@ unit tests only.** `plugins/jorah-google` (11 tests), `scripts/pc/install-google
 Nothing is installed, no Google project or grant exists. Nothing private connects before the P5 gate
 passes; every step below needs Adam's yes.
 
+**Drive (D13, 2026-12-06): planned, not built.** Adam wants read-only Google Drive, Docs and Sheets too
+("change it, I want drive"). The grant below already asks for read-only Drive, so one consent covers
+all of it; the `drive_read` tool is a later issue (design: `docs/plan/06-connectors.md` C5b).
+`drive.readonly` opens all of Drive, read-only; Adam accepted that.
+
 ## How it works
 
 | Tool on `main` | What Jorah gets in the app's chat | Anywhere else (Telegram, runs Adam didn't start, unknown) |
@@ -38,7 +43,9 @@ passes; every step below needs Adam's yes.
 ### 1. A Google project and a Desktop client (Adam, Mac browser, your own Google account)
 
 1. **console.cloud.google.com** → project picker → **New project** → name `jorah-personal` → Create.
-2. **APIs & Services → Library**: enable **Google Calendar API**, **Gmail API**, **People API**.
+2. **APIs & Services → Library**: enable **Google Calendar API**, **Gmail API**, **People API**,
+   **Google Drive API**, **Google Docs API**, **Google Sheets API** (gog reads Docs and Sheets through
+   their own APIs, not only Drive export).
 3. **Google Auth Platform** (OAuth consent screen): **Get started** → app name `Jorah`, your address as
    support and contact → Audience **External** → Create. Then **Audience → Publish app** so it shows
    **In production** (a Testing app's tokens die after 7 days). Don't submit for verification.
@@ -72,7 +79,7 @@ ssh -t -i ~/.ssh/jorah-pc-setup -o IdentitiesOnly=yes adamh@100.115.240.14 wsl -
 1. Type your Google address when asked.
 2. gog prints a long link. Open it in your Mac browser, choose your account.
 3. "Google hasn't verified this app" → **Advanced** → **Go to Jorah (unsafe)** (it is your own app).
-4. Allow the read-only Calendar, Gmail and Contacts access shown.
+4. Allow the read-only Calendar, Gmail, Contacts and Drive (Docs, Sheets) access shown.
 5. The browser ends on a page that doesn't load (`http://localhost…`). Copy that whole address from the
    address bar and paste it into the Terminal.
 
@@ -83,7 +90,11 @@ ssh -t -i ~/.ssh/jorah-pc-setup -o IdentitiesOnly=yes adamh@100.115.240.14 wsl -
 ```
 
 Expected: one account with read-only scopes only (`calendar.readonly` or narrower, `gmail.readonly`,
-`contacts.readonly`), and no `gmail.modify`, `mail.google.com`, `drive` or `directory`. Google's own
+`contacts.readonly`, `drive.readonly`, `documents.readonly`, `spreadsheets.readonly`), and no
+`gmail.modify`, `mail.google.com`, full `drive` (without `.readonly`), `documents`, `spreadsheets` or
+`directory`. Open point (gog v0.48.0 source, read 2026-12-06): gog's contacts service adds
+`contacts.other.readonly` and `directory.readonly` even with `--readonly`, so those two may show up;
+both are read-only, but `directory` was meant to stay out, so tell Claude rather than accept it silently. Google's own
 page agrees: **myaccount.google.com → Security → Third-party connections → Jorah**. If anything else is
 listed, stop and tell Claude.
 

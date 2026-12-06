@@ -7,7 +7,7 @@
 #              base64 -i ~/Downloads/client_secret_*.json | ssh -i ~/.ssh/jorah-pc-setup -o IdentitiesOnly=yes adamh@100.115.240.14 wsl -d jorah -u jorah -- bash /opt/jorah/scripts/pc/google-grant.sh client
 #   grant    Interactive (ssh -t): makes the file keyring's password if there is none (random, mode
 #            600, never shown), stores the client in gog, then asks Google for read-only Calendar,
-#            Gmail and Contacts on the address you type. gog prints a link: open it in your own
+#            Gmail, Contacts and Drive (with Docs and Sheets; D13) on the address you type. gog prints a link: open it in your own
 #            browser, allow, then paste the address the browser ends on back here. Sets the alias
 #            "adam" and deletes the client file.
 #              ssh -t -i ~/.ssh/jorah-pc-setup -o IdentitiesOnly=yes adamh@100.115.240.14 wsl -d jorah -u jorah -- bash /opt/jorah/scripts/pc/google-grant.sh grant
@@ -49,7 +49,7 @@ P
     "$GOG" auth credentials set "$CFG/client.json"
     read -r -p "Your Google address (read-only access is asked for): " ACCOUNT
     [[ "$ACCOUNT" =~ ^[^[:space:]@]+@[^[:space:]@]+$ ]] || { echo "That isn't an address."; exit 1; }
-    "$GOG" auth add "$ACCOUNT" --readonly --services calendar,gmail,contacts --manual
+    "$GOG" auth add "$ACCOUNT" --readonly --services calendar,gmail,contacts,drive,docs,sheets --manual
     "$GOG" auth alias set adam "$ACCOUNT"
     rm -f "$CFG/client.json"
     echo "Done. The client file is deleted. Check the scopes with: google-grant.sh status"

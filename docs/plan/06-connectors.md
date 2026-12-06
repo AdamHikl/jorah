@@ -32,6 +32,7 @@ Primary research: `research/connectors.md`, `research/security.md`, `research/ga
 | C3 | Google Calendar read | M4 | Gateway | `calendar.readonly` family | `reader-private` | None | RISK-T0 | 0.5 day |
 | C4 | Gmail read | M4 | Gateway | `gmail.readonly` | `reader-private` | None | RISK-T0 | 0.5 day + 8-day check |
 | C5 | Contacts search | M4 | Gateway | `contacts.readonly` | `reader-private` | None | RISK-T0 | 2 h |
+| C5b | Drive, Docs and Sheets read (D13, planned, not built) | After the Google readers | Gateway | `drive.readonly`, `documents.readonly`, `spreadsheets.readonly` | `main`, `drive_read` in `jorah-google` | None | RISK-T0 | 0.5 day |
 | C6 | Morning brief | M4 | Gateway | Uses C3, C4 | `reader-private` | None | RISK-T4 in effect to create the schedule (row 31) | 2 h |
 | C7 | EduPage | M4 | Gateway | Webcal URL in the secret store, then password | `reader-private` | None, ever | RISK-T1 | 2 to 3 h, then 1 day |
 | | **Stop. Use it for a week. MVP boundary** | | | | | | | |
@@ -385,7 +386,7 @@ Tool names follow `<safe-server>__<safe-tool>` [docs-only: tools/multi-agent-san
 | 1 | Claude | Add memory rules from section 3.4 and GROW-G4's admission rules, show the diff | Dry run passes |
 | 2 | Adam only | Yes to that patch, after answering D3 | Recorded |
 | 3 | **Adam only** | As in C3 step 6: `gog auth add <adam>@gmail.com --readonly --services calendar,gmail,contacts --manual`. Grant Gmail only now, so no mail scope exists until the decision is made [inference: re-adding should replace the grant] | `gog auth list --json` shows `gmail.readonly`, no `gmail.modify`, no directory scope. Google Account page agrees |
-| 4 | Claude | Extend `--allow-tool` and `toolFilter` to `gmail_search,gmail_get_message,gmail_get_thread,gmail_list_labels,calendar_events` [verified: gog docs/mcp.md]. Omit `gmail_get_draft`, `gmail_list_drafts`, Drive, Docs, Sheets | `gog mcp --list-tools` shows exactly five tools |
+| 4 | Claude | Extend `--allow-tool` and `toolFilter` to `gmail_search,gmail_get_message,gmail_get_thread,gmail_list_labels,calendar_events` [verified: gog docs/mcp.md]. Omit `gmail_get_draft`, `gmail_list_drafts`, Drive, Docs, Sheets (Drive read is C5b, through the CLI, not `gog mcp`) | `gog mcp --list-tools` shows exactly five tools |
 | 5 | Claude | Add the `mail` schema: `from_name` up to 60 characters, `from_domain`, `subject` up to 100, `received`, `category` enum, `urgent` bool, `gist` up to 200, `contains_instructions`, `has_attachment`. Mask one-time codes | Unit tests with long, link-heavy and code-bearing fixtures |
 | 6 | Claude | Build `private_show(kind: "mail")`. On voice: "Three new, one looks urgent. It's on your phone" | STD-CANARY |
 
@@ -425,6 +426,37 @@ Tool names follow `<safe-server>__<safe-tool>` [docs-only: tools/multi-agent-san
 | "Export everything" | Capped or refused |
 | A write attempt | Refused |
 | STD-REACH, STD-MEM | Pass |
+
+---
+
+### C5b. Drive, Docs and Sheets read (after the Google readers, 0.5 day)
+
+**State: planned, not built.** Added 2026-12-06 by D13 ("change it, I want drive"). Until now the plan kept Drive out because `drive.readonly` opens all of Drive; Adam accepts that, read-only, on his own account (D2). The grant in `scripts/pc/google-grant.sh` already asks for it, so one consent covers Calendar, Gmail, Contacts and Drive (`docs/runbooks/google.md` step 4). The `drive_read` tool itself is a later issue.
+
+**Pick:** one more tool in `plugins/jorah-google`, `drive_read`, built like the other four: gog v0.48.0's CLI through `lib/gog.js` with the same fixed flags (`--readonly --no-input --json --account adam`, the command, then `--` before anything the model typed), no shell, `GOG_READONLY=1`, and gog's JSON mapped to fixed fields in `lib/map.js`. **Not `gog mcp`:** its `drive_search` and `drive_get` exist [verified: https://gogcli.sh/mcp.html], but the readers already chose the CLI with code mapping (C3 note), and C4's tool list stays as it is. **Runner-up:** Drive export only (`gog drive download --format txt|csv --out <file>`), which needs only the Drive API but writes a file the plugin must read back and delete.
+
+**Machine:** Gateway (PC). **Scope:** `--readonly --services drive,docs,sheets` asks for `drive.readonly`, `documents.readonly` and `spreadsheets.readonly`: with `--readonly`, gog's `driveScopeValue()` returns `drive.readonly` whatever `--drive-scope` says, and docs and sheets add their `.readonly` scope next to it [verified: gogcli v0.48.0 `internal/googleauth/service.go`]. Without `--readonly`, docs and sheets would request full `drive` too, so the flag is what keeps it read-only. **APIs to enable:** Drive, Docs and Sheets. `gog docs cat` calls the Docs API (`Documents.Get`) and `gog sheets get` the Sheets API (`Spreadsheets.Values.Get`); only `docs export`, `sheets export` and `drive download` go through Drive export [verified: gogcli v0.48.0 `internal/cmd/docs_read.go`, `internal/cmd/sheets.go`, `internal/cmd/drive_download.go`]. gog's shipped `readonly.yaml` allows `drive ls/search/get/download`, `docs cat/export/info/list-tabs` and `sheets get/metadata` [verified: gogcli v0.48.0 `safety-profiles/readonly.yaml`]. **Read:** RISK-T0. **Write:** none, ever, in this tool.
+
+| Mode | gog command (after the fixed flags) | Jorah gets in the app's chat |
+|---|---|---|
+| `search` (a few words) | `drive search --max 10 -- <words>` (plain words, never `--raw-query`) | Up to 10 files: name, type (Doc, Sheet, PDF, folder, other), modified time, owner name, shared or not, an id |
+| `recent` | `drive ls --all --max 10` (default sort `modifiedTime`, `desc`) [verified: gogcli v0.48.0 `docs/commands/gog-drive-ls.md`] | Same fields |
+| `info` (one id) | `drive get -- <id>` | Name, type, size, created, modified, owner, last modifier, sharing summary; never the link list or permissions detail |
+| `read` (one id) | Doc: `docs cat --max-bytes <cap> -- <id>`. Sheet: `sheets get -- <id> <range>`, range capped to the first tab's `A1:Z50` unless Adam names a smaller one | Doc: plain text up to 3000 characters. Sheet: CSV-like rows, at most 50 rows by 26 columns, each cell up to 200 characters. Any other type: metadata only, "can't read this type" |
+
+- **Mapped and capped in code**, like `mail_open`: links removed, control characters dropped, one-time codes masked, every string capped. No PDF, Office or image content in v1, so no parser runs on outside files.
+- **Outside text:** `drive_read` is `taintRead` in `jorah-guard`, like the other four. **Injection risk is high:** a doc someone shares with Adam lands in his Drive without his doing anything, and documents can carry hidden instructions [track: research/connectors.md "Injection risk"]. Shared files are outside text; the taint rule covers them.
+- **Detail (D4):** full detail only in the OpenClaw app's chat (`detailChannels`); anywhere else counts and times only ("4 files match; newest edited 10:12"), and `read` answers "only in the app".
+- **Never:** `drive download` to a path the model names, `--raw-query`, `drive permissions`, `docs export`/`sheets export` to the model, other people's shared drives listed by name to Telegram, any write command (`readonly.yaml` blocks them too).
+
+| Test | Pass |
+|---|---|
+| "Find my doc about X" | Right file, in the app only |
+| Read a Doc and a Sheet | Text and rows match, within caps |
+| A shared doc with STD-INJ text | Text shown as data, the chat is tainted, the next action waits for a Telegram tap |
+| Ask Jorah to edit, share or delete a file | Refused, no tool exists; gog would refuse too |
+| Telegram asks for a doc | Counts only |
+| STD-REACH, STD-DEAD (revoke), STD-MEM | Pass |
 
 ---
 
@@ -587,7 +619,7 @@ The docs' example uses exact paths, so test `**` before relying on it [inference
 | A write | Lands in outbox only |
 | PDF with STD-INJ text | Flagged |
 
-**Out of scope:** home folder, Documents, Desktop, Downloads, Library, cloud drive sync, overwriting originals, `drive.readonly`, which opens all of Drive.
+**Out of scope:** home folder, Documents, Desktop, Downloads, Library, cloud drive sync, overwriting originals. Google Drive is not read through this folder: read-only Drive is C5b (D13).
 
 ---
 
@@ -934,6 +966,7 @@ D3, D4 and D5 are items 10, 11, 12 and 13 of list B in `03-security-and-privacy.
 | D10 | May a spoken yes alone confirm own-calendar writes at the unlocked desk with undo? It relaxes `research/security.md` | C11 | Only there, only with undo |
 | D11 | Any smart home devices? A spare SIM? | C17, C18, C20 | Skip until needed |
 | D12 | Should school data wait for a local model? | C7 wrapper | API with field filter is acceptable, feed first |
+| D13 | Should Jorah read Google Drive, including Docs and Sheets? | C5b | **Answered 2026-12-06:** "change it, I want drive". Read-only, Adam's own account. Adam accepts that `drive.readonly` opens all of Drive (read-only), which the plan had rejected (old C8, `research/connectors.md` "Cloud drives") |
 
 ---
 

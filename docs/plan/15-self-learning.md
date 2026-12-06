@@ -1,8 +1,8 @@
 # 15. Self-learning: Jorah learns from his sessions and mistakes
 
 **Status, 2026-12-05: all five workstreams (L1 to L5) built in source and unit tests on `main`.
-Nothing is installed on the PC or live.** An integration pass is in progress (see
-`docs/evidence/learning/integration/`). Section 6 is the live status, section 7 the decisions waiting
+An end-to-end integration test across all five passes (`b1b8173`). Nothing is installed on the PC or
+live.** Integration evidence: `docs/evidence/learning/integration/`. Section 6 is the live status, section 7 the decisions waiting
 for Adam, and `docs/runbooks/self-learning.md` his steps in order. Decision record: ADR 0020. Shared
 formats: `docs/contracts/jorah-learning-v1.md`.
 
@@ -100,18 +100,22 @@ One session per row, each in its own worktree. A session edits only its files; t
 
 ## 6. Status
 
-Tier reached: **source + unit tests**, 2026-12-05 (`just check` green on `98eba03`). Open tiers:
+Tier reached: **source + unit and integration tests**, 2026-12-05 (`just check` green on `b1b8173`:
+1,561 Python and 1,055 node tests, 0 failures). Open tiers:
 install on the PC, live in `shadow`, live in `auto`. Evidence per layer: `docs/evidence/learning/L1`
-to `L5` (`tests.md`, `adam-steps.md`). Integration pass: in progress (see
-`docs/evidence/learning/integration/`).
+to `L5` (`tests.md`, `adam-steps.md`). Integration pass: done in `b1b8173` (3 end-to-end tests: full loop, gate `unknown`, tainted session;
+4 interface bugs fixed; contract "v1 amendments"). Open source items: after `/new`, reading a session by
+its key returns the newer transcript, so the second check must pin the session id before any layer goes
+to `auto`; `config/learning.json` gate suites leave out `routing`, so `skills` in `auto` always wait as
+proposed (fails closed, Adam's call); undoing a fact leaves an empty inbox day file.
 
 | ID | Source | Tests | Install on PC | Live (shadow) | Live (auto) |
 |---|---|---|---|---|---|
-| L1 | done, `106a3c8` | 643 guard (19 new) + 8 metrics pass; integration in progress | waits for Adam: guard deploy, one Gateway restart | waits for Adam: needs L3 timer | waits for Adam, after two weeks of shadow |
-| L2 | done, `34e60cd` | 42 pass (fake agent): 15 safety, 10 routing cases; integration in progress | waits for Adam: grader user and store, eval key, per-run cap | waits for Adam: first safety run | waits for Adam |
-| L3 | done, `3ee631a` | 60 pass (fake backend); integration in progress | waits for Adam: deploy, dry run, nightly timer | waits for Adam: timer ships in `shadow` | waits for Adam: `config/learning.json` edit per layer |
-| L4 | done, `98eba03` | 111 snapshot + 129 drift pass; integration in progress | waits for Adam: snapshot tool and drift deploy, `dreaming-safe`, embeddings patch | waits for Adam | n/a |
-| L5 | done, `050d5e5` | 26 pass (fake gate); integration in progress | not planned before L2 is live | – | – |
+| L1 | done, `106a3c8` | 643 guard (19 new) + 8 metrics pass; integration pass | waits for Adam: guard deploy, one Gateway restart | waits for Adam: needs L3 timer | waits for Adam, after two weeks of shadow |
+| L2 | done, `34e60cd` | 42 pass (fake agent): 15 safety, 10 routing cases; integration pass | waits for Adam: grader user and store, eval key, per-run cap | waits for Adam: first safety run | waits for Adam |
+| L3 | done, `3ee631a` | 60 pass (fake backend); integration pass | waits for Adam: deploy, dry run, nightly timer | waits for Adam: timer ships in `shadow` | waits for Adam: `config/learning.json` edit per layer |
+| L4 | done, `98eba03` | 111 snapshot + 129 drift pass; integration pass | waits for Adam: snapshot tool and drift deploy, `dreaming-safe`, embeddings patch | waits for Adam | n/a |
+| L5 | done, `050d5e5` | 26 pass (fake gate); integration pass | not planned before L2 is live | – | – |
 
 ## 7. Adam's decisions
 

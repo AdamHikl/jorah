@@ -10,7 +10,7 @@ layer sessions in one order.
 | Tier | State, 2026-12-05 |
 |---|---|
 | Source | Done on `main`: L5 `050d5e5`, L1 `106a3c8`, L2 `34e60cd`, L3 `3ee631a`, L4 `98eba03` |
-| Unit tests | Pass (`just check` green on `98eba03`). Counts per layer: plan 15 §6. Integration pass: in progress (see `docs/evidence/learning/integration/`) |
+| Unit tests | Pass (`just check` green on `b1b8173`). Counts per layer: plan 15 §6. Integration pass: done, 3 end-to-end tests (`docs/evidence/learning/integration/`) |
 | Install on the PC | Not done. Nothing deployed to `/opt/jorah`, no config applied |
 | Live in `shadow` | Not started. No timer exists |
 | Live in `auto` | Not started. Every layer in `config/learning.json` is `shadow` |
@@ -25,7 +25,7 @@ layer's evidence file, linked under each step; this page doesn't copy their test
 
 ## Before step 1
 
-Wait for the integration pass to land (see `docs/evidence/learning/integration/`). It closes gaps
+The integration pass landed in `b1b8173` (`docs/evidence/learning/integration/`). It closed the gaps
 the steps below depend on: the guard red line for `LESSONS.md` and `skill-proposals.md`, the
 `session_key` and `turn` signal fields, and retiring `scripts/setup-learning.sh --create-review-job`.
 Never run `--create-review-job`: it would be a second, unchecked reflector.

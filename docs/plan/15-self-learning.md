@@ -104,9 +104,12 @@ Tier reached: **source + unit and integration tests**, 2026-12-05 (`just check` 
 1,561 Python and 1,055 node tests, 0 failures). Open tiers:
 install on the PC, live in `shadow`, live in `auto`. Evidence per layer: `docs/evidence/learning/L1`
 to `L5` (`tests.md`, `adam-steps.md`). Integration pass: done in `b1b8173` (3 end-to-end tests: full loop, gate `unknown`, tainted session;
-4 interface bugs fixed; contract "v1 amendments"). Open source items: after `/new`, reading a session by
-its key returns the newer transcript, so the second check must pin the session id before any layer goes
-to `auto`; `config/learning.json` gate suites leave out `routing`, so `skills` in `auto` always wait as
+4 interface bugs fixed; contract "v1 amendments"). Session reader fixed in `98976c7` (2026-12-06):
+the reflector and second check read session text from the Gateway's `chat.history`, pinned to the
+session id and split at reset boundaries, and get nothing (skip, or `unknown` → propose) when they can't
+prove it is the right conversation; tool arguments and result bodies never reach the model. The old
+`sessions tail` read showed no text at all. Unverified until the PC: the exact `chat.history` reply on
+OpenClaw 2026.11.6. Open source items: `config/learning.json` gate suites leave out `routing`, so `skills` in `auto` always wait as
 proposed (fails closed, Adam's call); undoing a fact leaves an empty inbox day file.
 
 | ID | Source | Tests | Install on PC | Live (shadow) | Live (auto) |

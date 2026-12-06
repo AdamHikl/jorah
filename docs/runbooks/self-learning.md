@@ -173,6 +173,14 @@ live, so its own workshop also writes skills. Recommended: `manual`, so the prom
 approved applications are the only skill writers. Otherwise drift reports those writes as info.
 A config change, previewed by a build session.
 
+**Check the session reader (after the first nightly run).** In the Mac HUD, in `main`, correct Jorah
+once ("no, do X instead"), then send `/new` and correct him once more in the new conversation. After the
+next 03:30 run, `/jorah-learned` should cite each correction's own conversation only. A session that
+can't be read is counted in the `unreadable` field of that night's `"step": "reflect"` row in
+`~/.local/state/jorah-learning/runs.jsonl`, never read as another conversation's text. If `unreadable`
+equals `sessions` night after night, the `chat.history` call needs adjusting on
+2026.11.6: tell a build session, don't change modes.
+
 Detail: `docs/evidence/learning/L3/adam-steps.md`, `L1/adam-steps.md` step 3 (metrics by hand).
 
 ### 5. Dreaming fix (L4)

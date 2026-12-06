@@ -139,7 +139,7 @@ if [ "$STAGE" = health-on ] || [ "$STAGE" = health-off ]; then
 fi
 
 # plugin stage
-need_files plugins/jorah-phone/index.js plugins/jorah-phone/openclaw.plugin.json plugins/jorah-phone/lib/schema.js config/pc/phone.patch.json5
+need_files plugins/jorah-phone/index.js plugins/jorah-phone/openclaw.plugin.json plugins/jorah-phone/lib/schema.js plugins/jorah-phone/lib/repo-path.js config/pc/phone.patch.json5
 TMP=$(mktemp -d /tmp/phone.XXXXXX); trap 'rm -rf "$TMP"' EXIT
 chmod 755 "$TMP"
 LIST=$("${OC[@]}" config get agents.entries.main.tools.sandbox.tools.alsoAllow 2>/dev/null || echo null)

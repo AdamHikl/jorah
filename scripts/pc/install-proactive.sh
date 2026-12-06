@@ -33,7 +33,7 @@ if [ "$MODE" = --undo ]; then
   exit 0
 fi
 
-for f in plugins/jorah-proactive/index.js plugins/jorah-proactive/openclaw.plugin.json config/proactive/types.json \
+for f in plugins/jorah-proactive/index.js plugins/jorah-proactive/openclaw.plugin.json plugins/jorah-proactive/lib/repo-path.js config/proactive/types.json \
          config/proactive/tick.script.js config/proactive/brief-due.trigger.js config/proactive/morning-brief.prompt.md \
          config/proactive/evening-wrap.prompt.md config/pc/proactive.patch.json5 config/permission-matrix.json \
          packages/contracts/phone/today.schema.json packages/contracts/phone/events.schema.json; do

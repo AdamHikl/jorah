@@ -9,12 +9,13 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { request } from "node:http";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { repoPath } from "./lib/repo-path.js";
 import { Invalid, loadSchema, validate } from "./lib/schema.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CONTRACTS = join(HERE, "..", "..", "packages", "contracts", "phone");
+const CONTRACTS = repoPath(HERE, "packages", "contracts", "phone");
 const MAX_BYTES = 64 * 1024;
 export const HEALTH_OFF = Object.freeze({ status: "off", received_at: null, night: null, hrv_ms: null, resting_bpm: null, workouts: [] });
 

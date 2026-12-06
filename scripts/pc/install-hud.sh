@@ -34,7 +34,7 @@ if [ "$MODE" = --undo ]; then
 fi
 
 for f in plugins/jorah-hud/index.js plugins/jorah-hud/openclaw.plugin.json plugins/jorah-hud/package.json \
-         plugins/jorah-hud/lib/settings.js config/hud-settings.json config/pc/hud.patch.json5 \
+         plugins/jorah-hud/lib/settings.js plugins/jorah-hud/lib/repo-path.js config/hud-settings.json config/pc/hud.patch.json5 \
          config/permission-matrix.json config/lanes.json; do
   [ -f "$SRC/$f" ] || { echo "Missing $SRC/$f: copy the reviewed commit to $SRC first."; exit 1; }
   [ "$(stat -c %U "$SRC/$f")" = root ] || { echo "$SRC/$f isn't root-owned."; exit 1; }

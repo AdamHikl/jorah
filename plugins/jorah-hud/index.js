@@ -14,10 +14,11 @@
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { repoPath } from "./lib/repo-path.js";
 import { applyChange, checkChange, loadList, readDoc, toolSchema, writeDoc } from "./lib/settings.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const DEFAULT_LIST = join(here, "..", "..", "config", "hud-settings.json");
+export const DEFAULT_LIST = repoPath(here, "config", "hud-settings.json");
 export const METHOD = "jorah-hud.settings.get";
 export const TOOL = "hud_settings_set";
 

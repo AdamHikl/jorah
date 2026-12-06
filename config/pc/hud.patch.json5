@@ -16,6 +16,8 @@
         enabled: true,
         config: {
           stateFile: "/home/jorah/.jorah-hud/settings.json",
+          // Absolute: OpenClaw loads the plugin from a copy, so its own default can't see the repo.
+          listFile: "/opt/jorah/config/hud-settings.json",
         },
       },
     },

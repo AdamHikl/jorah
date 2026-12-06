@@ -9,18 +9,18 @@
 // network use is the phone service on 127.0.0.1. Every type is off until Adam lists it in
 // enabledTypes. Plain object entry, the same shape definePluginEntry returns, so it needs no build.
 
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { localDate, localNow } from "./lib/clock.js";
 import * as L from "./lib/loops.js";
 import * as R from "./lib/restraint.js";
 import { PhoneClient } from "./lib/phone.js";
+import { repoPath } from "./lib/repo-path.js";
 import { Store, StoreError } from "./lib/store.js";
 import { buildToday, due, eventCandidates } from "./lib/today.js";
 import { loadCatalogue, previewCard } from "./lib/types.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = join(HERE, "..", "..");
 
 const reply = (body, details = {}) => ({ content: [{ type: "text", text: JSON.stringify(body) }], details });
 const fail = (reason, extra = {}) => reply({ status: "unavailable", reason, ...extra }, { status: "unavailable", ...extra });
@@ -33,14 +33,14 @@ const num = (v, d, lo, hi) => (Number.isFinite(v) && v >= lo && v <= hi ? v : d)
 export function settings(cfg = {}) {
   return {
     stateDir: cfg.stateDir ?? "/home/jorah/.jorah-proactive",
-    typesFile: cfg.typesFile ?? join(REPO, "config", "proactive", "types.json"),
+    typesFile: cfg.typesFile ?? repoPath(HERE, "config", "proactive", "types.json"),
     enabledTypes: Array.isArray(cfg.enabledTypes) ? cfg.enabledTypes.filter((t) => typeof t === "string") : [],
     timeZone: cfg.timeZone ?? "Europe/Bratislava",
     includeHealth: cfg.includeHealth === true,
     phone: {
       serviceUrl: cfg.phoneServiceUrl ?? "http://127.0.0.1:43212",
       tokenFile: cfg.phoneTokenFile ?? "/home/jorah/.config/jorah-phone/read-token",
-      contractsDir: cfg.contractsDir ?? join(REPO, "packages", "contracts", "phone"),
+      contractsDir: cfg.contractsDir ?? repoPath(HERE, "packages", "contracts", "phone"),
       timeoutMs: num(cfg.phoneTimeoutMs, 5000, 500, 20000),
     },
     rules: {

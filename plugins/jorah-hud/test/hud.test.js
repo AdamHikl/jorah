@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import plugin, { DEFAULT_LIST, METHOD, TOOL, register } from "../index.js";
 import { checkChange, parseList, toolSchema } from "../lib/settings.js";
+import { REVIEWED_TREE, repoPath } from "../lib/repo-path.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const LIST_FILE = join(here, "..", "..", "..", "config", "hud-settings.json");
@@ -156,4 +157,27 @@ test("a refused list registers nothing; no registerGatewayMethod still gives the
   assert.equal(noMethod.tools.size, 1);
   assert.match(noMethod.logs.join("\n"), /no registerGatewayMethod/);
   assert.equal(existsSync(noMethod.stateFile), false);
+});
+
+// S2 on 2026-12-06: OpenClaw 2026.11.6 loads the plugin from a copy under plugin-captures/, where
+// "../../config" doesn't exist, so the plugin turned itself off. The default falls back to /opt/jorah.
+test("repo path: a copied plugin falls back to the reviewed tree; a checkout uses its own repo", () => {
+  const copy = join(mkdtempSync(join(tmpdir(), "plugin-captures-")), "package-0", "x", "jorah-hud");
+  assert.equal(repoPath(copy, "config", "hud-settings.json"), join(REVIEWED_TREE, "config", "hud-settings.json"));
+  assert.equal(REVIEWED_TREE, "/opt/jorah");
+  assert.equal(repoPath(join(here, ".."), "config", "hud-settings.json"), LIST_FILE);
+});
+
+test("repo path: jorah-hud, jorah-proactive and jorah-phone carry the same helper", () => {
+  const plugins = join(here, "..", "..");
+  const mine = readFileSync(join(here, "..", "lib", "repo-path.js"), "utf8");
+  for (const p of ["jorah-proactive", "jorah-phone"]) {
+    assert.equal(readFileSync(join(plugins, p, "lib", "repo-path.js"), "utf8"), mine, `${p}/lib/repo-path.js differs`);
+  }
+});
+
+test("install patch: names the key list outright, so the live plugin never relies on its default", () => {
+  const patch = readFileSync(join(here, "..", "..", "..", "config", "pc", "hud.patch.json5"), "utf8");
+  assert.match(patch, /^\s*listFile: "\/opt\/jorah\/config\/hud-settings\.json",$/m);
+  assert.match(patch, /^\s*stateFile: "\/home\/jorah\/\.jorah-hud\/settings\.json",$/m);
 });

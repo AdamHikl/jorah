@@ -379,9 +379,9 @@ final class HUDModel {
     /// "Ask for card access": the pending upgrade's request id while it waits for Adam on the PC.
     var cardAccessRequestId: String?
     var cardAccessError: String?
-    private var cardAccessWait: Task<Void, Never>?
-    private var approvalsRefresh: Task<Void, Never>?
-    private var approvalsPoll: Task<Void, Never>?
+    var cardAccessWait: Task<Void, Never>?
+    var approvalsRefresh: Task<Void, Never>?
+    var approvalsPoll: Task<Void, Never>?
 
     // MARK: Drive mode (ADR 0012), see HUDModel+Drive.swift
     /// When Adam turned drive mode on; nil while it's off. Only a click in the HUD sets it, and
@@ -407,23 +407,16 @@ final class HUDModel {
     let client = GatewayClient()
     /// Signs lines Adam types for the guard (ADR 0015). Looked up once, on the first line: nil
     /// means no owner key in the Keychain, and lines go out unsigned, as before signing existed.
-    @ObservationIgnored private var ownerSigner: OwnerLineSigner?
-    @ObservationIgnored private var ownerSignerLookedUp = false
+    @ObservationIgnored var ownerSigner: OwnerLineSigner?
+    @ObservationIgnored var ownerSignerLookedUp = false
     /// The last "sent unsigned" notice, so the same reason isn't repeated under every line.
-    @ObservationIgnored private var ownerLineLastNotice: String?
+    @ObservationIgnored var ownerLineLastNotice: String?
     private var cronRefresh: Task<Void, Never>?
     private var sessionsRefresh: Task<Void, Never>?
     private var historyRefresh: Task<Void, Never>?
 
-    var canWrite: Bool { grantedScopes.contains("operator.write") || grantedScopes.contains("operator.admin") }
-    var canAnswerApprovals: Bool {
-        grantedScopes.contains("operator.approvals") || grantedScopes.contains("operator.admin")
-    }
     var isVoiceLinkOpen: Bool {
         voiceState == .listening || voiceState == .thinking || voiceState == .speaking
-    }
-    var visibleVoiceCards: [VoiceCard] {
-        VoiceCardDedupe.uniqueVoiceCards(voiceCards: voiceCards, gatewayApprovals: approvals)
     }
 
     var orbState: OrbState {
@@ -466,7 +459,7 @@ final class HUDModel {
                 self.requestVoicePhraseStatus()
             } else if !state.isSessionOpen {
                 self.voiceSessionHadReady = false
-                self.voiceCardBusy.removeAll()
+                self.voiceLinkClosedForCards()
             }
         }
         voice.onWakeHeard = { [weak self] text in
@@ -479,8 +472,7 @@ final class HUDModel {
         }
         voice.onReply = { [weak self] text in self?.lastSpoken = text }
         voice.onFullReply = { [weak self] text in self?.fullReply = text }
-        voice.onCard = { [weak self] card in self?.receiveVoiceCard(card) }
-        voice.onCardClosed = { [weak self] id, outcome in self?.closeVoiceCard(id: id, outcome: outcome) }
+        installVoiceCardHandlers()
         voice.onPhraseStatus = { [weak self] status in
             guard let self else { return }
             self.phraseState = PhraseState(status: status)
@@ -503,99 +495,6 @@ final class HUDModel {
             self.voiceError = message
             self.wakeEnabled = self.voice.wakeEnabled
         }
-    }
-
-    // MARK: - Kill switch
-
-    func runPower(_ action: PowerControl.Action, backup: Bool = true) {
-        guard !isDemo, !powerBusy else { return }
-        powerBusy = true
-        powerLog = []
-        if action == .pause {
-            voice.setWake(false)
-            voice.endSession()
-            wakeEnabled = false
-        }
-        power.run(action, backup: backup, onLine: { [weak self] line in
-            self?.powerLog.append(line)
-        }, onFinish: { [weak self] ok in
-            guard let self else { return }
-            self.powerBusy = false
-            switch action {
-            case .pause:
-                if ok {
-                    self.pausedAt = Date()
-                    self.client.stop()
-                } else {
-                    self.powerLog.append("Jorah may be partly stopped. Use \"Check what is running\".")
-                }
-            case .resume:
-                if ok {
-                    self.pausedAt = nil
-                    self.startIfPaired()
-                }
-            case .status:
-                break
-            }
-        })
-    }
-
-    // MARK: - Max plan / API key
-
-    /// Reads the lane on the PC, or switches it. Switches come only from the buttons in BrainView.
-    func runBrain(_ action: BrainControl.Action) {
-        guard !isDemo, !brainBusy else { return }
-        // A paused distro would be started by `wsl -d jorah`; the script refuses too, this saves the trip.
-        guard pausedAt == nil else {
-            brainLog = ["Jorah is paused from this Mac. Resume it first."]
-            brainLane = .unknown
-            brainCheckedAt = nil
-            return
-        }
-        brainBusy = true
-        brainLog = []
-        brain.run(action, onLine: { [weak self] line in
-            self?.brainLog.append(line)
-        }, onFinish: { [weak self] ok in
-            guard let self else { return }
-            self.brainBusy = false
-            self.brainLane = BrainLaneParsing.lane(in: self.brainLog)
-            self.brainCheckedAt = self.brainLane == .unknown ? nil : Date()
-            if let route = BrainLaneParsing.probe(in: self.brainLog) {
-                self.brainProbe = (route, Date())
-            }
-            if let target = action.target {
-                // A test turn from before the switch is not evidence of the new route.
-                self.brainProbe = nil
-                if !ok || self.brainLane != target {
-                    self.brainLog.append("The switch did not finish. The lane above is what the PC has now.")
-                }
-            }
-        })
-    }
-
-    /// Reads tokens and cost from the PC. A failed read clears the old figures: they show as unknown.
-    func runUsage() {
-        guard !isDemo, !usageBusy else { return }
-        guard pausedAt == nil else {
-            usageSummary = nil
-            usageFetchedAt = nil
-            usageError = "Jorah is paused from this Mac. Resume it first."
-            return
-        }
-        usageBusy = true
-        var lines: [String] = []
-        usage.run(onLine: { line in
-            lines.append(line)
-        }, onFinish: { [weak self] _ in
-            guard let self else { return }
-            self.usageBusy = false
-            self.usageSummary = UsageParsing.summary(in: lines)
-            self.usageFetchedAt = self.usageSummary == nil ? nil : Date()
-            self.usageError = self.usageSummary == nil
-                ? (lines.last(where: { $0.hasPrefix("FAILED:") }) ?? "no usage read from the PC")
-                : nil
-        })
     }
 
     // MARK: - Voice
@@ -643,108 +542,7 @@ final class HUDModel {
 
     // MARK: - Connection
 
-    func startIfPaired() {
-        guard !isDemo else { return }
-        // Paused from here: do not hammer a Gateway that was stopped on purpose.
-        guard pausedAt == nil else { return }
-        guard GatewayClient.hasStoredDeviceToken, let url = URL(string: gatewayURLText) else {
-            showPairing = true
-            return
-        }
-        client.start(url: url, sharedToken: nil, scopes: GatewayClient.storedScopes)
-    }
-
-    /// First pairing, or a scope change. `sharedToken` is typed by Adam and is not stored.
-    func pair(sharedToken: String, allowTyping: Bool, allowCards: Bool) {
-        guard let url = URL(string: gatewayURLText), url.scheme == "wss" || url.scheme == "ws" else {
-            phase = .failed("The Gateway address must start with wss://")
-            return
-        }
-        var scopes = ["operator.read"]
-        if allowTyping { scopes.append("operator.write") }
-        if allowCards { scopes.append("operator.approvals") }
-        GatewayClient.forgetPairing()
-        client.start(url: url, sharedToken: sharedToken, scopes: scopes)
-    }
-
-    /// Asks the Gateway, over the live link, to add `operator.approvals` to this paired HUD
-    /// (`device.scopes.requestUpgrade`). Nothing widens until Adam runs
-    /// `openclaw --profile jorah devices approve <id>` on the PC; then `device.scopes.waitUpgrade`
-    /// hands this connection a new device token, which the HUD keeps and reconnects with.
-    func requestCardAccess() {
-        guard !canAnswerApprovals else { return }
-        requestScopes(["operator.approvals"])
-    }
-
-    /// The same request for `operator.admin` (Adam, 2026-11-22): resetting the main conversation
-    /// with /new from the HUD needs it, as the iPhone and the Control UI already have. Approved on
-    /// the PC by Adam, like card access.
-    var isAdmin: Bool { grantedScopes.contains("operator.admin") }
-    func requestAdminAccess() {
-        guard !isAdmin else { return }
-        requestScopes(["operator.admin"])
-    }
-
-    /// The scopes the pending request asks for, shown with the approve command.
     var requestedScopes: [String] = []
-
-    private func requestScopes(_ added: [String]) {
-        guard !isDemo, phase == .connected, cardAccessWait == nil else { return }
-        var scopes = grantedScopes
-        for scope in added where !scopes.contains(scope) { scopes.append(scope) }
-        requestedScopes = scopes.sorted()
-        cardAccessError = nil
-        cardAccessWait = Task { [weak self] in
-            guard let self else { return }
-            defer { self.cardAccessWait = nil }
-            do {
-                let filed = try await self.client.request("device.scopes.requestUpgrade", .object([
-                    "scopes": .array(scopes.map { .string($0) }),
-                ]))
-                guard let requestId = filed["requestId"].string else {
-                    self.cardAccessError = "The Gateway did not return a request id."
-                    return
-                }
-                self.cardAccessRequestId = PlainText.clean(requestId, limit: 80)
-                // Wait as long as Adam needs; a timeout of this call only means "ask again".
-                while !Task.isCancelled {
-                    let result: JSONValue
-                    do {
-                        result = try await self.client.request("device.scopes.waitUpgrade", .object([
-                            "requestId": .string(requestId),
-                        ]), timeout: .seconds(300))
-                    } catch let error as GatewayClient.RequestError where error.code == "TIMEOUT" {
-                        continue
-                    }
-                    let status = result["status"].string ?? "unknown"
-                    let granted = (result["scopes"].array ?? []).compactMap(\.string)
-                    if status == "approved", let token = result["deviceToken"].string,
-                       added.allSatisfy({ granted.contains($0) }) {
-                        self.cardAccessRequestId = nil
-                        if !self.client.adoptUpgradedToken(token, scopes: granted) {
-                            self.cardAccessError = "Approved, but the new device token could not be kept in the Keychain."
-                        }
-                    } else {
-                        self.cardAccessRequestId = nil
-                        self.cardAccessError = "\(added.joined(separator: ", ")) was not granted (\(PlainText.clean(status, limit: 40)))."
-                    }
-                    return
-                }
-            } catch {
-                self.cardAccessRequestId = nil
-                self.cardAccessError = "The access request failed: \(error.localizedDescription)"
-            }
-        }
-    }
-
-    func forgetPairing() {
-        stopDrive(reason: "the pairing was forgotten")
-        client.stop()
-        GatewayClient.forgetPairing()
-        resetLiveState()
-        showPairing = true
-    }
-
     private func phaseChanged(_ phase: GatewayClient.Phase) {
         self.phase = phase
         switch phase {
@@ -765,7 +563,7 @@ final class HUDModel {
         }
     }
 
-    private func resetLiveState() {
+    func resetLiveState() {
         lines = []; activity = []; activeRuns = []; sessions = []; cron = []; presence = []
         healthOK = nil; healthAsOf = nil; sessionsAsOf = nil; cronAsOf = nil; presenceAsOf = nil
         serverVersion = nil; grantedScopes = []; connectedAt = nil; gatewayUptimeAtHello = nil
@@ -812,199 +610,6 @@ final class HUDModel {
         await loadModels()
         await refreshSubagents()
         await refreshCron()
-    }
-
-    // MARK: - Approval cards
-
-    private func clearApprovals() {
-        // A link change ends a pending card-access wait; its request stays on the PC until it expires.
-        cardAccessWait?.cancel(); cardAccessWait = nil; cardAccessRequestId = nil
-        approvalsPoll?.cancel(); approvalsPoll = nil
-        approvalsRefresh?.cancel(); approvalsRefresh = nil
-        approvals = []; approvalsAsOf = nil; approvalsError = nil
-        approvalFirstShown = [:]; approvalBusy = []; approvalCardErrors = [:]
-    }
-
-    /// Lists pending plugin approvals this HUD may answer. The list is the truth; events only
-    /// make it arrive sooner. A failed list shows as unknown, never as "none".
-    func refreshApprovals() async {
-        guard !isDemo, phase == .connected else { return }
-        guard canAnswerApprovals else {
-            approvals = []; approvalsAsOf = nil; approvalsError = nil
-            return
-        }
-        do {
-            let result = try await client.request("plugin.approval.list", .object([:]))
-            guard let cards = ApprovalParsing.cards(fromList: result.any) else {
-                throw GatewayClient.RequestError(code: "SHAPE", message: "the Gateway's answer was not a list", details: .null)
-            }
-            let now = Date()
-            let fresh = cards.filter { !$0.isExpired(at: now) }
-            let arrived = fresh.filter { approvalFirstShown[$0.id] == nil }
-            for card in fresh where approvalFirstShown[card.id] == nil { approvalFirstShown[card.id] = now }
-            let live = Set(fresh.map(\.id))
-            approvalFirstShown = approvalFirstShown.filter { live.contains($0.key) }
-            approvalCardErrors = approvalCardErrors.filter { live.contains($0.key) }
-            approvals = fresh.sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
-            approvalsAsOf = now
-            approvalsError = nil
-            if !isVoiceLinkOpen { pruneExpiredVoiceCards(at: now) }
-            if !arrived.isEmpty { NSApp.requestUserAttention(.criticalRequest) }
-        } catch {
-            approvals = []
-            approvalsAsOf = nil
-            approvalsError = "Cards unknown: \(error.localizedDescription)"
-        }
-    }
-
-    private func scheduleApprovalsRefresh() {
-        approvalsRefresh?.cancel()
-        approvalsRefresh = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            await self?.refreshApprovals()
-        }
-    }
-
-    /// Catches cards whose events were missed, and drops expired ones, while linked.
-    private func startApprovalsPoll() {
-        approvalsPoll?.cancel()
-        approvalsPoll = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(15))
-                guard !Task.isCancelled, let self, self.phase == .connected else { return }
-                await self.refreshApprovals()
-            }
-        }
-    }
-
-    /// Sends Adam's answer to one card. The only caller is the card's button action in
-    /// `ApprovalsPanel`: voice, chat text and anything Jorah writes have no path here.
-    func answerApprovalFromClick(id: String, decision: String) {
-        guard !isDemo, phase == .connected, canAnswerApprovals, !approvalBusy.contains(id),
-              let card = approvals.first(where: { $0.id == id }),
-              let shown = approvalFirstShown[id],
-              ApprovalRules.mayAnswer(card: card, decision: decision, firstShownAt: shown, now: Date())
-        else { return }
-        Task { _ = await resolveApproval(card, decision: decision, via: "") }
-    }
-
-    /// Drive mode's only card answer (ADR 0012): "deny", written here as a literal, after the same
-    /// checks and hold time as a click. There is no drive path to "allow-once".
-    func denyApprovalFromDrive(id: String) async -> (ok: Bool, message: String) {
-        guard !isDemo, phase == .connected else { return (false, "The HUD isn't linked.") }
-        guard canAnswerApprovals else { return (false, "This HUD has no card access.") }
-        guard !approvalBusy.contains(id) else { return (false, "That card is being answered already.") }
-        guard let card = approvals.first(where: { $0.id == id }), let shown = approvalFirstShown[id] else {
-            return (false, "No such card on the HUD now (answered, expired or never shown).")
-        }
-        let wait = ApprovalRules.holdSeconds - Date().timeIntervalSince(shown)
-        if wait > 0 { try? await Task.sleep(for: .milliseconds(Int(wait * 1000) + 50)) }
-        guard let fresh = approvals.first(where: { $0.id == id }), !approvalBusy.contains(id),
-              DriveRules.mayDeny(card: fresh, firstShownAt: shown, now: Date())
-        else { return (false, "That card can't be denied now (expired, answered, or it offers no Deny).") }
-        return await resolveApproval(card, decision: "deny", via: " by Claude Code")
-    }
-
-    private func resolveApproval(_ card: ApprovalCard, decision: String, via: String) async -> (ok: Bool, message: String) {
-        let id = card.id
-        approvalBusy.insert(id)
-        approvalCardErrors[id] = nil
-        defer { approvalBusy.remove(id) }
-        var outcome: (ok: Bool, message: String)
-        do {
-            let result = try await client.request("plugin.approval.resolve", .object([
-                "id": .string(id), "decision": .string(decision),
-            ]))
-            let recorded = result["decision"].string
-            if let recorded, recorded != decision {
-                approvalNote = "Already answered elsewhere (\(recorded)): \(card.title)"
-                outcome = (false, approvalNote ?? "")
-            } else {
-                approvalNote = "\(decision == "deny" ? "Denied" : "Allowed once")\(via): \(card.title)"
-                outcome = (true, approvalNote ?? "")
-            }
-            approvals.removeAll { $0.id == id }
-        } catch let error as GatewayClient.RequestError
-            where error.message.contains("already resolved") || error.message.contains("unknown or expired") {
-            // Someone else answered first (Telegram), or it timed out. The first answer stands.
-            approvalNote = "Not sent: already answered elsewhere or expired: \(card.title)"
-            approvals.removeAll { $0.id == id }
-            outcome = (false, approvalNote ?? "")
-        } catch {
-            approvalCardErrors[id] = "Not answered: \(error.localizedDescription)"
-            outcome = (false, approvalCardErrors[id] ?? "")
-        }
-        await refreshApprovals()
-        return outcome
-    }
-
-    // MARK: - Voice cards
-
-    private func clearVoiceCards() {
-        voiceCards = []
-        voiceCardFirstShown = [:]
-        voiceCardBusy = []
-        voiceCardErrors = [:]
-    }
-
-    private func pruneExpiredVoiceCards(at now: Date) {
-        let expiredIds = Set(voiceCards.filter { $0.isExpired(at: now) }.map(\.id))
-        guard !expiredIds.isEmpty else { return }
-        voiceCards.removeAll { expiredIds.contains($0.id) }
-        for id in expiredIds {
-            voiceCardFirstShown.removeValue(forKey: id)
-            voiceCardBusy.remove(id)
-            voiceCardErrors.removeValue(forKey: id)
-        }
-    }
-
-    func receiveVoiceCard(_ card: VoiceCard) {
-        let now = Date()
-        if let index = voiceCards.firstIndex(where: { $0.id == card.id }) {
-            voiceCards[index] = card
-        } else {
-            voiceCards.append(card)
-        }
-        if voiceCardFirstShown[card.id] == nil {
-            voiceCardFirstShown[card.id] = now
-            NSApp.requestUserAttention(.criticalRequest)
-        }
-        voiceCardErrors[card.id] = nil
-    }
-
-    func closeVoiceCard(id: String, outcome: String) {
-        let removed = voiceCards.first { $0.id == id }
-        voiceCards.removeAll { $0.id == id }
-        voiceCardFirstShown.removeValue(forKey: id)
-        voiceCardBusy.remove(id)
-        voiceCardErrors.removeValue(forKey: id)
-        if let removed {
-            switch outcome {
-            case "allowed": approvalNote = "Allowed once: \(removed.title)"
-            case "denied": approvalNote = "Denied: \(removed.title)"
-            case "expired": approvalNote = "Expired: \(removed.title)"
-            case "elsewhere": approvalNote = "Already answered elsewhere: \(removed.title)"
-            default: break
-            }
-        }
-    }
-
-    /// Sends Adam's answer to one voice card over the active voice socket, never `plugin.approval.resolve`.
-    /// The only caller is the card's button action in `ApprovalsPanel`.
-    func answerVoiceCardFromClick(id: String, decision: String) {
-        guard !isDemo, isVoiceLinkOpen, !voiceCardBusy.contains(id),
-              let card = voiceCards.first(where: { $0.id == id }),
-              let shown = voiceCardFirstShown[id],
-              ApprovalRules.mayAnswer(voiceCard: card, decision: decision, firstShownAt: shown, now: Date(), linkOpen: isVoiceLinkOpen)
-        else { return }
-        voiceCardErrors[id] = nil
-        if voice.sendCardDecision(id: id, decision: decision) {
-            voiceCardBusy.insert(id)
-            approvalNote = "\(decision == "deny" ? "Denied" : "Allowed once"): \(card.title)"
-        } else {
-            voiceCardErrors[id] = "Not sent: voice link closed."
-        }
     }
 
     // MARK: - Models
@@ -1370,29 +975,6 @@ final class HUDModel {
         }
     }
 
-    /// Drive mode's send (ADR 0012): text only, to the conversation open on screen, never the
-    /// home session, through the same `chat.send` as the composer. Adam's draft is left alone.
-    func sendFromDrive(_ text: String) async -> (ok: Bool, message: String, runId: String?) {
-        guard !isDemo, phase == .connected else { return (false, "The HUD isn't linked.", nil) }
-        guard canWrite else { return (false, "This HUD can't send messages.", nil) }
-        guard let key = currentSessionKey else { return (false, "No conversation is open.", nil) }
-        guard !isHomeSession(key: key) else { return (false, "Not sent: cannot message the HUD home session.", nil) }
-        // Marked so jorah-guard keeps the cards for this turn (ADR 0011). Sent only while Jorah is
-        // idle: a line sent mid-run could join Adam's own run instead of starting a marked one.
-        guard let wire = DriveRules.wireText(text) else { return (false, "Not sent: drive mode can't send that command.", nil) }
-        guard activeRuns.isEmpty else { return (false, "Not sent: Jorah is still answering. Run wait, then send.", nil) }
-        if DriveRules.sentUnmarked(wire) {
-            driveSent.append(DriveRules.SentCommand(text: wire, at: Date()))
-            if driveSent.count > 20 { driveSent.removeFirst(driveSent.count - 20) }
-        }
-        do {
-            let run = try await deliver(text: text, wire: wire, images: [], key: key, viaDrive: true)
-            return (true, key, run)
-        } catch {
-            return (false, "Not sent: \(error.localizedDescription)", nil)
-        }
-    }
-
     /// Shows the line and sends it. The composer and drive mode both come here. `wire` is what
     /// goes to the Gateway when it differs from what the screen shows (drive mode's marker).
     func deliver(text: String, wire: String? = nil, images: [PendingImage], key: String, viaDrive: Bool) async throws -> String? {
@@ -1405,34 +987,11 @@ final class HUDModel {
         }
         let params = Self.chatSendParams(key: key, message: wire ?? text, idempotencyKey: idempotencyKey,
                                          images: images, sessionId: mainSessionId)
-        // Only Adam's own typing is signed: never a drive line, never a line whose wire text differs.
-        if !viaDrive, wire == nil { await signOwnerLine(text: text, id: idempotencyKey) }
+        await signOwnerLineIfTyped(text: text, id: idempotencyKey, wire: wire, viaDrive: viaDrive)
         let ack = try await client.request("chat.send", .object(params))
         let run = ack["runId"].string
         if let run { activeRuns.insert(run) }
         return run
-    }
-
-    /// Rule R1 (ADR 0015): gives the guard this line's signature on its own Gateway method, before
-    /// `chat.send`, keyed by the idempotency key (the run id). The signature never goes into the
-    /// message. Any failure only means the line goes out unsigned; it never stops the send.
-    func signOwnerLine(text: String, id: String) async {
-        guard !text.isEmpty, !isDemo else { return }
-        if !ownerSignerLookedUp {
-            ownerSignerLookedUp = true
-            ownerSigner = OwnerLineSigner.lookUp(defaults: HUDProfile.defaults)
-        }
-        guard let signer = ownerSigner, let entry = signer.sign(text: text, id: id) else { return }
-        do {
-            _ = try await client.request(OwnerLine.method, entry, timeout: .seconds(3))
-            ownerLineLastNotice = nil
-        } catch {
-            let failure = error as? GatewayClient.RequestError
-            let notice = OwnerLine.notice(forErrorCode: failure?.code, message: failure?.message ?? error.localizedDescription)
-            guard notice != ownerLineLastNotice else { return }
-            ownerLineLastNotice = notice
-            lines.append(ChatLine(id: UUID().uuidString, role: .notice, text: notice, at: Date()))
-        }
     }
 
     /// `chat.send`'s parameters, for the conversation on screen and for a room alike.
@@ -1673,25 +1232,12 @@ final class HUDModel {
                     }
                 }
             }
-        case "plugin.approval.requested":
-            scheduleApprovalsRefresh()
-        case "plugin.approval.resolved":
-            // Answered here, in Telegram, or timed out: the first answer wins and the card goes.
-            if let id = ApprovalParsing.resolvedId(fromEvent: payload.any) {
-                approvals.removeAll { $0.id == id }
-                voiceCards.removeAll { $0.id == id }
-                voiceCardFirstShown.removeValue(forKey: id)
-                voiceCardBusy.remove(id)
-                voiceCardErrors.removeValue(forKey: id)
-            }
-            scheduleApprovalsRefresh()
-        case "device.pair.resolved":
-            client.pairingResolved(decision: payload["decision"].string ?? "unknown")
         case "shutdown":
             lines.append(ChatLine(id: UUID().uuidString, role: .notice,
                                   text: "The Gateway is shutting down: \(payload["reason"].string ?? "no reason given")", at: now))
         default:
-            break
+            if applyApprovalEvent(name, payload: payload) { break }
+            _ = applyPairingEvent(name, payload: payload)
         }
     }
 

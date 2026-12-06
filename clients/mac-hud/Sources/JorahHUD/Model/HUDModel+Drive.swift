@@ -49,6 +49,29 @@ extension HUDModel {
         }
     }
 
+    /// Drive mode's send (ADR 0012): text only, to the conversation open on screen, never the
+    /// home session, through the same `chat.send` as the composer. Adam's draft is left alone.
+    func sendFromDrive(_ text: String) async -> (ok: Bool, message: String, runId: String?) {
+        guard !isDemo, phase == .connected else { return (false, "The HUD isn't linked.", nil) }
+        guard canWrite else { return (false, "This HUD can't send messages.", nil) }
+        guard let key = currentSessionKey else { return (false, "No conversation is open.", nil) }
+        guard !isHomeSession(key: key) else { return (false, "Not sent: cannot message the HUD home session.", nil) }
+        // Marked so jorah-guard keeps the cards for this turn (ADR 0011). Sent only while Jorah is
+        // idle: a line sent mid-run could join Adam's own run instead of starting a marked one.
+        guard let wire = DriveRules.wireText(text) else { return (false, "Not sent: drive mode can't send that command.", nil) }
+        guard activeRuns.isEmpty else { return (false, "Not sent: Jorah is still answering. Run wait, then send.", nil) }
+        if DriveRules.sentUnmarked(wire) {
+            driveSent.append(DriveRules.SentCommand(text: wire, at: Date()))
+            if driveSent.count > 20 { driveSent.removeFirst(driveSent.count - 20) }
+        }
+        do {
+            let run = try await deliver(text: text, wire: wire, images: [], key: key, viaDrive: true)
+            return (true, key, run)
+        } catch {
+            return (false, "Not sent: \(error.localizedDescription)", nil)
+        }
+    }
+
     /// One request from the socket. Refused unless drive mode is on at this moment.
     func drive(_ command: DriveCommand) async -> [String: Any] {
         guard isDriving else { return ["ok": false, "error": "Drive mode is off. Adam switches it on with the ⌨ button in the HUD's top bar."] }

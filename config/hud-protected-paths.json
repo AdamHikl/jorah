@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "_comment": "ADR 0019, 'The main risk', rules 2 and 3. Paths: repo-relative globs (** spans folders). capabilityPatterns: JavaScript regexes matched against each added line of a HUD diff. Read from main by jorah-github's D7 rule (never from the branch being pushed) and by the hud-brief skill. HUDModel.swift is listed whole until issue L2 splits it. A change to this file is a reviewed commit.",
+  "_comment": "ADR 0019, 'The main risk', rules 2 and 3. Paths: repo-relative globs (** spans folders, a trailing / means everything under it). capabilityPatterns: regexes matched against each added line of a HUD diff. Read from main by jorah-github's D7 rule (never from the branch being pushed), by the hud-brief skill, and as a root-owned copy by the Mac runner's hud-stage (installed by scripts/mac/setup-jorah-build.sh, so a commit can't shrink its own list). HUDModel.swift stays listed: the approvals, scopes, pause and voice-card state is stored there. A change to this file is a reviewed commit.",
   "paths": [
     "clients/mac-hud/Sources/HUDCore/Approvals.swift",
     "clients/mac-hud/Sources/HUDCore/VoiceConfirm.swift",
@@ -15,6 +15,16 @@
     "clients/mac-hud/Sources/JorahHUD/Model/BundledScript.swift",
     "clients/mac-hud/Sources/JorahHUD/Model/DriveServer.swift",
     "clients/mac-hud/Sources/JorahHUD/Model/HUDModel+Drive.swift",
+    "clients/mac-hud/Sources/JorahHUD/App.swift",
+    "clients/mac-hud/Sources/JorahHUD/Model/HUDModel+Approvals.swift",
+    "clients/mac-hud/Sources/JorahHUD/Model/HUDModel+Gateway.swift",
+    "clients/mac-hud/Sources/JorahHUD/Model/HUDModel+Power.swift",
+    "clients/mac-hud/Sources/JorahHUD/Model/HUDModel+Settings.swift",
+    "clients/mac-hud/Sources/JorahHUD/Model/HUDModel+Update.swift",
+    "clients/mac-hud/Sources/JorahHUD/Voice/VoiceEngine.swift",
+    "clients/mac-hud/Sources/HUDCore/HUDSettings.swift",
+    "clients/mac-hud/Sources/HUDCore/HUDUpdate.swift",
+    "clients/mac-hud/Sources/JorahHUD/Views/UpdateCardView.swift",
     "clients/mac-hud/Sources/JorahHUD/Gateway/**",
     "clients/mac-hud/Package.swift",
     "clients/mac-hud/Package.resolved",
@@ -35,6 +45,15 @@
     "\\bURLSession\\b",
     "[A-Za-z][A-Za-z0-9+.-]*://",
     "plugin\\.approval\\.resolve",
-    "device\\.scopes"
+    "device\\.scopes",
+    "\\bdlopen\\b",
+    "\\bNSWorkspace\\b",
+    "\\bexecv?p?\\(",
+    "\\bcodesign\\b",
+    "stagerTeamID",
+    "hud\\.update\\.",
+    "hud\\.signedOff",
+    "jorah-hud-installed",
+    "/Users/Shared"
   ]
 }

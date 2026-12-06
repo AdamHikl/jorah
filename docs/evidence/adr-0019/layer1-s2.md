@@ -32,7 +32,8 @@ connection ids.
 | 14:02 | PC panel | "As of" 14:02:00, then 14:02:05: follows within one settings poll. **Pass.** |
 | 14:02 | "Test: set the HUD setting panel_glow to 3." | Jorah refused without a tool call, listed the real keys, changed nothing. **Pass** (agent level). |
 | 14:03 | Adam: gear → HUD settings → PC stats every → 30 s | `hud.settings.local.pc_poll_seconds = 30`; "As of" 14:03:44, then 14:04:16 while the PC still says 5. **Adam's choice wins: pass.** |
-| ~14:05 | Adam: gear → HUD settings → "Use Jorah's or the defaults again" | **Bug:** the item vanishes on hover and can't be clicked. Cleared with `defaults delete dev.jorah.hud hud.settings.local.pc_poll_seconds` and a HUD relaunch; "As of" 14:06:19, then 14:06:29 (back on Jorah's 5 s). Fix in a separate session. |
+| ~14:05 | Adam: gear → HUD settings → "Use Jorah's or the defaults again" | **Bug:** the item vanishes on hover and can't be clicked. Cleared with `defaults delete dev.jorah.hud hud.settings.local.pc_poll_seconds` and a HUD relaunch; "As of" 14:06:19, then 14:06:29 (back on Jorah's 5 s). Fixed in d070588. |
+| 15:40 | HUD d070588: Adam sets 30 s, then "Use Jorah's or the defaults again" | Item stays and clicks; no `hud.settings.local.*` left; "As of" back on 5 s polls (15:41:20). **Pass.** |
 
 Not covered live: the HUD ignoring an unknown key inside the PC's document, and the tool's own
 refusal of an unknown key (Jorah didn't call it). Both have unit tests only.

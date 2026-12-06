@@ -4,10 +4,10 @@ Built in source on 2026-12-06. Every step needs Adam's yes, and Adam runs each `
 `defaults` command himself, in a Terminal attached to no agent.
 
 Tiers (2026-12-06):
-- **Layer 1 (live settings): live.** Installed on the PC, HUD 894f60e installed and launched, S2
-  accepted in Main (`docs/evidence/adr-0019/layer1-s2.md`). Known bug: the settings menu's "Use
-  Jorah's or the defaults again" vanishes on hover. Fixed at source and tests
-  (`HUDCore/GearMenu.swift`: the gear menu is an AppKit menu built at the click); not installed yet.
+- **Layer 1 (live settings): live.** Installed on the PC, HUD installed and launched, S2 accepted in
+  Main (`docs/evidence/adr-0019/layer1-s2.md`). The settings menu's "Use Jorah's or the defaults
+  again" vanished on hover at 894f60e; fixed in d070588 (`HUDCore/GearMenu.swift`: the gear menu is an
+  AppKit menu built at the click), installed and accepted by Adam the same day.
 - **Layers 2 and 3: source and unit tests only. Blocked:** this Mac has no `jorah-build` user, so the
   one-time iOS build setup in `docs/runbooks/ios-builds.md` (account, first login, signing, profiles,
   shared key, runner) comes before step 2 below. Steps 3 to 5 wait for it.

@@ -27,6 +27,8 @@ enum SnapshotExport {
         }
         let model = AppState.model
         model.update.showDemoCard()
+        // The conversation's composer in "main" shows an attached voice memo's chip.
+        VoiceMemoComposer.shared.showDemoMemo()
 
         var written: [[String: String]] = []
         var skipped: [[String: String]] = []

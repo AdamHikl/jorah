@@ -461,6 +461,9 @@ struct ConversationView: View {
             if let route = RoomRules.typed(model.draft) {
                 RoomRouteChip(room: route.room)
             }
+            if memos.tray.isShown {
+                PendingVoiceMemosRow(composer: memos)
+            }
             if !model.pendingImages.isEmpty || model.preparingImages > 0 || model.attachNote != nil {
                 PendingImagesRow()
             }
@@ -473,8 +476,8 @@ struct ConversationView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(canSend ? Theme.text : Theme.dim)
                 .disabled(!canSend)
-                .help("Attach pictures (or paste with ⌘V, or drop them here)")
-                .accessibilityLabel("Attach pictures")
+                .help("Attach pictures or a voice memo (or paste with ⌘V, or drop them here)")
+                .accessibilityLabel("Attach pictures or a voice memo")
                 TextField(placeholder, text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...6)
@@ -495,10 +498,11 @@ struct ConversationView: View {
                 Button("Send") { model.send() }
                     .buttonStyle(HUDButtonStyle(kind: .prominent))
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(!canSend || model.preparingImages > 0
-                              || (model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.pendingImages.isEmpty))
+                    .disabled(!canSend || model.preparingImages > 0 || VoiceMemoComposer.shared.tray.reading > 0
+                              || (model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.pendingImages.isEmpty
+                                  && VoiceMemoComposer.shared.tray.memos.isEmpty))
             }
-            .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted) { providers in
+            .onDrop(of: [.fileURL, .image, .audio], isTargeted: $dropTargeted) { providers in
                 guard canSend else { return false }
                 return dropImages(providers)
             }
@@ -508,15 +512,18 @@ struct ConversationView: View {
     }
 
     @State private var dropTargeted = false
+    private var memos: VoiceMemoComposer { .shared }
 
     private func pickImages() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
+        panel.allowedContentTypes = [.image] + VoiceMemoComposer.pickerTypes
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        panel.message = "Pictures for Jorah (up to \(ImagePrep.maxImagesPerMessage) per message)"
+        panel.message = "Pictures (up to \(ImagePrep.maxImagesPerMessage) per message) or a voice memo for Jorah"
         guard panel.runModal() == .OK else { return }
-        model.attach(urls: panel.urls, origin: "file")
+        let files = VoiceMemoRules.split(panel.urls)
+        memos.attach(urls: files.audio)
+        if !files.others.isEmpty { model.attach(urls: files.others, origin: "file") }
         focused = true
     }
 
@@ -525,7 +532,12 @@ struct ConversationView: View {
         let images = providers.filter { provider in
             !files.contains(provider) && provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
         }
-        guard !files.isEmpty || !images.isEmpty else { return false }
+        // Audio dragged as data, not as a file (a recording dragged out of an app).
+        let audio = providers.filter { provider in
+            !files.contains(provider) && !images.contains(provider) && provider.hasItemConformingToTypeIdentifier(UTType.audio.identifier)
+        }
+        guard !files.isEmpty || !images.isEmpty || !audio.isEmpty else { return false }
+        memos.attach(providers: audio)
         // Gather the whole drop first, so all its pictures share the budget as one batch.
         Task { @MainActor in
             var urls: [URL] = []
@@ -542,7 +554,10 @@ struct ConversationView: View {
                 }
                 if let bytes { data.append((bytes, provider.suggestedName)) }
             }
-            model.attach(urls: urls, data: data, origin: "file")
+            // Voice memos go to their own row; everything else to the pictures, which refuse what isn't one.
+            let split = VoiceMemoRules.split(urls)
+            memos.attach(urls: split.audio)
+            if !split.others.isEmpty || !data.isEmpty { model.attach(urls: split.others, data: data, origin: "file") }
         }
         return true
     }
@@ -613,8 +628,8 @@ struct PendingImagesRow: View {
 }
 
 /// Keys in the composer that the text field doesn't handle the HUD's way, through a local key monitor:
-/// - ⌘V with a picture on the clipboard attaches it (the field's own paste ignores images); anything
-///   else pastes as usual.
+/// - ⌘V with a picture on the clipboard attaches it (the field's own paste ignores images), and audio
+///   files copied in Finder attach as voice memos; anything else pastes as usual.
 /// - Shift-Return (or Shift-Enter on a keypad) starts a new line. Return and ⌘Return still send.
 @MainActor
 enum PasteMonitor {
@@ -631,7 +646,9 @@ enum PasteMonitor {
             }
             guard flags == .command, event.charactersIgnoringModifiers?.lowercased() == "v",
                   model.composerFocused else { return event }
-            return model.attachFromPasteboard() ? nil : event
+            let memo = model.canAttach && VoiceMemoComposer.shared.attachFromPasteboard()
+            let picture = model.attachFromPasteboard()
+            return memo || picture ? nil : event
         }
     }
 }

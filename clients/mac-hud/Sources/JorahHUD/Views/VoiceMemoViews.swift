@@ -32,7 +32,7 @@ final class VoiceMemoComposer {
         Task {
             // One at a time: each memo is up to 18 MB in memory.
             for item in taken {
-                let result = await Task.detached(priority: .userInitiated) { Self.read(item.source, name: item.name, kind: item.kind) }.value
+                let result = await Task.detached(priority: .userInitiated) { VoiceMemoComposer.read(item.source, name: item.name, kind: item.kind) }.value
                 tray.finish(result)
             }
         }
@@ -41,14 +41,17 @@ final class VoiceMemoComposer {
     /// Dragged audio that comes as data rather than a file URL. The provider's copy lasts only for
     /// its callback, so the bytes are read there.
     func attach(providers: [NSItemProvider]) {
-        let items: [(provider: NSItemProvider, type: UTType)] = providers.compactMap { provider in
-            let type = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.first { $0.conforms(to: .audio) }
-            return type.map { (provider, $0) }
+        let items: [DraggedAudio] = providers.compactMap { provider -> DraggedAudio? in
+            let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+            guard let type = types.first(where: { $0.conforms(to: .audio) }) else { return nil }
+            return DraggedAudio(provider: provider, type: type)
         }
         guard !items.isEmpty else { return }
-        let candidates = items.map { item in
+        let candidates = items.map { item -> VoiceMemoCandidate<DraggedAudio> in
             let kind = VoiceMemoKind(type: item.type)
-            let name = (item.provider.suggestedName ?? "voice-memo") + "." + (kind?.rawValue ?? item.type.preferredFilenameExtension ?? "audio")
+            let ext = kind?.rawValue ?? item.type.preferredFilenameExtension ?? "audio"
+            let suggested = item.provider.suggestedName ?? "voice-memo"
+            let name = VoiceMemoRules.isAudioFile(suggested) ? suggested : suggested + "." + ext
             return VoiceMemoCandidate(name: name, kind: kind, sizeBytes: nil, source: item)
         }
         let taken = tray.begin(candidates)
@@ -58,12 +61,17 @@ final class VoiceMemoComposer {
                 let result: Result<VoiceMemo, VoiceMemoRefusal> = await withCheckedContinuation { done in
                     _ = item.source.provider.loadFileRepresentation(forTypeIdentifier: item.source.type.identifier) { url, _ in
                         guard let url else { return done.resume(returning: .failure(.unreadable(item.name))) }
-                        done.resume(returning: Self.read(url, name: item.name, kind: item.kind))
+                        done.resume(returning: VoiceMemoComposer.read(url, name: item.name, kind: item.kind))
                     }
                 }
                 tray.finish(result)
             }
         }
+    }
+
+    struct DraggedAudio {
+        let provider: NSItemProvider
+        let type: UTType
     }
 
     /// ⌘V with audio files copied in Finder. Returns whether it took any, so the text field pastes
@@ -116,7 +124,8 @@ final class VoiceMemoComposer {
     /// The bytes and length of one file, off the main thread.
     nonisolated static func read(_ url: URL, name: String, kind: VoiceMemoKind?) -> Result<VoiceMemo, VoiceMemoRefusal> {
         guard let kind else { return .failure(.unsupported(name)) }
-        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        // An unknown size is read anyway; `VoiceMemoTray.finish` checks the bytes.
+        let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
         if let refusal = VoiceMemoRules.check(name: name, kind: kind, sizeBytes: size) { return .failure(refusal) }
         guard let data = try? Data(contentsOf: url) else { return .failure(.unreadable(name)) }
         return .success(VoiceMemo(fileName: name, kind: kind, data: data, durationSeconds: duration(of: url)))

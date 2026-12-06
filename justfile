@@ -15,7 +15,7 @@ guards:
     scripts/test-guards.sh
 
 shellcheck:
-    shellcheck scripts/*.sh scripts/pc/*.sh scripts/github/*.sh scripts/mac/*.sh scripts/dev/*.sh
+    shellcheck scripts/*.sh scripts/pc/*.sh scripts/github/*.sh scripts/mac/*.sh scripts/dev/*.sh clients/mac-hud/scripts/*.sh
 
 licenses:
     scripts/check-licenses.sh
@@ -82,16 +82,20 @@ ios-e2e-local:
 # Mac only. Builds the Jorah HUD app into build/JorahHUD.app. It is signed with the first
 # "Apple Development" certificate in the Keychain (or JORAH_SIGN_ID, a fingerprint), so macOS
 # keeps its Microphone and Speech Recognition permissions across rebuilds. With no certificate
-# it falls back to ad hoc, and macOS asks for them again after every build.
+# it falls back to ad hoc, and macOS asks for them again after every build. Info.plist gets
+# JorahCommit (HEAD, "-dirty" if the tree is), and hud-swap.sh goes into Resources (ADR 0019 L3).
 mac-hud:
     swift build -c release --package-path clients/mac-hud --scratch-path build/mac-hud-spm
     rm -rf build/JorahHUD.app
     mkdir -p build/JorahHUD.app/Contents/MacOS
     cp clients/mac-hud/Info.plist build/JorahHUD.app/Contents/Info.plist
+    commit="$(git rev-parse HEAD)"; if [ -n "$(git status --porcelain)" ]; then commit="$commit-dirty"; fi; \
+      /usr/libexec/PlistBuddy -c "Add :JorahCommit string $commit" build/JorahHUD.app/Contents/Info.plist
     cp build/mac-hud-spm/release/JorahHUD build/JorahHUD.app/Contents/MacOS/JorahHUD
     mkdir -p build/JorahHUD.app/Contents/Resources
     cp scripts/pc/jorah-power.sh build/JorahHUD.app/Contents/Resources/jorah-power.sh
     cp scripts/pc/jorah-brain.sh build/JorahHUD.app/Contents/Resources/jorah-brain.sh
+    cp clients/mac-hud/scripts/hud-swap.sh build/JorahHUD.app/Contents/Resources/hud-swap.sh
     id="${JORAH_SIGN_ID:-$(security find-identity -v -p codesigning | awk '/"Apple Development/ {print $2; exit}')}"; \
       if [ -n "$id" ]; then codesign --force --sign "$id" build/JorahHUD.app; else echo "No Apple Development certificate: signing ad hoc"; codesign --force --sign - build/JorahHUD.app; fi
     codesign -d -r- build/JorahHUD.app 2>&1 | tail -1

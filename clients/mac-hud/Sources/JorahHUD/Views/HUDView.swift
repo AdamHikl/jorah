@@ -215,6 +215,8 @@ struct CoreView: View {
 
     var body: some View {
         VStack(spacing: Theme.s3) {
+            // A staged HUD build this HUD checked itself (ADR 0019 layer 3), above the approval cards.
+            UpdateCardView()
             ApprovalsPanel()
             // The animated orb that stood here was removed: it redrew 60 times a second and cost
             // the Mac 34–57% CPU. The state is written instead; "Cut off" is in the voice bar.

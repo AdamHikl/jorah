@@ -4,7 +4,9 @@ import SwiftUI
 
 /// Jorah HUD. Environment variables, used for build checks only:
 ///   JORAH_HUD_DEMO=1            show made-up data, clearly labelled, with no connection
-///   JORAH_HUD_SNAPSHOT=<path>   with the demo: save a PNG of the window, then quit
+///   JORAH_HUD_SNAPSHOT=<dir>    with the demo: render each panel to <dir>/<panel>.png, then quit
+///                               (a path ending in .png keeps the old whole-window capture)
+///   JORAH_HUD_SNAPSHOT_PANEL    all (default), main, approvals, pc, usage, studio, teleprompter, rooms
 /// The window does not open in a second copy of the app while one with the same
 /// bundle identifier is running (seen on macOS 27.0.1), so quit the HUD before a demo run.
 @main
@@ -124,7 +126,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if environment["JORAH_HUD_DEMO"] == "1" {
             model.isDemo = true
             DemoFeed.start(model)
-            if let path = environment["JORAH_HUD_SNAPSHOT"], !path.isEmpty {
+            if let path = environment["JORAH_HUD_SNAPSHOT"], !path.isEmpty, !path.hasSuffix(".png") {
+                // Each panel to <dir>/<panel>.png with ImageRenderer, then exit (ADR 0019 layer 3).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    SnapshotExport.run(directory: path, panel: environment["JORAH_HUD_SNAPSHOT_PANEL"])
+                }
+            } else if let path = environment["JORAH_HUD_SNAPSHOT"], !path.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                     Snapshot.save(to: path)
                     NSApp.terminate(nil)
@@ -132,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } else {
             model.startIfPaired()
+            model.update.start()
             // Read-only: which lane the PC is on, for the ROUTE button. Skipped while paused.
             if model.pausedAt == nil { model.runBrain(.status) }
         }

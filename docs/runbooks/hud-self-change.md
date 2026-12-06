@@ -1,10 +1,15 @@
 # Runbook: Jorah changes the HUD (ADR 0019)
 
-Built in source on 2026-12-06. Nothing below has run live. Every step needs Adam's yes, and Adam runs
-each `sudo`, SSH-as-root and `defaults` command himself, in a Terminal attached to no agent.
+Built in source on 2026-12-06. Every step needs Adam's yes, and Adam runs each `sudo`, SSH-as-root and
+`defaults` command himself, in a Terminal attached to no agent.
 
-Tiers: source and unit tests pass. Install, launch and signed-in acceptance are open for all three
-layers.
+Tiers (2026-12-06):
+- **Layer 1 (live settings): live.** Installed on the PC, HUD 894f60e installed and launched, S2
+  accepted in Main (`docs/evidence/adr-0019/layer1-s2.md`). Known bug: the settings menu's "Use
+  Jorah's or the defaults again" vanishes on hover (separate fix).
+- **Layers 2 and 3: source and unit tests only. Blocked:** this Mac has no `jorah-build` user, so the
+  one-time iOS build setup in `docs/runbooks/ios-builds.md` (account, first login, signing, profiles,
+  shared key, runner) comes before step 2 below. Steps 3 to 5 wait for it.
 
 ## What exists
 
@@ -37,9 +42,18 @@ installs from `config/hud-protected-paths.json`. A commit can't shrink its own l
    5 seconds"). Expected: the interval changes within one poll. An unknown key is ignored. Adam's own
    choice in the HUD's settings menu still wins.
    Undo: `install-hud.sh --undo`.
+   **Done 2026-12-06**, after one fix: OpenClaw 2026.11.6 loads a plugin from a copy under
+   `~/.openclaw-<profile>/tmp/plugin-captures/`, so a path relative to the plugin file missed the repo
+   and jorah-hud failed closed (`unknown method: jorah-hud.settings.get`). 5f66884 falls back to
+   `/opt/jorah` (`lib/repo-path.js` in jorah-hud, jorah-proactive, jorah-phone) and the patch names
+   `listFile` outright. Any plugin reading a repo file by default must do the same.
+   Test S2 in Main (`agent:main:main`): other conversations are sandboxed.
 
 ### 2. Mac runner (build, preview, stage)
 
+0. **First:** `dscl . -read /Users/jorah-build UniqueID` must find the user and
+   `/Users/jorah-build/src/jorah` must exist. If not, do `docs/runbooks/ios-builds.md` first
+   (2026-12-06: neither existed).
 1. Pull `main` on the Mac.
 2. `sudo scripts/mac/setup-jorah-build.sh --install-runner`. It previews, then asks. Expected in its
    check output: `root:wheel -rw-r--r-- .../hud-protected-paths.json`.

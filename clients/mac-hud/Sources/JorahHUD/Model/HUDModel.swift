@@ -87,6 +87,13 @@ struct SessionRow: Identifiable, Equatable {
     }
 }
 
+/// The question "+" asks when Main is busy, with what the reset will send if Adam says yes.
+struct NewConversationConfirm: Equatable {
+    let mainSessionKey: String
+    let expectedSessionId: String?
+    let message: String
+}
+
 struct ModelChoice: Identifiable, Equatable {
     let id: String
     var name: String
@@ -303,7 +310,8 @@ final class HUDModel {
     var currentSessionKey: String?
     var mainSessionId: String?
     var sessionError: String?
-    /// Unused parent for HUD-created conversations so talking in them does not wake Main (or Telegram).
+    /// The hidden parent of the old HUD-created conversations (before 2026-12-06). "+" no longer
+    /// creates any; the key is kept only so the home session stays out of the picker.
     var homeSessionKey: String? = HUDProfile.defaults.string(forKey: HomeSessionRules.defaultsKey) {
         didSet {
             if let homeSessionKey {
@@ -314,6 +322,11 @@ final class HUDModel {
             }
         }
     }
+
+    /// Set while "+" is checking Main or resetting it, so a double press sends one reset.
+    var newConversationBusy = false
+    /// The "Main is busy" question "+" waits on. Nil when nothing is asked.
+    var newConversationConfirm: NewConversationConfirm?
 
     // Model of the session on screen. Nil means unknown.
     var models: [ModelChoice] = []
@@ -575,6 +588,7 @@ final class HUDModel {
         healthOK = nil; healthAsOf = nil; sessionsAsOf = nil; cronAsOf = nil; presenceAsOf = nil
         serverVersion = nil; grantedScopes = []; connectedAt = nil; gatewayUptimeAtHello = nil
         currentSessionKey = nil; mainSessionId = nil; sessionError = nil; homeSessionKey = nil
+        newConversationConfirm = nil
         voice.setSessionKey(nil)
         models = []; modelsAsOf = nil; currentModel = nil; currentModelSource = nil; defaultModel = nil
         subagents = []; subagentsAsOf = nil
@@ -778,110 +792,87 @@ final class HUDModel {
         }
     }
 
-    /// Starts a fresh conversation with Jorah and shows it. The main session is left as it is.
+    /// "+" and Command-N: starts a new Main conversation with `sessions.reset` (reason "new"),
+    /// exactly as /new does, then shows Main (2026-12-06). Telegram shares Main, so it starts
+    /// fresh too. When Main is busy, or its state is unknown, the HUD asks first, because a reset
+    /// stops the run and cancels unfinished sub-agents. HUD-created `agent:main:dashboard:*`
+    /// chats are no longer made; the old ones stay in the conversation picker.
     func newConversation() {
-        guard !isDemo, phase == .connected, canWrite else { return }
+        guard !isDemo, phase == .connected, canWrite, !newConversationBusy else { return }
         sessionError = nil
+        guard isAdmin else {
+            sessionError = NewMainConversationRules.needsAdminMessage
+            return
+        }
+        guard let main = mainSessionKey else {
+            sessionError = NewMainConversationRules.unknownMainMessage
+            return
+        }
+        newConversationBusy = true
         Task {
-            // New conversations sit under an unused home session instead of Main so OpenClaw
-            // does not wake Main (and Telegram) whenever Adam types or speaks in one.
-            let parentKey = await ensureHomeSessionKey()
-            let create = HomeSessionRules.conversationCreateParams(
-                idempotencyKey: UUID().uuidString,
-                homeSessionKey: parentKey
-            )
-            do {
-                let result = try await client.request(
-                    "sessions.create",
-                    .object(create.params.mapValues { .string($0) })
-                )
-                guard let key = HomeSessionRules.sessionKey(fromCreateResult: result.any) else {
-                    sessionError = "The Gateway created a session but did not say which. Pick it from the list."
-                    return
-                }
-                guard !isHomeSession(key: key) else {
-                    sessionError = "Could not start a new conversation: the Gateway returned the HUD home session."
-                    return
-                }
-                if let row = Self.sessionRow(from: result["session"]) ?? Self.sessionRow(from: result) {
-                    merge(session: row)
-                }
-                switchSession(to: key)
-                if !create.hasParent {
-                    sessionError = HomeSessionRules.fallbackWarning
-                }
-            } catch {
-                sessionError = "Could not start a new conversation: \(error.localizedDescription)"
-            }
-        }
-    }
-
-    /// Ensures the hidden `jorah-hud-home` session exists on the Gateway and returns its key.
-    private func ensureHomeSessionKey() async -> String? {
-        if let stored = HomeSessionRules.usableKey(homeSessionKey) {
-            if let existing = await verifySessionExists(key: stored) {
-                if existing != homeSessionKey { homeSessionKey = existing }
-                return existing
-            }
-            // The remembered home session is gone on the Gateway; clear it and recreate below.
-            homeSessionKey = nil
-        }
-
-        do {
-            let params = HomeSessionRules.homeCreateParams(idempotencyKey: UUID().uuidString)
-            let result = try await client.request("sessions.create", .object(params.mapValues { .string($0) }))
-            if let createdKey = HomeSessionRules.sessionKey(fromCreateResult: result.any) {
-                homeSessionKey = createdKey
-                return createdKey
-            }
-        } catch {
-            let message = (error as? GatewayClient.RequestError)?.message ?? error.localizedDescription
-            if HomeSessionRules.isLabelAlreadyInUseError(message) ||
-                HomeSessionRules.isLabelAlreadyInUseError(error.localizedDescription) {
-                if let found = await findHomeSessionByLabel() {
-                    homeSessionKey = found
-                    return found
-                }
-            }
-        }
-        return nil
-    }
-
-    private func verifySessionExists(key: String) async -> String? {
-        do {
-            let result = try await client.request("sessions.resolve", .object([
-                "key": .string(key),
-                "allowMissing": .bool(true),
+            let history = try? await client.request("chat.history", .object([
+                "sessionKey": .string(main), "limit": .number(1),
             ]))
-            return HomeSessionRules.resolvedKey(fromResolveResult: result.any)
-        } catch {
-            if let list = try? await client.request("sessions.list", .object([
-                "limit": .number(100),
-                "excludeSubagents": .bool(true),
-            ])),
-               let byLabel = HomeSessionRules.findSessionKey(withLabel: HomeSessionRules.label, inSessionsList: list.any) {
-                return byLabel
+            let children = try? await client.request("sessions.list", .object([
+                "spawnedBy": .string(main), "limit": .number(30),
+            ]))
+            let activity = NewMainConversationRules.mainActivity(history: history?.any, subagents: children?.any)
+            let sessionId = NewMainConversationRules.sessionId(fromHistory: history?.any)
+            if let question = activity.confirmationMessage {
+                newConversationBusy = false
+                newConversationConfirm = NewConversationConfirm(
+                    mainSessionKey: main, expectedSessionId: sessionId, message: question)
+                return
             }
-            return nil
+            await resetMain(main, expectedSessionId: sessionId)
         }
     }
 
-    private func findHomeSessionByLabel() async -> String? {
-        if let resolved = try? await client.request("sessions.resolve", .object([
-            "label": .string(HomeSessionRules.label),
-            "allowMissing": .bool(true),
-        ])),
-           let key = HomeSessionRules.resolvedKey(fromResolveResult: resolved.any) {
-            return key
+    /// Adam's answer to the "Main is busy" question.
+    func confirmNewConversation(_ pending: NewConversationConfirm) {
+        newConversationConfirm = nil
+        guard !newConversationBusy else { return }
+        newConversationBusy = true
+        Task { await resetMain(pending.mainSessionKey, expectedSessionId: pending.expectedSessionId) }
+    }
+
+    func cancelNewConversation() {
+        newConversationConfirm = nil
+    }
+
+    private func resetMain(_ main: String, expectedSessionId: String?) async {
+        defer { newConversationBusy = false }
+        let params = NewMainConversationRules.resetParams(
+            mainSessionKey: main, expectedSessionId: expectedSessionId)
+        do {
+            let result = try await client.request("sessions.reset", .object(params.mapValues { .string($0) }))
+            guard NewMainConversationRules.resetSucceeded(result.any) else {
+                sessionError = "The Gateway did not confirm the new conversation. Main's state is unknown."
+                return
+            }
+        } catch let error as GatewayClient.RequestError
+            where NewMainConversationRules.isSessionChanged(details: error.details.any) {
+            sessionError = NewMainConversationRules.sessionChangedMessage
+            return
+        } catch {
+            sessionError = "Could not start a new conversation: \(error.localizedDescription)"
+            return
         }
-        if let list = try? await client.request("sessions.list", .object([
-            "limit": .number(100),
-            "excludeSubagents": .bool(true),
-        ])),
-           let key = HomeSessionRules.findSessionKey(withLabel: HomeSessionRules.label, inSessionsList: list.any) {
-            return key
+        guard mainSessionKey == main else { return }
+        if currentSessionKey != main {
+            switchSession(to: main)
+            return
         }
-        return nil
+        // Already on Main: clear the old transcript and reload the fresh one.
+        lines = []
+        activity = []
+        activeRuns = []
+        historyAsOf = nil
+        sendError = nil
+        subagents = []; subagentsAsOf = nil; subagentsError = nil
+        await loadHistory()
+        await loadModels()
+        await refreshSubagents()
     }
 
     /// Reloads the transcript half a second after the last change, if `key` is the session on

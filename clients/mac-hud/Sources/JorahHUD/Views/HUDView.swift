@@ -714,8 +714,24 @@ struct SessionBar: View {
                 }
                 .buttonStyle(HUDButtonStyle(compact: true))
                 .keyboardShortcut("n", modifiers: [.command])
-                .disabled(model.phase != .connected || !model.canWrite)
-                .help(model.canWrite ? "Start a new conversation with Jorah (Command-N)" : "Needs typing access. Pair again with typing on.")
+                .disabled(model.phase != .connected || !model.canWrite || model.newConversationBusy)
+                .help(model.canWrite ? NewMainConversationRules.buttonHelp : NewMainConversationRules.needsTypingHelp)
+                .accessibilityLabel("New Main conversation")
+                .confirmationDialog(
+                    "Start a new Main conversation?",
+                    isPresented: Binding(
+                        get: { model.newConversationConfirm != nil },
+                        set: { if !$0 { model.cancelNewConversation() } }
+                    ),
+                    titleVisibility: .visible,
+                    presenting: model.newConversationConfirm
+                ) { pending in
+                    // `pending` is captured when the dialog opens, so dismissal order can't lose it.
+                    Button("Start new conversation", role: .destructive) { model.confirmNewConversation(pending) }
+                    Button("Keep working", role: .cancel) { model.cancelNewConversation() }
+                } message: { pending in
+                    Text(pending.message)
+                }
             }
             HStack(spacing: 8) {
                 Text("Model").font(.system(size: 11)).foregroundStyle(Theme.faint)

@@ -6,7 +6,8 @@ Built in source on 2026-12-06. Every step needs Adam's yes, and Adam runs each `
 Tiers (2026-12-06):
 - **Layer 1 (live settings): live.** Installed on the PC, HUD 894f60e installed and launched, S2
   accepted in Main (`docs/evidence/adr-0019/layer1-s2.md`). Known bug: the settings menu's "Use
-  Jorah's or the defaults again" vanishes on hover (separate fix).
+  Jorah's or the defaults again" vanishes on hover. Fixed at source and tests
+  (`HUDCore/GearMenu.swift`: the gear menu is an AppKit menu built at the click); not installed yet.
 - **Layers 2 and 3: source and unit tests only. Blocked:** this Mac has no `jorah-build` user, so the
   one-time iOS build setup in `docs/runbooks/ios-builds.md` (account, first login, signing, profiles,
   shared key, runner) comes before step 2 below. Steps 3 to 5 wait for it.
@@ -15,7 +16,7 @@ Tiers (2026-12-06):
 
 | Layer | Pieces |
 |---|---|
-| 1 Live settings | `plugins/jorah-hud` (`hud_settings_set`, Gateway method `jorah-hud.settings.get`), `config/hud-settings.json` (the closed key list), `config/pc/hud.patch.json5` (draft), `scripts/pc/install-hud.sh`; HUD side `HUDCore/HUDSettings.swift`, `HUDModel+Settings.swift`, `Views/HUDSettingsMenu.swift` |
+| 1 Live settings | `plugins/jorah-hud` (`hud_settings_set`, Gateway method `jorah-hud.settings.get`), `config/hud-settings.json` (the closed key list), `config/pc/hud.patch.json5` (draft), `scripts/pc/install-hud.sh`; HUD side `HUDCore/HUDSettings.swift`, `HUDModel+Settings.swift`, `HUDCore/GearMenu.swift`, `Views/GearMenuButton.swift` |
 | 2 Code on a branch | `workspace/skills/hud-brief`, `config/hud-protected-paths.json`, the D7 rule in `plugins/jorah-github` (`hudBranchesCardless`, default off); `HUDModel.swift` split into `+Approvals`, `+Power`, `+Gateway` |
 | 3 Build and install | runner routes `hud-sync/build/test/preview/preview-read/stage` (`services/ios-runner/ios_runner/hud.py`, 2.3.0), sandbox `hud-sandbox.sb`, `scripts/mac/hud-signoff.sh`, tools `hud_build/test/preview/stage` in `plugins/jorah-ios`, `config/pc/hud-tools.patch.json5` (draft); HUD side update card (`HUDCore/HUDUpdate.swift`, `HUDModel+Update.swift`, `Views/UpdateCardView.swift`), `clients/mac-hud/scripts/hud-swap.sh`, snapshot export (`JORAH_HUD_SNAPSHOT`) |
 

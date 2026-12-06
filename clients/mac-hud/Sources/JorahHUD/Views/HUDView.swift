@@ -143,19 +143,8 @@ struct TopBar: View {
             }
             .toggleStyle(HUDToggleStyle())
             .help("Switch between the calm view and the full command view")
-            Menu {
-                Button("Pair or change access…") { model.showPairing = true }
-                Button("Voice confirmation phrase…") { model.showPhraseSheet = true }
-                    .disabled(model.isDemo)
-                Button("Forget this pairing", role: .destructive) { model.forgetPairing() }
-                Divider()
-                HUDSettingsMenu()
-            } label: {
-                Image(systemName: "gearshape").foregroundStyle(Theme.dim)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .accessibilityLabel("Connection settings")
+            // An AppKit menu built at the click, so nothing resets it while open (HUDCore/GearMenu.swift).
+            GearMenuButton()
         }
     }
 

@@ -60,6 +60,11 @@
         "default": false,
         "description": "R3 of docs/plan/13-autonomy.md 10.2: a jorah/ push or draft pull request on a private repo skips the card when every check passes (level 2's checks, private now, no other collaborator, no path that runs code, no Actions workflow). Off until Adam's written yes after the install test. Only true turns it on"
       },
+      "hudBranchesCardless": {
+        "type": "boolean",
+        "default": false,
+        "description": "D7 of ADR 0019: on Jorah's own repo, a jorah/hud-<task> push or draft pull request passes R3.5 when every path changed since the merge base with main is under clients/mac-hud/, none matches main's config/hud-protected-paths.json and no added line matches its capability patterns. Every other R3 check still applies, so privatePush must be on too. Off until Adam accepts D7. Only true turns it on"
+      },
       "appLogin": {
         "type": "string",
         "description": "The App's bot login on collaborator lists (default jorah-bot[bot])"

@@ -77,7 +77,7 @@ class GitHashes(unittest.TestCase):
         import drift
         for repo, target in deploy_reviewed.LIVE.items():
             self.assertTrue(drift.allowed_path(target), (repo, target))
-        for name in ("memory-tidy", "youtube-video"):
+        for name in ("memory-tidy", "youtube-video", "hud-brief"):
             self.assertIn(f"workspace/skills/{name}/SKILL.md", deploy_reviewed.LIVE)
         self.assertEqual(deploy_reviewed.LIVE["workspace/DIRECTOR.md"], "/home/jorah/workspace/DIRECTOR.md")
         self.assertEqual(deploy_reviewed.LIVE["workspace/youtube/strategy.md"],

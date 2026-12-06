@@ -14,7 +14,7 @@ from .core import Runner, envelope, error_dict
 
 VERBS = ("sync", "build-sim", "build-device", "archive", "install-device", "status", "log", "devices",
          "sim-list", "sim-boot", "sim-shutdown", "sim-install", "sim-launch", "sim-terminate", "sim-screenshot",
-         "sim-screenshot-read")
+         "sim-screenshot-read", "hud-sync", "hud-build", "hud-test", "hud-preview", "hud-preview-read", "hud-stage")
 MAX_BODY = 8 * 1024
 
 

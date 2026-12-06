@@ -50,6 +50,7 @@ DEFAULT_TIMEOUTS = {
     "devices": 60,
     "codesign": 60,
     "simulator": 300,  # simctl: boot, shutdown, install, launch, screenshot, list
+    "preview": 60,  # hud-preview: the built HUD renders its panels and quits (ADR 0019 layer 3)
 }
 
 DEFAULT_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/opt/homebrew/bin"]
@@ -115,6 +116,31 @@ class Config:
     timeouts: Dict[str, float]
     projects: Dict[str, Project]
     devices: Dict[str, str]
+    hud: Optional["HudConfig"] = None
+    source: Optional[Path] = None  # the allowlist file, re-read by hud-stage for hud.signedOff
+
+
+# The HUD entry (ADR 0019 layer 3, D2): a SwiftPM app, so not an iOS project.
+HUD_REF_RE = re.compile(r"^jorah/hud-[a-z0-9-]{1,50}\Z")
+SHA_RE = re.compile(r"^[0-9a-f]{40}\Z")
+HUD_PROTECTED_DEFAULT = "/Library/Application Support/Jorah/hud-protected-paths.json"
+HUD_INSTALLED_DEFAULT = "/Users/Shared/jorah-hud-installed.json"
+
+
+@dataclass
+class HudConfig:
+    repo: str
+    path: Path  # the runner's own clone of the Jorah repo
+    branch_cardless: bool = False  # D8: false until the sandbox is measured; the plugin cards branch work
+    signed_off: List[str] = field(default_factory=list)  # commit SHAs Adam signed off with sudo
+    protected_file: Path = Path(HUD_PROTECTED_DEFAULT)  # admin-owned protected list
+    installed_file: Path = Path(HUD_INSTALLED_DEFAULT)  # written by Adam's installed HUD
+    sign_identity: Optional[str] = None  # SHA-1 of the Apple Development certificate; else the first one
+
+    def project(self) -> Project:
+        """A stand-in Project so run records, locks and logs work the same."""
+        return Project(name="hud", repo=self.repo, path=self.path, scheme="JorahHUD", bundle_id="dev.jorah.hud",
+                       project="clients/mac-hud/Package.swift")
 
 
 def _relative(value, what):
@@ -275,7 +301,7 @@ def load_config(path: Path) -> Config:
     except (OSError, ValueError) as e:
         raise ConfigError("allowlist is not valid JSON") from e
     _keys(data, {"contract", "installAllowed", "simulatorAllowed", "team", "stateDir", "handoffDir", "keyFile", "listen", "path",
-                 "developerDir", "maxLogBytes", "keepRuns", "timeouts", "projects", "devices"}, "allowlist")
+                 "developerDir", "maxLogBytes", "keepRuns", "timeouts", "projects", "devices", "hud"}, "allowlist")
     if data.get("contract") != CONTRACT:
         raise ConfigError(f"allowlist contract must be {CONTRACT}")
 
@@ -341,4 +367,41 @@ def load_config(path: Path) -> Config:
         timeouts=timeouts,
         projects=projects,
         devices=devices,
+        hud=_hud(data["hud"]) if "hud" in data else None,
+        source=path,
+    )
+
+
+def _hud(h) -> HudConfig:
+    _keys(h, {"repo", "path", "branchCardless", "signedOff", "protectedPathsFile", "installedFile", "signIdentity"},
+          "hud")
+    root = h.get("path")
+    if not isinstance(root, str) or not os.path.isabs(root) or "\n" in root:
+        raise ConfigError("hud path must be absolute")
+    signed = h.get("signedOff", [])
+    if not isinstance(signed, list):
+        raise ConfigError("hud signedOff must be a list of commit SHAs")
+    signed = [_match(SHA_RE, s, "hud signedOff entry") for s in signed]
+
+    def absolute(key, default):
+        value = h.get(key, default)
+        if not isinstance(value, str) or not os.path.isabs(value) or "\n" in value:
+            raise ConfigError(f"hud {key} must be an absolute path")
+        return Path(os.path.normpath(value))
+
+    identity = h.get("signIdentity")
+    if identity is not None:
+        identity = _match(re.compile(r"^[0-9A-F]{40}\Z"), identity, "hud signIdentity (40 hex, upper case)")
+    clone = Path(os.path.normpath(root))
+    protected = absolute("protectedPathsFile", HUD_PROTECTED_DEFAULT)
+    if protected == clone or clone in protected.parents:
+        raise ConfigError("hud protectedPathsFile must be outside the clone")
+    return HudConfig(
+        repo=_match(REPO_RE, h.get("repo"), "hud repo"),
+        path=clone,
+        branch_cardless=_bool(h.get("branchCardless", False), "hud branchCardless"),
+        signed_off=signed,
+        protected_file=protected,
+        installed_file=absolute("installedFile", HUD_INSTALLED_DEFAULT),
+        sign_identity=identity,
     )

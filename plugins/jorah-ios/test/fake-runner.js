@@ -46,6 +46,30 @@ export function deviceRun(over = {}) {
   };
 }
 
+export const HUD_BUILD_ID = "20261206T100000Z-jorah-hud-1a2b3c";
+
+/** A finished hud-build of main (or of `ref`), as the runner reports it. */
+export function hudBuildRun(over = {}) {
+  return {
+    run_id: HUD_BUILD_ID,
+    project: "jorah-hud",
+    kind: "hud-build",
+    configuration: "release",
+    repo: "AdamHikl/jorah",
+    commit: COMMIT,
+    ref: "main",
+    on_main: true,
+    state: "succeeded",
+    tier: "build",
+    tier_note: "Built and bundled, not signed. Not staged, not installed.",
+    sandbox: { profile: "hud-sandbox.sb", measured: false },
+    artifact: { kind: "app", path: "/Users/jorah-build/ios-runs/x/JorahHUD.app", bytes: 9000000, sha256: SHA, executable_sha256: "b".repeat(64) },
+    summary: { errors: null, warnings: null, first_errors: [] },
+    log: { bytes: 100, tail: "", complete: true },
+    ...over,
+  };
+}
+
 /**
  * @param {Buffer} key the shared key
  * @param {object} opts contract, hangHealth, hangVerbs (Set), syncCommit, runs (Map), devices, now
@@ -162,6 +186,40 @@ export async function startFakeRunner(key, opts = {}) {
           const offset = p.offset ?? 0;
           const page = file.subarray(offset, offset + (p.max_bytes ?? 262144));
           return send(res, 200, { contract: "jorah-ios/1", ok: true, run_id: p.run_id, offset, bytes: page.length, total_bytes: file.length, eof: offset + page.length >= file.length, sha256: state.readSha ?? sha256(file), media_type: state.mediaType ?? "image/png", data_base64: page.toString("base64"), error: null });
+        }
+        // ADR 0019 layer 3 routes, as services/ios-runner/ios_runner/hud.py answers them.
+        case "hud-sync": {
+          const ref = p.ref ?? "main";
+          return send(res, 200, { contract: "jorah-ios/1", ok: true, ref, commit: state.hudCommit ?? COMMIT, main_commit: COMMIT, on_main: ref === "main", package_matches_main: state.packageMatches ?? true, branch_cardless: state.branchCardless ?? false, repo: "AdamHikl/jorah", error: null });
+        }
+        case "hud-build":
+        case "hud-test": {
+          const run = hudBuildRun({ run_id: verb === "hud-build" ? "20261206T101000Z-jorah-hud-aaaaaa" : "20261206T101000Z-jorah-hud-bbbbbb", kind: verb, ref: p.ref, on_main: p.ref === "main", commit: state.ranCommit ?? p.commit, state: "queued", tier: "none", artifact: null });
+          runs.set(run.run_id, run);
+          return send(res, 200, envelope(run));
+        }
+        case "hud-preview": {
+          const build = runs.get(p.build_run_id);
+          if (!build || build.kind !== "hud-build") return send(res, 200, fail("NOT_INSTALLABLE", "Not a hud build."));
+          const names = p.panel === "all" ? ["main", "approvals"] : [p.panel];
+          const file = state.servedPng ?? png();
+          const done = hudBuildRun({ run_id: "20261206T102000Z-jorah-hud-cccccc", kind: "hud-preview", build_run_id: p.build_run_id, ref: build.ref, on_main: build.on_main, commit: build.commit, panel: p.panel, tier: "preview", artifact: { kind: "png-set", path: "/x/preview", panels: names.map((n) => ({ name: n, file: `${n}.png`, bytes: file.length, sha256: state.panelSha ?? sha256(file) })), skipped: [] }, ...(state.previewRun ?? {}) });
+          runs.set(done.run_id, done);
+          return send(res, 200, envelope({ ...done, state: "queued", tier: "none", artifact: null }));
+        }
+        case "hud-preview-read": {
+          const run = runs.get(p.run_id);
+          if (!run || run.kind !== "hud-preview") return send(res, 200, fail("RUN_NOT_FOUND", "Not a preview run."));
+          const file = state.servedPng ?? png();
+          const offset = p.offset ?? 0;
+          const page = file.subarray(offset, offset + (p.max_bytes ?? 262144));
+          return send(res, 200, { contract: "jorah-ios/1", ok: true, run_id: p.run_id, panel: p.panel, offset, bytes: page.length, total_bytes: file.length, eof: offset + page.length >= file.length, sha256: sha256(file), media_type: "image/png", data_base64: page.toString("base64"), error: null });
+        }
+        case "hud-stage": {
+          if (state.stageError) return send(res, 200, fail(state.stageError, "Refused by the fake runner."));
+          const build = runs.get(p.build_run_id);
+          const run = hudBuildRun({ run_id: "20261206T103000Z-jorah-hud-dddddd", kind: "hud-stage", build_run_id: p.build_run_id, commit: build.commit, tier: "staged", base_commit: "c".repeat(40), protected: { touched: [], flagged: [], signedOff: false }, artifact: { kind: "app", path: "/Users/Shared/jorah-handoff/hud/x/JorahHUD.app", manifest: "/Users/Shared/jorah-handoff/hud/x/manifest.json", bytes: 9000000, sha256: SHA, executable_sha256: "b".repeat(64) } });
+          return send(res, 200, envelope(run));
         }
         default:
           return send(res, 400, fail("BAD_ARGUMENT", "unknown verb"));

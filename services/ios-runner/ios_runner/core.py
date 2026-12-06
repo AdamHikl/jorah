@@ -26,7 +26,7 @@ from typing import Dict, List, Optional
 
 from .config import CONTRACT, DEVICE_RE, PREPARE_STEPS, PROJECT_RE, Config, ConfigError, Project, read_env_file
 
-RUNNER_VERSION = "2.2.0"
+RUNNER_VERSION = "2.3.0"
 
 TASK_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -44,6 +44,8 @@ RETRYABLE = {
     "RUNNER_ERROR": False, "CONTRACT_MISMATCH": False,
     "SIMULATOR_DISABLED": False, "SIMULATOR_NOT_FOUND": False, "SIMULATOR_UNAVAILABLE": True,
     "TERMINATE_FAILED": False, "SCREENSHOT_FAILED": False,
+    "HUD_DISABLED": False, "PACKAGE_CHANGED": False, "REF_MOVED": False, "TEST_FAILED": False,
+    "PREVIEW_FAILED": False, "NOT_ON_MAIN": False, "PROTECTED_CHANGE": False, "PROTECTED_LIST_UNAVAILABLE": False,
 }
 
 SIGNING_HINTS = ("signing certificate", "provisioning profile", "no profiles for", "code signing", "codesign",
@@ -314,11 +316,13 @@ class RunContext:
         self.run.update(fields)
         self.save()
 
-    def step(self, name, argv, cwd, timeout_key, project_env=False, capture=False, scan=False):
+    def step(self, name, argv, cwd, timeout_key, project_env=False, capture=False, scan=False, env=None):
         """Runs one argument array with its output in the capped log. Raises
-        StepFailed on a non-zero exit, a timeout or a missing tool."""
+        StepFailed on a non-zero exit, a timeout or a missing tool. env, when
+        given, is the whole environment (the HUD's sandboxed steps)."""
         timeout = self.runner.config.timeouts[timeout_key]
-        env = self.runner.env(self.project if project_env else None, self.file_env if project_env else None)
+        if env is None:
+            env = self.runner.env(self.project if project_env else None, self.file_env if project_env else None)
         self.log.note(f"\n=== {name}: {json.dumps(argv)} (cwd {cwd}, timeout {timeout}s) ===\n")
         captured = bytearray()
         try:
@@ -401,6 +405,10 @@ TIER_NOTES = {
     ("sim-launch", "launch"): "Launched the copy already on the simulator; which build that is was not checked. "
                               "Says nothing about whether any feature works.",
     ("sim-screenshot", "none"): "A screenshot of the simulator's screen. It proves no install or launch.",
+    ("hud-build", "build"): "The HUD built and bundled, not signed. Not staged, not installed.",
+    ("hud-test", "test"): "The HUD's unit tests passed. Says nothing about the app on Adam's Mac.",
+    ("hud-preview", "preview"): "Demo-mode panels rendered to PNG by the built HUD. No connection, no real data.",
+    ("hud-stage", "staged"): "Signed and staged in the handoff folder. Not installed: Adam's HUD offers the swap.",
 }
 
 
@@ -410,9 +418,10 @@ def tier_note(kind, tier):
 
 # Imported here, after the helpers it uses are defined, because it imports them from this module.
 from .simulator import SimulatorVerbs  # noqa: E402
+from .hud import HudVerbs  # noqa: E402
 
 
-class Runner(SimulatorVerbs):
+class Runner(SimulatorVerbs, HudVerbs):
     def __init__(self, config: Config, background: bool):
         self.config = config
         self.background = background  # serve: builds run in a thread and the reply comes at once
@@ -482,6 +491,12 @@ class Runner(SimulatorVerbs):
                 "sim-terminate": self.sim_terminate,
                 "sim-screenshot": self.sim_screenshot,
                 "sim-screenshot-read": self.sim_screenshot_read,
+                "hud-sync": self.hud_sync,
+                "hud-build": self.hud_build,
+                "hud-test": self.hud_test,
+                "hud-preview": self.hud_preview,
+                "hud-preview-read": self.hud_preview_read,
+                "hud-stage": self.hud_stage,
             }.get(verb)
             if handler is None:
                 raise ApiError("BAD_ARGUMENT", "Unknown verb.")
@@ -602,6 +617,8 @@ class Runner(SimulatorVerbs):
                 self._install(ctx)
             elif ctx.run["kind"].startswith("sim-"):
                 self._sim_work(ctx)
+            elif ctx.run["kind"].startswith("hud-"):
+                self._hud_work(ctx)
             else:
                 self._build(ctx)
             ctx.set(state="succeeded")

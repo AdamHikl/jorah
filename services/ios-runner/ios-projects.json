@@ -54,5 +54,11 @@
       }
     }
   },
-  "devices": {}
+  "devices": {},
+  "hud": {
+    "repo": "AdamHikl/jorah",
+    "path": "/Users/jorah-build/src/jorah",
+    "branchCardless": false,
+    "signedOff": []
+  }
 }

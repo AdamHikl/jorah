@@ -20,6 +20,10 @@
 #      so jorah-build can run it too.
 #   5. /Library/Application Support/Jorah and its env/ folder, root:wheel 0755, for the runner
 #      allowlist (scripts/mac/install-ios-allowlist.sh) and Mizyun's env file, which Adam places.
+#      Also the HUD protected-path list (ADR 0019, layer 3): config/hud-protected-paths.json
+#      copied to hud-protected-paths.json there, root:wheel 0644, replaced at every run so it
+#      follows main. jorah-build can't change it; hud-stage reads only this copy, never the clone's.
+#      Staged HUDs go in $HANDOFF/hud, which the runner creates and which inherits the ACL below.
 #
 # It never touches a keychain, certificate, device pairing, power or security setting.
 # Those are Adam's manual steps in docs/runbooks/ios-builds.md. Rollback:
@@ -126,6 +130,11 @@ if [ -d "$ADMIN_CONF/env" ]; then
 else
   plan+=("create $ADMIN_CONF and $ADMIN_CONF/env as root:wheel 0755 (allowlist and Mizyun's env file, which you place)")
 fi
+if [ -f "$ADMIN_CONF/hud-protected-paths.json" ] && cmp -s "$REPO/config/hud-protected-paths.json" "$ADMIN_CONF/hud-protected-paths.json"; then
+  echo "ok    $ADMIN_CONF/hud-protected-paths.json matches config/hud-protected-paths.json"
+else
+  plan+=("install config/hud-protected-paths.json as $ADMIN_CONF/hud-protected-paths.json, root:wheel 0644 (the HUD protected-path list hud-stage reads)")
+fi
 
 if [ -d "$HANDOFF" ]; then
   echo "info  $HANDOFF exists ($(stat -f '%Su:%Sg %Lp' "$HANDOFF")); owner, mode and ACL will be set again"
@@ -198,6 +207,9 @@ fi
 mkdir -p "$ADMIN_CONF/env"
 chown root:wheel "$ADMIN_CONF" "$ADMIN_CONF/env"
 chmod 0755 "$ADMIN_CONF" "$ADMIN_CONF/env"
+/usr/bin/python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d.get("schema")==1 and d["paths"]' \
+  "$REPO/config/hud-protected-paths.json" || { echo "Stopped: config/hud-protected-paths.json is malformed." >&2; exit 1; }
+install -o root -g wheel -m 0644 "$REPO/config/hud-protected-paths.json" "$ADMIN_CONF/hud-protected-paths.json"
 
 mkdir -p "$HANDOFF"
 chown "$BUILD_USER:$HANDOFF_GROUP" "$HANDOFF"
@@ -215,9 +227,10 @@ echo "Result:"
 id "$BUILD_USER"
 is_member "$BUILD_USER" admin && echo "FAIL  $BUILD_USER is an admin" || echo "ok    $BUILD_USER is not an admin"
 is_member "$BUILD_USER" _developer && echo "ok    $BUILD_USER is in _developer" || echo "FAIL  $BUILD_USER is not in _developer"
-stat -f '%Su:%Sg %Sp %N' "$LIBEXEC" "$ADMIN_CONF"
+stat -f '%Su:%Sg %Sp %N' "$LIBEXEC" "$ADMIN_CONF" "$ADMIN_CONF/hud-protected-paths.json"
 [ -e "$AGENT_PLIST" ] && stat -f '%Su:%Sg %Sp %N' "$AGENT_PLIST" "$LIBEXEC/ios-runner-agent"
 ls -led "$HANDOFF"
+[ -d "$HANDOFF/hud" ] && ls -led "$HANDOFF/hud" || echo "info  $HANDOFF/hud appears at the first hud-stage, with the inherited ACL"
 echo
 echo "Next: docs/runbooks/ios-builds.md, the step after the one you ran. $ADAM may need to log out and in once"
 echo "before the new $HANDOFF_GROUP membership applies to Finder."

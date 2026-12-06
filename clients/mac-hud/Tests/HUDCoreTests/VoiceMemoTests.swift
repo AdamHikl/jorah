@@ -169,6 +169,34 @@ final class VoiceMemoTests: XCTestCase {
         XCTAssertNil(tray.note)
     }
 
+    func testTakeEmptiesTheTrayAndGiveBackRestoresIt() {
+        var tray = VoiceMemoTray()
+        XCTAssertTrue(tray.take().isEmpty)
+        _ = tray.begin([candidate("a.m4a"), candidate("b.m4a")])
+        tray.finish(.success(memo("a.m4a")))
+        let sent = tray.take()
+        XCTAssertEqual(sent.map(\.fileName), ["a.m4a"])
+        XCTAssertTrue(tray.memos.isEmpty)
+        XCTAssertNil(tray.note)
+        XCTAssertFalse(tray.isShown)
+
+        tray.giveBack(sent)
+        XCTAssertEqual(tray.memos, sent)
+        tray.giveBack(sent)
+        XCTAssertEqual(tray.memos, sent, "giving back twice doesn't double it")
+
+        var busy = VoiceMemoTray()
+        _ = busy.begin([candidate("new.m4a")])
+        busy.finish(.success(memo("new.m4a")))
+        busy.giveBack(sent)
+        XCTAssertEqual(busy.memos.map(\.fileName), ["new.m4a"], "a memo attached after the send stays, like pictures")
+
+        var reading = VoiceMemoTray()
+        _ = reading.begin([candidate("slow.m4a")])
+        reading.giveBack(sent)
+        XCTAssertTrue(reading.memos.isEmpty, "a memo still being read keeps its slot")
+    }
+
     func testAMemoKeepsItsBytesAndDeclaresItsMimeType() {
         let data = Data([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70])
         let memo = VoiceMemo(id: "m1", fileName: "New Recording.m4a", kind: .m4a, data: data, durationSeconds: 3)

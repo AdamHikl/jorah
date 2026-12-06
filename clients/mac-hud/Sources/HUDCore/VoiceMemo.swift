@@ -248,4 +248,19 @@ public struct VoiceMemoTray: Equatable, Sendable {
         memos.removeAll { $0.id == id }
         if memos.isEmpty && reading == 0 { notes = [] }
     }
+
+    /// Empties the tray for a send and returns what was in it.
+    public mutating func take() -> [VoiceMemo] {
+        let taken = memos
+        memos = []
+        notes = []
+        return taken
+    }
+
+    /// Puts memos back after a failed send, so a retry doesn't need attaching them again: only into
+    /// an empty tray, as `HUDModel.send` does with pictures, so a memo attached meanwhile stays.
+    public mutating func giveBack(_ returned: [VoiceMemo]) {
+        guard memos.isEmpty, reading == 0 else { return }
+        memos = Array(returned.prefix(VoiceMemoRules.maxPerMessage))
+    }
 }

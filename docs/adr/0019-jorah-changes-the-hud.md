@@ -39,6 +39,13 @@ the Mac runner over the tailnet. The ADR 0018 egress proxy matters only if a job
 | D7 | **Pushes of HUD branches to Jorah's own repo** | Keep today's card per push ("Jorah's own repo always asks"); a narrow cardless exception | **Narrow exception:** `jorah/hud-*` branches whose changed paths are all under `clients/mac-hud/` and none protected | open |
 | D8 | **Branch builds, tests and previews without a card** | A card per branch build, as ADR 0002 requires today; cardless inside a measured macOS sandbox | **Cardless once the sandbox is measured** (no network, writes only in the run folder); a card per build until then | open |
 
+| D9 | **Own-repo HUD push from a marked chat** (added 2026-12-06, found live) | Refuse, as jorah-guard did for every push to Jorah's own repo after outside text; a card | **A card**: `jorah/hud-<task>` pushes and their draft pull request to `main` only; any other branch or base of the own repo stays refused | **Card, Adam 2026-12-06** |
+
+D9: hud-brief's own end-of-job check (`coding_job_status`, `github_branch_report`) is a taint read, so
+the refusal made layer 2 impossible in any chat, a room included. The card shows the taint line and,
+when the chat read other repos, names them. D7 is unchanged: jorah-github still asks with its own card
+too, so a push from a marked chat is two cards until D7 is decided.
+
 D1, D2, D4 and D5 are the ones Adam named. D3 and D6 to D8 come from repo facts that disagree with
 the outline; each is explained where it arises.
 

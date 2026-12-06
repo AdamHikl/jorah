@@ -190,6 +190,32 @@ test("GitHub: Jorah's own repo and cross-repo pushes are refused after outside t
   assert.equal(run("github_push_branch", { project: "mizyun", branch: "jorah/x" }).verdict, "allow");
 });
 
+test("GitHub: after outside text a jorah/hud-<task> branch of Jorah's own repo asks, nothing else of it (ADR 0019, 2026-12-06)", () => {
+  const { run } = fresh();
+  run("github_clone", { repo: "mizyun" });
+  run("coding_job_status", { project: "jorah" });
+  const push = run("github_push_branch", { project: "jorah", branch: "jorah/hud-voice-memo-attach" });
+  assert.equal(push.verdict, "confirm");
+  assert.match(push.title, /push a HUD branch to its own repo/);
+  assert.match(push.description, /jorah\/hud-voice-memo-attach/);
+  assert.match(push.description, /also read mizyun/);
+  const pr = run("github_open_pr", { project: "jorah", branch: "jorah/hud-voice-memo-attach", title: "HUD: voice memos" });
+  assert.equal(pr.verdict, "confirm");
+  assert.match(pr.title, /draft pull request/);
+  assert.equal(run("github_open_pr", { project: "jorah", branch: "jorah/hud-x", title: "t", base: "main" }).verdict, "confirm");
+  // Still refused: another branch, a base other than main, main itself, odd names.
+  for (const p of [
+    { project: "jorah", branch: "jorah/x" },
+    { project: "jorah", branch: "main" },
+    { project: "jorah", branch: "jorah/hud-X" },
+    { project: "jorah", branch: "jorah/hud-x/../main" },
+    { project: "jorah", branch: "jorah/hud-" },
+    { project: "jorah", branch: "jorah/hud-x", base: "jorah/line" },
+    { project: "jorah" },
+  ]) assert.equal(run("github_push_branch", p).verdict, "block", JSON.stringify(p));
+  assert.equal(run("github_open_pr", { project: "jorah", branch: "jorah/hud-x", title: "t", base: "dev" }).verdict, "block");
+});
+
 test("schedules: a clean one-off reminder is free; recurring ones ask; unseen URLs are refused", () => {
   const { run } = fresh();
   assert.equal(run("automations", { action: "add", job: { schedule: { kind: "at" }, message: "water the plant" } }).verdict, "allow");

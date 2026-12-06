@@ -14,11 +14,14 @@ import { isObservedPath } from "./lanes.js";
 import { canonicalPath, toolPathLike, entryScan, negationCoverage, exempt, fileChanges, HEADING_MAX, isDaily, isHeading, lexicalPass, memoryTarget, negated, overlap, parseTag, redactSecrets, capFor, lineHash } from "./memory.js";
 import { SLUG as PACK_SLUG } from "./pack-card.js";
 
+// ADR 0019 layer 2: the only branch of Jorah's own repo a marked chat may push, on a card (same pattern as jorah-github's HUD_BRANCH).
+const OWN_HUD_BRANCH = /^jorah\/hud-[a-z0-9-]+$/;
 const CARD_MAX = 500;
 // The Gateway refuses (never cuts) a plugin approval description over 512 code points, counted
 // again after it escapes invisible characters (OpenClaw 2026.10.9 and the PC's 2026.11.6:
 // PLUGIN_APPROVAL_DESCRIPTION_MAX_LENGTH, exceedsApprovalTextLimit), and the tool call is then
 // blocked with no card. 500 leaves room for its secret redaction.
+
 export const PACK_CARD_MAX = 500;
 // The longest title the youtube_pack card shows whole beside the longest head (drive mode in a
 // marked chat, or voice) and the description cut line; test/pack-card.test.js pins the sum.
@@ -1509,10 +1512,24 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
 
     case "github": {
       const project = String(params.project ?? "");
-      if (state.tainted && (matrix.selfRepos ?? []).includes(project)) {
-        return { verdict: "block", reason: "Jorah's own repo can't be pushed from a chat that has read outside text. Ask again in a new chat." };
-      }
       const others = (view.readRepos(key) ?? []).filter((r) => r !== project && !r.endsWith(`/${project}`));
+      if (state.tainted && (matrix.selfRepos ?? []).includes(project)) {
+        // ADR 0019 layer 2 (Adam, 2026-12-06): a jorah/hud-<task> branch on Jorah's own repo, and its
+        // draft pull request to main, ask instead of refusing. hud-brief's own end-of-job check
+        // (coding_job_status, github_branch_report) marks the chat before every push, so a refusal
+        // here blocked every HUD change. The branch is never main, the pull request is a draft, and a
+        // Claude Code build session reviews it before main. Any other branch or base stays refused.
+        const branch = String(params.branch ?? "");
+        const base = params.base === undefined ? "main" : String(params.base);
+        if (OWN_HUD_BRANCH.test(branch) && base === "main") {
+          const pr = tool === "github_open_pr";
+          return card(pr ? "Jorah wants to open a draft pull request on its own repo" : "Jorah wants to push a HUD branch to its own repo", [
+            why(state), others.length > 0 ? `This chat also read ${short(others.join(", "), 60)}.` : "",
+            `Repo: ${short(project, 60)}`, `Branch: ${short(branch, 80)}`, pr ? `Title: ${short(params.title, 120)}` : "",
+            "A Claude Code build session reviews it before it reaches main."], cardOpts);
+        }
+        return { verdict: "block", reason: "Jorah's own repo can't be pushed from a chat that has read outside text, except a jorah/hud-<task> branch (and its pull request to main), which asks Adam. Ask again in a new chat." };
+      }
       if (state.tainted && others.length > 0) {
         return { verdict: "block", reason: `This chat also read ${short(others.join(", "), 60)}, so code can't be pushed to ${project} from it. Ask again in a new chat.` };
       }

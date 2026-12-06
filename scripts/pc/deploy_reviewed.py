@@ -42,7 +42,7 @@ LIVE["workspace/youtube/strategy.md"] = "/home/jorah/workspace/youtube/strategy.
 LIVE.update({f"rooms/arm/{n}": f"/home/jorah/rooms/arm/{n}" for n in ("AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md")})
 # Main's reviewed skills (drift.py reviewed_skill): workspace/skills/<name>/SKILL.md.
 LIVE.update({f"workspace/skills/{n}/SKILL.md": f"/home/jorah/workspace/skills/{n}/SKILL.md"
-             for n in ("memory-tidy", "youtube-video")})
+             for n in ("memory-tidy", "youtube-video", "hud-brief")})
 
 
 def git(*args, input=None):

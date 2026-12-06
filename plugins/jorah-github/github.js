@@ -20,7 +20,7 @@ import { appendFileSync, closeSync, constants as fsc, lstatSync, openSync, readS
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { shapeFiles } from "./shape.js";
-import { PASS, actionsCheck, branchCheck, cardlessRecord, collaboratorsCheck, decide, diffFacts, factsBlock, fail, frozenCheck, gitleaksCheck,
+import { PASS, actionsCheck, branchCheck, cardlessRecord, collaboratorsCheck, decide, diffFacts, HUD_BASE, HUD_BRANCH, hudBranchCheck, parseHudProtected, factsBlock, fail, frozenCheck, gitleaksCheck,
   manifestKind, pathsCheck, plain, prBody, privateCheck, rulesCheck, scanChain, selfRepoCheck, sizesCheck, unknown } from "./private-push.js";
 
 const run = promisify(execFile);
@@ -42,6 +42,10 @@ export const DEFAULTS = Object.freeze({
   // goes without Adam's card when every check passes. Off until Adam's written yes after the
   // install test (docs/evidence/exit-gate/private-push.md).
   privatePush: false,
+  // D7 of ADR 0019: a jorah/hud-<task> push or draft pull request on Jorah's own repo may pass
+  // R3.5 when it changes only unprotected clients/mac-hud/ paths. Off until Adam accepts D7; it
+  // also needs privatePush, since every other R3 check still applies.
+  hudBranchesCardless: false,
   appLogin: "jorah-bot[bot]",
   cardlessLog: "/home/jorah/.jorah-github/cardless.jsonl",
 });
@@ -72,6 +76,7 @@ export function settings(pluginConfig = {}) {
     guardStateDir: pluginConfig.guardStateDir ?? DEFAULTS.guardStateDir,
     selfRepos: Array.isArray(pluginConfig.selfRepos) ? pluginConfig.selfRepos.map((r) => String(r).toLowerCase()) : DEFAULTS.selfRepos,
     privatePush: pluginConfig.privatePush === true,
+    hudBranchesCardless: pluginConfig.hudBranchesCardless === true,
     appLogin: typeof pluginConfig.appLogin === "string" && pluginConfig.appLogin ? pluginConfig.appLogin : DEFAULTS.appLogin,
     cardlessLog: typeof pluginConfig.cardlessLog === "string" && pluginConfig.cardlessLog ? pluginConfig.cardlessLog : DEFAULTS.cardlessLog,
     owner,
@@ -668,6 +673,45 @@ async function gitleaksFor(config, target, listing, gitImpl) {
 }
 
 /**
+ * D7's facts, read in this plugin's mirror: for the head the card listed (listing.head, against
+ * main only), the paths and added lines since the merge base with GitHub's main, and the
+ * protected list as main has it (a branch can't loosen its own list). Any git error is an
+ * unreadable diff or list, so the card stays (hudBranchCheck).
+ */
+export async function hudBranchFor(config, target, listing, { gitImpl = git } = {}) {
+  const base = { enabled: config.hudBranchesCardless === true, branch: target.branch };
+  if (!base.enabled || typeof target.branch !== "string" || !HUD_BRANCH.test(target.branch)) return hudBranchCheck({ ...base });
+  const mirror = join(config.mirrorDir, `${target.project}.git`);
+  const g = (args, opts) => gitImpl(["--git-dir", mirror, "-c", "core.quotePath=false", ...args], opts);
+  const mainRef = `refs/remotes/github/${HUD_BASE}`;
+  let list;
+  try { list = parseHudProtected(String(await g(["show", `${mainRef}:config/hud-protected-paths.json`]))); } catch (error) { list = { error: String(error?.message ?? error).split("\n")[0] }; }
+  let diff;
+  try {
+    if (listing?.error || listing?.base !== HUD_BASE) throw new Error(listing?.error ? "the branch can't be listed" : `the base isn't ${HUD_BASE}`);
+    const head = String(listing.head ?? "");
+    if (!/^[0-9a-f]{40}$/.test(head)) throw new Error("no head");
+    await g(["cat-file", "-e", `${head}^{commit}`]);
+    const mb = String(await g(["merge-base", mainRef, head])).trim();
+    if (!/^[0-9a-f]{40}$/.test(mb)) throw new Error("no merge base with main");
+    // --no-renames: a rename shows as a delete and an add, so both sides are checked.
+    const parts = String(await g(["diff", "--name-only", "-z", "--no-renames", mb, head])).split("\0").filter((x) => x !== "");
+    const out = String(await g(["diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--text", mb, head], { maxBuffer: FACTS_DIFF_MAX }));
+    const added = [];
+    let inHunk = false;
+    for (const line of out.split("\n")) {
+      if (line.startsWith("diff --git ")) inHunk = false;
+      else if (line.startsWith("@@")) inHunk = true;
+      else if (inHunk && line.startsWith("+")) added.push(line.slice(1));
+    }
+    diff = { files: parts, added };
+  } catch (error) {
+    diff = { error: String(error?.message ?? error).split("\n")[0] };
+  }
+  return hudBranchCheck({ ...base, diff, list });
+}
+
+/**
  * R3: may this push or draft pull request go without Adam's card? Every check is read now; a
  * lookup that fails or returns nothing is "unknown", and only all "pass" skips the card.
  * listing: changedFiles()'s answer for the card ({head, base, files} or {error}). kind: "push" or
@@ -676,7 +720,12 @@ async function gitleaksFor(config, target, listing, gitImpl) {
  */
 export async function privatePushDecision(config, target, listing, { fetchImpl = fetch, gitImpl = git, kind = "push" } = {}) {
   if (config.privatePush !== true) return decide([fail("rule", "the private-repo rule is off")]);
-  const checks = [selfRepoCheck(target.repo, config.selfRepos)];
+  let own = selfRepoCheck(target.repo, config.selfRepos);
+  // D7 (ADR 0019): a HUD branch on Jorah's own repo may pass this one check, only with the flag on.
+  if (own.state !== PASS && config.hudBranchesCardless === true && own.why === "Jorah's own repo always asks") {
+    try { own = await hudBranchFor(config, target, listing, { gitImpl }); } catch (error) { own = unknown("own repo", `the HUD check failed (${plain(String(error?.message ?? error), 50)})`); }
+  }
+  const checks = [own];
   let frozen = null;
   try { frozen = existsSync(join(config.guardStateDir, "FROZEN")); } catch { frozen = null; }
   checks.push(frozenCheck(frozen), branchCheck(target.branch));

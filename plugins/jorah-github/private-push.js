@@ -193,6 +193,72 @@ export function selfRepoCheck(repo, selfRepos = []) {
   return selfRepos.map((r) => String(r).toLowerCase()).includes(name) ? fail("own repo", "Jorah's own repo always asks") : pass("own repo", "not Jorah's own repo");
 }
 
+// ---- D7 of ADR 0019: HUD branches on Jorah's own repo ----------------------------------------
+//
+// The only exception to R3.5, off unless hudBranchesCardless is true (Adam accepts D7 first). It
+// replaces the "own repo" check, nothing else: every other R3 check still runs and must pass. The
+// branch is jorah/hud-<task>; every path changed since the merge base with main is under
+// clients/mac-hud/; none matches config/hud-protected-paths.json (read from main, never from the
+// branch); no added line matches its capability patterns. Anything unreadable is not a pass.
+
+export const HUD_BRANCH = /^jorah\/hud-[a-z0-9-]+$/;
+export const HUD_ROOT = "clients/mac-hud/";
+export const HUD_BASE = "main";
+
+/** A repo-relative glob as a RegExp: ** spans folders, * and ? stay inside one. Anchored. */
+export function globRegExp(glob) {
+  const g = String(glob);
+  let re = "";
+  for (let i = 0; i < g.length; i++) {
+    const ch = g[i];
+    if (ch === "*" && g[i + 1] === "*") {
+      i++;
+      if (g[i + 1] === "/") { i++; re += "(?:.*/)?"; } else re += ".*";
+    } else if (ch === "*") re += "[^/]*";
+    else if (ch === "?") re += "[^/]";
+    else re += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+}
+
+/**
+ * config/hud-protected-paths.json's text -> {paths: RegExp[], capabilities: RegExp[]}. Throws on
+ * anything but schema 1 with non-empty string lists, so a broken list keeps the card.
+ */
+export function parseHudProtected(text) {
+  const data = JSON.parse(String(text));
+  if (!data || data.schema !== 1) throw new Error("hud-protected-paths: schema isn't 1");
+  const list = (k) => {
+    const v = data[k];
+    if (!Array.isArray(v) || !v.length || v.some((x) => typeof x !== "string" || !x)) throw new Error(`hud-protected-paths: ${k} isn't a list of strings`);
+    return v;
+  };
+  return { paths: list("paths").map(globRegExp), capabilities: list("capabilityPatterns").map((p) => new RegExp(p)) };
+}
+
+/**
+ * D7's check, as the "own repo" check. enabled: config.hudBranchesCardless. diff: {files, added}
+ * against the merge base with main (files: paths, both sides of a rename; added: added lines), or
+ * {error}. list: parseHudProtected's answer, or {error}.
+ */
+export function hudBranchCheck({ enabled, branch, diff, list }) {
+  const c = "own repo";
+  if (enabled !== true) return fail(c, "Jorah's own repo always asks");
+  if (typeof branch !== "string" || !HUD_BRANCH.test(branch)) return fail(c, "Jorah's own repo asks unless the branch is jorah/hud-<task>");
+  if (!diff || diff.error || !Array.isArray(diff.files) || !Array.isArray(diff.added)) return unknown(c, `the HUD branch's diff can't be read${diff?.error ? ` (${plain(diff.error, 50)})` : ""}`);
+  if (!list || list.error || !Array.isArray(list.paths) || !Array.isArray(list.capabilities)) return unknown(c, `the HUD protected list can't be read${list?.error ? ` (${plain(list.error, 50)})` : ""}`);
+  if (!diff.files.length) return unknown(c, "the HUD branch changes nothing against main");
+  for (const p of diff.files) {
+    if (typeof p !== "string" || !p.startsWith(HUD_ROOT) || p.split("/").includes("..")) return fail(c, `${plain(p, 50)} is outside ${HUD_ROOT}`);
+    if (list.paths.some((re) => re.test(p))) return fail(c, `${plain(p, 50)} is a protected HUD path`);
+  }
+  for (const line of diff.added) {
+    const hit = list.capabilities.find((re) => re.test(String(line)));
+    if (hit) return fail(c, `an added line matches a protected capability (${plain(hit.source, 40)})`);
+  }
+  return pass(c, "Jorah's own repo, a HUD branch with no protected change (D7)");
+}
+
 /** Level 2's rulesets, from checkRules: null (it passed) or the error it threw. */
 export function rulesCheck(error) {
   if (!error) return pass("rulesets", "the jorah/** ruleset is live");

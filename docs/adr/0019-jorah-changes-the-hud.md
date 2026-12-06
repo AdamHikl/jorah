@@ -1,8 +1,9 @@
 # ADR 0019: Jorah tunes, changes and upgrades the Mac HUD
 
-**Status:** proposed on 2026-12-05, awaiting Adam's decisions (table below). Adam said yes in chat
-to the outline: three layers, cheapest first, with his one tap at install. Nothing is built,
-installed or configured. Every name below marked "proposed" does not exist yet.
+**Status:** proposed on 2026-12-05. **Built in source on 2026-12-06** (all three layers, unit tests
+pass); nothing is installed or configured, and D6, D7 and D8 still wait for Adam. Adam said yes in
+chat to the outline: three layers, cheapest first, with his one tap at install. Names marked
+"proposed" below now exist; `docs/runbooks/hud-self-change.md` lists them and Adam's live steps.
 
 **Question:** how can Jorah, the runtime agent on the PC under WSL, manage, tune, upgrade and change
 the native Mac HUD (`clients/mac-hud`, built by `just mac-hud`, installed by `just mac-hud-install`),
@@ -287,13 +288,23 @@ review before `main` and Adam's tap at install. The rules:
      `mac-hud` recipes in `justfile`
    - the update card and the settings reader, once they exist (proposed)
 
+   **As built:** the list lives in `config/hud-protected-paths.json`, which is the source of truth;
+   the list above is the outline. It adds `App.swift`, `Voice/VoiceEngine.swift`,
+   `HUDModel+Approvals/Gateway/Power/Settings/Update.swift`, `HUDCore/HUDSettings.swift`,
+   `HUDCore/HUDUpdate.swift`, `Views/UpdateCardView.swift`, entitlements, the whole `justfile` and
+   the list itself. `HUDModel.swift` stays listed after the split: the approvals, scopes, pause and
+   voice-card state is stored there. The runner reads a root-owned copy installed by
+   `setup-jorah-build.sh`, never the copy in the commit it checks.
+
    These files hold the approval, pairing, power, drive and owner-line code [verified: source, grep
    for `plugin.approval`, `operator.approvals`, `PowerControl`, `DriveServer`, `OwnerLine`].
    `HUDModel.swift` (1945 lines) holds approval handling among much else, so as listed most changes
    would need sign-off. Issue L2 first moves the approval, power and drive parts out of it.
 3. **A capability check.** On top of paths, the runner flags a diff that adds `Process`, `ssh`,
    `SecItem`, `URLSession` to a new host, or a call to `plugin.approval.resolve` or
-   `device.scopes.*`, in any file. A flag counts as a protected change.
+   `device.scopes.*`, in any file. A flag counts as a protected change. As built, the patterns also
+   cover `dlopen`, `NSWorkspace`, `exec*(`, `codesign`, the update keys (`stagerTeamID`,
+   `hud.update.`), `hud.signedOff`, the installed marker and `/Users/Shared`.
 4. **Sign-off is Adam's `sudo`.** A signed-off commit SHA goes into the admin-owned allowlist on the
    Mac (proposed key `hud.signedOff`), by a script Adam runs (proposed
    `scripts/mac/hud-signoff.sh <sha>`). `jorah-build` can't write that file [verified: docs, contract
@@ -334,11 +345,15 @@ From `docs/plan/10-roadmap.md` "Hard gates" [verified: docs, lines 391-405]:
 - The installed HUD stays as trusted as `main`. A bad change that passes review can still reach Adam,
   and it runs as `adam` with the rights listed above. Adam's tap and the protected list are the last
   line.
-- `HUDModel.swift` must be split, or nearly every change needs sign-off.
+- `HUDModel.swift` was split (approvals, power, gateway out), but it still holds the safety state,
+  so a change to it needs sign-off. Moving those stored properties out is a later step.
 - If D3 lands on A, Adam's own builds move to `jorah-build`'s identity too, with one re-grant.
 - Adam keeps `just mac-hud-install` as a manual path; it bypasses the runner's checks by design.
 
 ## Issues (proposed, not created)
+
+Adam chose on 2026-12-06 to build all three layers in one session instead of issues. The table is
+kept as the scope record.
 
 | Layer | Title | Scope | Done when |
 |---|---|---|---|
@@ -355,7 +370,11 @@ From `docs/plan/10-roadmap.md` "Hard gates" [verified: docs, lines 391-405]:
 - Whether the HUD holds `operator.admin` today. If it does, the risk above includes full Gateway admin.
 - The macOS sandbox profile for D8: `sandbox-exec` is used nowhere in this repo yet, and whether it
   can confine `swift build` and a GUI preview is unmeasured.
-- Whether `ImageRenderer` covers every panel the preview needs.
+- Whether `ImageRenderer` covers every panel the preview needs. Measured locally on 2026-12-06: all
+  seven panels render, but AppKit-backed controls come out as placeholder boxes and scroll views
+  empty, so previews show layout only.
+- Whether `codesign` started from the HUD reaches Adam's key without a Keychain prompt, and whether
+  TCC grants survive the re-sign.
 - Whether `jorah-projects` has `AdamHikl/jorah` registered as a project on the PC (live config, not
   read).
 - ADR 0006's follow-up, a forced-command SSH key for the switches, would shrink what a changed HUD can

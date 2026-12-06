@@ -10,7 +10,7 @@ struct PCPanel: View {
     var body: some View {
         // A new reading redraws this through the model. The one change that comes with time alone,
         // a reading turning 10 s old, gets one redraw of its own instead of a timer every second.
-        let goesStale = model.pcStatsAsOf.map { [$0.addingTimeInterval(10.1)] } ?? []
+        let goesStale = model.pcStatsAsOf.map { [$0.addingTimeInterval(model.pcStatsMaxAge + 0.1)] } ?? []
         let _ = (model.pcStats, model.pcStatsError)
         HUDPanel(title: "PC", asOf: model.pcStatsAsOf, isDemo: model.isDemo) {
             TimelineView(.explicit(goesStale)) { _ in
@@ -28,26 +28,32 @@ struct PCPanel: View {
 
     @ViewBuilder
     private func rows(_ stats: PCStats) -> some View {
+        // Thresholds are live settings (ADR 0019 L1); the defaults are the values that were fixed here.
+        let t = model.hudSettings
+        let cpuWarm = Double(t.cpuWarmC), cpuHot = Double(t.cpuHotC)
+        let gpuWarm = Double(t.gpuWarmC), gpuHot = Double(t.gpuHotC)
+        let diskWarm = Double(t.diskWarmC), diskHot = Double(t.diskHotC)
+        let warnAt = Double(t.fillWarnPercent) / 100
         VStack(alignment: .leading, spacing: 3) {
             let cpu = stats.cpu
             MeterRow(label: "CPU", fraction: cpu?.percent.map { $0 / 100 },
-                     value: join(PCFormat.percent(cpu?.percent), temperature(cpu?.temperatureC, warm: 75, hot: 85,
+                     value: join(PCFormat.percent(cpu?.percent), temperature(cpu?.temperatureC, warm: cpuWarm, hot: cpuHot,
                                                                          reason: stats.unknown["cpu.temperatureC"])),
-                     hot: Self.level(cpu?.temperatureC, warm: 75, hot: 85),
+                     hot: Self.level(cpu?.temperatureC, warm: cpuWarm, hot: cpuHot), warnAt: warnAt,
                      help: cpu?.temperatureSource ?? stats.unknown["cpu.temperatureC"] ?? stats.unknown["cpu.percent"])
             MeterRow(label: "RAM", fraction: PCFormat.fraction(stats.memory?.usedBytes, of: stats.memory?.totalBytes),
                      value: PCFormat.usage(stats.memory?.usedBytes, of: stats.memory?.totalBytes),
-                     help: stats.unknown["memory"])
+                     warnAt: warnAt, help: stats.unknown["memory"])
             let gpu = stats.gpu
             MeterRow(label: "GPU", fraction: gpu?.percent.map { $0 / 100 },
                      value: gpu == nil ? nil : join(PCFormat.percent(gpu?.percent),
-                                                    temperature(gpu?.temperatureC, warm: 75, hot: 83, reason: nil),
+                                                    temperature(gpu?.temperatureC, warm: gpuWarm, hot: gpuHot, reason: nil),
                                                     gpu?.powerW.map { String(format: "%.0f W", $0) }),
-                     hot: Self.level(gpu?.temperatureC, warm: 75, hot: 83),
+                     hot: Self.level(gpu?.temperatureC, warm: gpuWarm, hot: gpuHot), warnAt: warnAt,
                      help: gpu?.name ?? stats.unknown["gpu"])
             MeterRow(label: "VRAM", fraction: PCFormat.fraction(gpu?.memoryUsedBytes, of: gpu?.memoryTotalBytes),
                      value: PCFormat.usage(gpu?.memoryUsedBytes, of: gpu?.memoryTotalBytes),
-                     help: stats.unknown["gpu"])
+                     warnAt: warnAt, help: stats.unknown["gpu"])
             TextRow(label: "NET",
                     value: stats.network.flatMap { network in
                         guard let down = PCFormat.rate(network.downBytesPerSec),
@@ -63,8 +69,8 @@ struct PCPanel: View {
                 MeterRow(label: disk.drives.joined(separator: " "),
                          fraction: PCFormat.fraction(disk.usedBytes, of: disk.totalBytes),
                          value: join(PCFormat.usage(disk.usedBytes, of: disk.totalBytes),
-                                     temperature(disk.temperatureC, warm: 60, hot: 70, reason: stats.unknown[key])),
-                         hot: Self.level(disk.temperatureC, warm: 60, hot: 70),
+                                     temperature(disk.temperatureC, warm: diskWarm, hot: diskHot, reason: stats.unknown[key])),
+                         hot: Self.level(disk.temperatureC, warm: diskWarm, hot: diskHot), warnAt: warnAt,
                          help: [disk.model, disk.kind?.uppercased()].compactMap { $0 }.joined(separator: " · "))
                 if index == 0 {
                     TextRow(label: "I/O",
@@ -104,13 +110,14 @@ struct MeterRow: View {
     let fraction: Double?
     let value: String?
     var hot: Heat = .normal
+    var warnAt: Double = 0.9
     var help: String?
 
     var body: some View {
         HStack(spacing: 6) {
             Text(label).font(Theme.label(9)).foregroundStyle(Theme.dim)
                 .frame(width: 34, alignment: .leading)
-            Meter(fraction: fraction)
+            Meter(fraction: fraction, warnAt: warnAt)
                 .frame(width: 54, height: 5)
             Text(value ?? "unknown")
                 .font(Theme.mono(10))
@@ -154,9 +161,10 @@ struct TextRow: View {
     }
 }
 
-/// A thin bar. Empty, with no fill, when the value is unknown; amber from 90%.
+/// A thin bar. Empty, with no fill, when the value is unknown; amber from `warnAt` (90% by default).
 struct Meter: View {
     let fraction: Double?
+    var warnAt: Double = 0.9
 
     var body: some View {
         GeometryReader { geometry in
@@ -164,7 +172,7 @@ struct Meter: View {
                 Capsule().fill(Theme.dim.opacity(0.18))
                 if let fraction {
                     Capsule()
-                        .fill(fraction >= 0.9 ? Theme.amber : Theme.accent)
+                        .fill(fraction >= warnAt ? Theme.amber : Theme.accent)
                         .frame(width: max(2, geometry.size.width * min(1, max(0, fraction))))
                 }
             }

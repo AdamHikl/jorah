@@ -1,0 +1,30 @@
+{
+  "id": "jorah-hud",
+  "name": "Jorah HUD settings",
+  "description": "Live, undoable settings for Adam's Mac HUD (ADR 0019 layer 1): which panels show, the PC stats interval and the PC panel's warning thresholds. Jorah sets them with a typed tool from the closed list in config/hud-settings.json; the HUD reads them through a read-scoped Gateway method, clamps them and lets Adam's own choice win.",
+  "categories": [
+    "other"
+  ],
+  "contracts": {
+    "tools": [
+      "hud_settings_set"
+    ]
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "listFile": {
+        "type": "string",
+        "description": "The closed key list; default config/hud-settings.json next to the plugin's repo (/opt/jorah)"
+      },
+      "stateFile": {
+        "type": "string",
+        "description": "The settings document; default ~/.jorah-hud/settings.json under the Gateway's user"
+      }
+    }
+  }
+}

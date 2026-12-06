@@ -7,7 +7,12 @@ import SwiftUI
 struct UsageSection: View {
     @Environment(HUDModel.self) private var model
 
+    /// Live setting panel_usage (ADR 0019 L1) hides this section; the brain switch above it stays.
     var body: some View {
+        if model.hudSettings.panelUsage { section }
+    }
+
+    private var section: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text("COST PER AGENT")

@@ -186,6 +186,7 @@ A failed install after a good build is `state: "failed"` with `tier: "build"` on
 | `log` | `POST /v1/log` | `{ run_id, offset, max_bytes }` → `{ offset, bytes, total_bytes, eof, text }` | `ios_status` with `log` |
 | `devices` | `POST /v1/devices` | `{}` → `{ devices: [{ alias, model, os_version, connected }] }` | `ios_status` with `devices` |
 | `sim-list`, `sim-boot`, `sim-shutdown`, `sim-install`, `sim-launch`, `sim-terminate`, `sim-screenshot`, `sim-screenshot-read` | `POST /v1/<verb>` | section 4a | `ios_install` with `simulator`, `ios_status` with `simulators` or `screenshot` |
+| `hud-sync`, `hud-build`, `hud-test`, `hud-preview`, `hud-preview-read`, `hud-stage` | `POST /v1/<verb>` | ADR 0019 layer 3; bodies in `services/ios-runner/README.md`. Tiers `build`, `test`, `preview`, `staged` | `hud_build`, `hud_test`, `hud_preview`, `hud_stage` |
 | (health) | `GET /v1/health` | → `{ contract, runner_version, busy }`, unsigned, nothing private | plugin before each call |
 
 Build verbs take a `commit`, never a branch: the plugin always passes the commit the card showed. Build verbs answer within 2 s with `state: "queued"` or `"running"`; `install-device` waits for its result. Unknown fields and unknown routes are `BAD_ARGUMENT`. HTTP status: 200 for every JSON reply, `ok` true or false; 401 with an empty body for any auth failure; 404 unknown route, 411 no length, 413 over 8 KiB, 415 not JSON, 400 unreadable JSON or contract mismatch, each with a `BAD_ARGUMENT` (or `CONTRACT_MISMATCH`) body.

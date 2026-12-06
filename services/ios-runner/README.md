@@ -29,6 +29,11 @@ The allowlist path comes from `$JORAH_IOS_RUNNER_CONFIG`, default `~/.config/jor
 | `POST /v1/sim-terminate` | `{ project, simulator }` | `{ project, simulator, terminated }` |
 | `POST /v1/sim-screenshot` | `{ project, simulator }` | `run` with a `png` artifact |
 | `POST /v1/sim-screenshot-read` | `{ run_id, offset?, max_bytes? }` (at most 262144) | `{ offset, bytes, total_bytes, eof, sha256, media_type, data_base64 }` |
+| `POST /v1/hud-sync` | `{ ref? }`, `main` (default) or `jorah/hud-<name>` | `{ ref, commit, main_commit, on_main, package_matches_main, branch_cardless, repo }`. Fetches only |
+| `POST /v1/hud-build`, `/v1/hud-test` | `{ ref, commit? }` | `run`, at once. Refused (`PACKAGE_CHANGED`) if the ref's `clients/mac-hud/Package*.swift` or `Package.resolved` differ from main's. Runs in `hud-sandbox.sb` (ADR 0019 D8, unmeasured) |
+| `POST /v1/hud-preview` | `{ build_run_id, panel }`, panel `all` or one panel | `run`, at once; tier `preview` with a `png-set` artifact |
+| `POST /v1/hud-preview-read` | `{ run_id, panel, offset?, max_bytes? }` | as `sim-screenshot-read`, plus `panel` |
+| `POST /v1/hud-stage` | `{ build_run_id }`, a succeeded `hud-build` of main | `run`, when done; tier `staged`: Development-signed `JorahHUD.app` and `manifest.json` in `<handoff>/hud/<run-id>/`. Refused on a protected path or flagged capability unless the commit is in `hud.signedOff` |
 | `GET /v1/health` | | `{ contract, runner_version, busy }`, unsigned |
 
 Every reply is `{ contract: "jorah-ios/1", ok, …, error }`, where `error` is `{ code, message, retryable }` with a code from contract section 3.
@@ -92,7 +97,7 @@ ADR 0002 D4 allows all simulator use for allowlisted projects; the allowlist mus
 
 ## Tests
 
-`just unit` runs `services/ios-runner/tests`: 72 tests with stand-ins for `xcodebuild`, `xcrun simctl`, `xcrun devicectl`, `codesign`, `pnpm`, `npx` and `pod`, real git against throwaway repositories, and the HTTP server on a free loopback port. No Xcode, device or network is needed, so they run on the Linux CI too.
+`just unit` runs `services/ios-runner/tests`: 99 tests with stand-ins for `xcodebuild`, `xcrun simctl`, `xcrun devicectl`, `codesign`, `pnpm`, `npx`, `pod`, `swift`, `sandbox-exec` and `security`, real git against throwaway repositories, and the HTTP server on a free loopback port. No Xcode, device or network is needed, so they run on the Linux CI too.
 
 `tests/fixtures/Sample` is a tiny SwiftUI app. On the Mac:
 
@@ -103,3 +108,9 @@ just ios-runner-sample
 It starts `serve` on a free loopback port with a temp allowlist and key, sends a signed `build-sim` for the fixture at `HEAD`, waits through `status`, and prints the final reply. Expect `"state": "succeeded"` and `"tier": "build"`. The fixture folder must have no uncommitted changes.
 
 `just ios-runner-sample-sim` goes on to a real simulator: it picks an iPhone simulator that is shut down now (newest iOS, unique name), boots it, installs and launches the build, takes a screenshot, reads it back in pages, stops the app and shuts the simulator down. Expect `sim-install` at tier `launch` and `"sha256_matches_artifact": true`.
+
+## HUD routes (ADR 0019, layer 3)
+
+The allowlist's optional `hud` entry turns them on (`HUD_DISABLED` without it): `repo`, `path` (jorah-build's clone), `branchCardless` (default false), `signedOff` (full commit SHAs Adam signed off with `sudo scripts/mac/hud-signoff.sh <sha>`), and optional `protectedPathsFile`, `installedFile` and `signIdentity`. Every HUD build, test and preview runs under `sandbox-exec` with `ios_runner/hud-sandbox.sb` (no network, writes only in the run folder); the profile is **not measured** yet, so runs report `sandbox.measured: false`.
+
+`hud-stage` reads the protected-path list only from `/Library/Application Support/Jorah/hud-protected-paths.json` (root:wheel 0644, installed from `config/hud-protected-paths.json` by `scripts/mac/setup-jorah-build.sh`), never the clone's copy. It diffs the build's commit against the commit in `/Users/Shared/jorah-hud-installed.json` (written by Adam's HUD); a missing or unreadable file, or a commit missing from the clone, counts as touching every protected path. Reinstalling the allowlist with `install-ios-allowlist.sh` replaces `hud.signedOff` with the file's.

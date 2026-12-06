@@ -1,0 +1,41 @@
+;; D8 sandbox for HUD branch builds, tests and previews (ADR 0019, layer 3).
+;;
+;; UNMEASURED. This profile has not been run against a real `swift build`, `swift test` or HUD
+;; preview as jorah-build. Until it is measured (no network, writes only in the run's work folder,
+;; and the build still passes), the plugin keeps a card on every branch hud_build, hud_test and
+;; hud_preview (allowlist hud.branchCardless stays false). Do not read this file as proof of
+;; containment.
+;;
+;; The runner passes realpaths with -D:
+;;   WORK       the run's work folder, the only place writes are allowed
+;;   KEY_DIR    the folder of the runner's HMAC key file (no reads)
+;;   USER_KEYCHAINS, USER_SSH, USER_CONFIG
+;;              jorah-build's ~/Library/Keychains, ~/.ssh and ~/.config (no reads)
+;; SwiftPM's own manifest sandbox can't nest inside this one, so the runner passes
+;; --disable-sandbox to swift and points its scratch, cache, config and security paths, HOME and
+;; TMPDIR into WORK.
+
+(version 1)
+(allow default)
+
+;; No network of any kind, including local sockets.
+(deny network*)
+
+;; Writes only under the run's work folder, plus the device files every tool expects.
+(deny file-write*)
+(allow file-write*
+  (subpath (param "WORK")))
+(allow file-write-data
+  (literal "/dev/null")
+  (literal "/dev/zero")
+  (literal "/dev/tty")
+  (literal "/dev/dtracehelper")
+  (regex #"^/dev/fd/[0-9]+$"))
+
+;; Secrets jorah-build holds are not readable from branch code.
+(deny file-read*
+  (subpath (param "KEY_DIR"))
+  (subpath (param "USER_KEYCHAINS"))
+  (subpath (param "USER_SSH"))
+  (subpath (param "USER_CONFIG"))
+  (subpath "/Library/Application Support/Jorah"))

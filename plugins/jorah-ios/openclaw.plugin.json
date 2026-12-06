@@ -1,7 +1,7 @@
 {
   "id": "jorah-ios",
   "name": "Jorah iOS",
-  "description": "Build Adam's iOS apps on his Mac (simulator, Development-signed device build or archive) from main or a jorah/* branch, install a device build on an allowlisted iPhone, and use the Mac's iOS Simulator (install, launch, terminate, screenshot, boot, shutdown) through the same three tools. Every build and install waits for Adam's approval card, which names the exact commit; simulator actions run without one unless simulatorCards is \"required\". Talks to the runner on the Mac over the tailnet with signed requests (docs/contracts/jorah-ios-v1.md); never uploads anything.",
+  "description": "Build Adam's iOS apps on his Mac (simulator, Development-signed device build or archive) from main or a jorah/* branch, install a device build on an allowlisted iPhone, and use the Mac's iOS Simulator (install, launch, terminate, screenshot, boot, shutdown) through the same three tools. Every build and install waits for Adam's approval card, which names the exact commit; simulator actions run without one unless simulatorCards is \"required\". Talks to the runner on the Mac over the tailnet with signed requests (docs/contracts/jorah-ios-v1.md); never uploads anything. HUD tools (ADR 0019 layer 3): hud_build, hud_test and hud_preview of main run without a card, of a jorah/hud-* branch with one (runner allowlist hud.branchCardless, default false, drops it); hud_stage stages a main build for Adam's HUD to offer, under the runner's protected-path rule and Adam's sign-off, never installs.",
   "categories": [
     "developer-tools"
   ],
@@ -9,7 +9,11 @@
     "tools": [
       "ios_build",
       "ios_install",
-      "ios_status"
+      "ios_status",
+      "hud_build",
+      "hud_test",
+      "hud_preview",
+      "hud_stage"
     ]
   },
   "activation": {

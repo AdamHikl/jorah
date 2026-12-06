@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPlugin } from "../index.js";
 import { checkInstall, checkRef, describeRun, readKey, readRun, settings, shortTail, trimPage, untrusted } from "../ios.js";
-import { COMMIT, SHA, SIM, deviceRun, png, simBuildRun, startFakeRunner } from "./fake-runner.js";
+import { COMMIT, HUD_BUILD_ID, SHA, SIM, deviceRun, hudBuildRun, png, simBuildRun, startFakeRunner } from "./fake-runner.js";
 
 // A throwaway key per test run, made here and never written to the repo.
 function keyFile(mode = 0o600, key = randomBytes(32)) {
@@ -48,10 +48,10 @@ async function harness({ runner = {}, pluginKey, runnerUrl, deps = {}, extraConf
   return { fake, hooks, tools, logs, call, after: () => fake.close() };
 }
 
-test("the plugin registers three direct tools, every schema closed", async () => {
+test("the plugin registers seven direct tools, every schema closed", async () => {
   const h = await harness();
   try {
-    assert.deepEqual(Object.keys(h.tools).sort(), ["ios_build", "ios_install", "ios_status"]);
+    assert.deepEqual(Object.keys(h.tools).sort(), ["hud_build", "hud_preview", "hud_stage", "hud_test", "ios_build", "ios_install", "ios_status"]);
     for (const t of Object.values(h.tools)) {
       assert.equal(t.catalogMode, "direct-only");
       assert.equal(t.parameters.additionalProperties, false);
@@ -676,4 +676,155 @@ test("ios_status lists simulators, alone", async () => {
     assert.match(s.content[0].text, /iPhone 17 \(iOS 27\.0\): booted/);
     assert.equal((await h.tools.ios_status.execute("s", { simulators: true, devices: true })).details.error.code, "BAD_ARGUMENT");
   } finally { await h.after(); }
+});
+
+// --- HUD tools (ADR 0019, layer 3) ---
+
+const hudRuns = (...extra) => new Map([[HUD_BUILD_ID, hudBuildRun()], ...extra.map((r) => [r.run_id, r])]);
+const hudVerbs = (h) => h.fake.verbs().filter((v) => v !== "health");
+const BRANCH_ID = "20261206T100500Z-jorah-hud-2b3c4d";
+
+for (const name of ["hud_build", "hud_test"]) {
+  test(`${name} of main runs without a card, bound to the synced commit`, async () => {
+    const h = await harness();
+    try {
+      const r = await h.call(name, {});
+      assert.equal(r.hook, undefined, "no card for main");
+      assert.equal(r.details.ok, true, r.text);
+      const sent = h.fake.calls.find((c) => c.verb === name.replace("_", "-"));
+      assert.deepEqual(sent.body, { ref: "main", commit: COMMIT });
+      assert.deepEqual(hudVerbs(h), ["hud-sync", name.replace("_", "-")]);
+    } finally { await h.after(); }
+  });
+
+  test(`${name} of a branch waits for a card naming the commit; deny or timeout sends nothing`, async () => {
+    for (const decision of ["deny", "timeout"]) {
+      const h = await harness();
+      try {
+        const r = await h.call(name, { ref: "jorah/hud-new-panel" }, decision);
+        assert.equal(r.denied, decision);
+        assert.match(r.hook.requireApproval.description, new RegExp(COMMIT));
+        assert.match(r.hook.requireApproval.description, /isn't measured/);
+        assert.deepEqual(hudVerbs(h), ["hud-sync"]);
+      } finally { await h.after(); }
+    }
+    const h = await harness();
+    try {
+      const r = await h.call(name, { ref: "jorah/hud-new-panel" });
+      assert.equal(r.details.ok, true, r.text);
+      assert.deepEqual(h.fake.calls.at(-1).body, { ref: "jorah/hud-new-panel", commit: COMMIT });
+    } finally { await h.after(); }
+  });
+}
+
+test("hud: branchCardless true on the Mac drops the branch card; a Package change is refused first", async () => {
+  let h = await harness({ runner: { branchCardless: true } });
+  try {
+    const r = await h.call("hud_build", { ref: "jorah/hud-x" });
+    assert.equal(r.hook, undefined);
+    assert.equal(r.details.ok, true, r.text);
+  } finally { await h.after(); }
+  h = await harness({ runner: { packageMatches: false } });
+  try {
+    const r = await h.call("hud_build", { ref: "jorah/hud-x" });
+    assert.match(r.blocked, /PACKAGE_CHANGED/);
+    assert.deepEqual(hudVerbs(h), ["hud-sync"]);
+  } finally { await h.after(); }
+});
+
+test("hud: bad refs and fields are refused before the Mac is asked; execute without the hook sends nothing", async () => {
+  const h = await harness();
+  try {
+    for (const p of [{ ref: "jorah/fix" }, { ref: "feature/x" }, { ref: "jorah/hud-X" }, { ref: "main", extra: 1 }, { ref: "jorah/hud-a\n" }]) {
+      const r = await h.call("hud_build", p);
+      assert.match(r.blocked, /BAD_ARGUMENT/, JSON.stringify(p));
+    }
+    assert.deepEqual(hudVerbs(h), []);
+    const out = await h.tools.hud_build.execute("stray", {});
+    assert.equal(out.details.error.code, "DENIED");
+    assert.deepEqual(hudVerbs(h), []);
+  } finally { await h.after(); }
+});
+
+test("hud: a Mac that runs another commit than the checked one is a contract mismatch", async () => {
+  const h = await harness({ runner: { ranCommit: "d".repeat(40) } });
+  try {
+    const r = await h.call("hud_build", {});
+    assert.equal(r.details.ok, false);
+    assert.equal(r.details.error.code, "CONTRACT_MISMATCH");
+  } finally { await h.after(); }
+});
+
+test("hud_preview of a main build: no card, every panel back as a checked PNG image", async () => {
+  const h = await harness({ runner: { runs: hudRuns() } });
+  try {
+    const r = await h.call("hud_preview", { run_id: HUD_BUILD_ID });
+    assert.equal(r.hook, undefined);
+    assert.equal(r.details.ok, true, r.text);
+    const images = r.out.content.filter((c) => c.type === "image");
+    assert.equal(images.length, 2);
+    assert.ok(images.every((i) => i.mimeType === "image/png"));
+    assert.deepEqual(h.fake.calls.filter((c) => c.verb === "hud-preview-read").map((c) => c.body.panel), ["main", "approvals"]);
+    assert.deepEqual(h.fake.calls.find((c) => c.verb === "hud-preview").body, { build_run_id: HUD_BUILD_ID, panel: "all" });
+  } finally { await h.after(); }
+});
+
+test("hud_preview of a branch build waits for a card; a bad panel hash shows no image", async () => {
+  const branch = hudBuildRun({ run_id: BRANCH_ID, ref: "jorah/hud-x", on_main: false });
+  let h = await harness({ runner: { runs: hudRuns(branch) } });
+  try {
+    const r = await h.call("hud_preview", { run_id: BRANCH_ID, panel: "usage" }, "deny");
+    assert.equal(r.denied, "deny");
+    assert.match(r.hook.requireApproval.description, /jorah\/hud-x/);
+    assert.deepEqual(hudVerbs(h), ["status", "hud-sync"]);
+  } finally { await h.after(); }
+  h = await harness({ runner: { runs: hudRuns(), panelSha: "e".repeat(64) } });
+  try {
+    const r = await h.call("hud_preview", { run_id: HUD_BUILD_ID, panel: "main" });
+    assert.equal(r.details.ok, false);
+    assert.equal(r.out.content.filter((c) => c.type === "image").length, 0);
+  } finally { await h.after(); }
+});
+
+test("hud_preview refuses a run that isn't a finished hud_build, and unknown panels", async () => {
+  const h = await harness({ runner: { runs: hudRuns(hudBuildRun({ run_id: BRANCH_ID, state: "failed", tier: "none" })) } });
+  try {
+    assert.match((await h.call("hud_preview", { run_id: BRANCH_ID })).blocked, /NOT_INSTALLABLE/);
+    assert.match((await h.call("hud_preview", { run_id: deviceRun().run_id })).blocked, /RUN_NOT_FOUND|NOT_INSTALLABLE/);
+    assert.match((await h.call("hud_preview", { run_id: HUD_BUILD_ID, panel: "settings" })).blocked, /BAD_ARGUMENT/);
+    assert.ok(!hudVerbs(h).includes("hud-preview"));
+  } finally { await h.after(); }
+});
+
+test("hud_stage: no card, main builds only, reports the manifest; a runner refusal is passed on", async () => {
+  const branch = hudBuildRun({ run_id: BRANCH_ID, ref: "jorah/hud-x", on_main: false });
+  let h = await harness({ runner: { runs: hudRuns(branch) } });
+  try {
+    assert.equal(await h.hooks.before_tool_call({ toolName: "hud_stage", params: { run_id: HUD_BUILD_ID } }, {}), undefined);
+    const r = await h.call("hud_stage", { run_id: HUD_BUILD_ID });
+    assert.equal(r.details.ok, true, r.text);
+    assert.equal(r.details.run.tier, "staged");
+    assert.match(r.text, /manifest\.json/);
+    assert.match(r.text, /nothing is installed/);
+    const off = await h.call("hud_stage", { run_id: BRANCH_ID });
+    assert.equal(off.details.error.code, "NOT_ON_MAIN");
+    assert.equal(hudVerbs(h).filter((v) => v === "hud-stage").length, 1);
+  } finally { await h.after(); }
+  h = await harness({ runner: { runs: hudRuns(), stageError: "PROTECTED_CHANGE" } });
+  try {
+    const r = await h.call("hud_stage", { run_id: HUD_BUILD_ID });
+    assert.equal(r.details.ok, false);
+    assert.equal(r.details.error.code, "PROTECTED_CHANGE");
+  } finally { await h.after(); }
+});
+
+test("hud tiers: a run claiming more than its kind proves, or a HUD tier on an iOS run, is unknown", () => {
+  assert.equal(readRun(hudBuildRun({ tier: "staged" })).tier, "unknown");
+  assert.equal(readRun(hudBuildRun({ artifact: null })).tier, "unknown");
+  assert.equal(readRun(hudBuildRun()).tier, "build");
+  assert.equal(readRun(hudBuildRun({ kind: "hud-test", artifact: null, tier: "test" })).tier, "test");
+  assert.equal(readRun(hudBuildRun({ kind: "hud-preview", tier: "preview" })).tier, "unknown", "a preview needs a png-set");
+  assert.equal(readRun(deviceRun({ tier: "staged" })).tier, "unknown");
+  assert.equal(readRun(hudBuildRun()).sandbox_measured, false);
+  assert.match(describeRun(readRun(hudBuildRun())), /not measured|unmeasured/i);
 });

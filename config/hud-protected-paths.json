@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "paths": [
+    "clients/mac-hud/Sources/HUDCore/Approvals.swift",
+    "clients/mac-hud/Sources/HUDCore/VoiceConfirm.swift",
+    "clients/mac-hud/Sources/HUDCore/OwnerLine.swift",
+    "clients/mac-hud/Sources/HUDCore/Drive.swift",
+    "clients/mac-hud/Sources/JorahHUD/Views/ApprovalsPanel.swift",
+    "clients/mac-hud/Sources/JorahHUD/Views/PairingView.swift",
+    "clients/mac-hud/Sources/JorahHUD/Views/PowerView.swift",
+    "clients/mac-hud/Sources/JorahHUD/Views/BrainView.swift",
+    "clients/mac-hud/Sources/JorahHUD/Model/HUDModel.swift",
+    "clients/mac-hud/Sources/JorahHUD/Model/PowerControl.swift",
+    "clients/mac-hud/Sources/JorahHUD/Model/BundledScript.swift",
+    "clients/mac-hud/Sources/JorahHUD/Model/DriveServer.swift",
+    "clients/mac-hud/Sources/JorahHUD/Model/HUDModel+Drive.swift",
+    "clients/mac-hud/Sources/JorahHUD/Gateway/",
+    "clients/mac-hud/Package*.swift",
+    "clients/mac-hud/Package.resolved",
+    "clients/mac-hud/Info.plist",
+    "clients/mac-hud/scripts/",
+    "scripts/pc/jorah-power.sh",
+    "scripts/pc/jorah-brain.sh",
+    "justfile"
+  ],
+  "capabilityPatterns": [
+    "\\bProcess\\b",
+    "\\bNSTask\\b",
+    "\\bposix_spawn",
+    "\\bdlopen\\b",
+    "\\bssh\\b",
+    "\\bSecItem[A-Za-z]*\\b",
+    "\\bURLSession\\b",
+    "plugin\\.approval\\.resolve",
+    "device\\.scopes\\."
+  ]
+}

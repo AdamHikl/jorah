@@ -31,10 +31,15 @@ const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const KINDS = new Set(["simulator", "device", "archive"]);
 const CONFIGURATIONS = new Set(["Debug", "Release"]);
 const STATES = new Set(["queued", "running", "succeeded", "failed", "cancelled", "unknown"]);
-const TIERS = ["none", "build", "install", "launch"];
+const TIERS = ["none", "build", "install", "launch", "test", "preview", "staged"];
+// HUD runs (ADR 0019, layer 3): each kind proves at most its own tier.
+const HUD_TIER = { "hud-build": "build", "hud-test": "test", "hud-preview": "preview", "hud-stage": "staged" };
+export const HUD_PANELS = ["all", "main", "approvals", "pc", "usage", "studio", "teleprompter", "rooms"];
+// main, or jorah/hud-<name> as the runner's HUD_REF_RE: a-z, 0-9 and "-", not ending in "-".
+const HUD_REF = /^(main|jorah\/hud-[a-z0-9-]{0,49}[a-z0-9])$/;
 const VERB_FOR_KIND = { simulator: "build-sim", device: "build-device", archive: "archive" };
 // Verbs that start something on the Mac. A lost reply to one of these leaves the state unknown.
-const MUTATING = new Set(["build-sim", "build-device", "archive", "install-device", "sim-boot", "sim-shutdown", "sim-install", "sim-launch", "sim-terminate", "sim-screenshot"]);
+const MUTATING = new Set(["build-sim", "build-device", "archive", "install-device", "sim-boot", "sim-shutdown", "sim-install", "sim-launch", "sim-terminate", "sim-screenshot", "hud-build", "hud-test", "hud-preview", "hud-stage"]);
 
 export const HEALTH_TIMEOUT_MS = 5000;
 export const LOG_PAGE_MAX = 262144;
@@ -100,6 +105,27 @@ export function checkBuild(cfg, p = {}) {
   const configuration = p.configuration ?? "Debug";
   if (!CONFIGURATIONS.has(configuration)) throw new IosError("BAD_ARGUMENT", "configuration must be Debug or Release.");
   return { project, kind: p.kind, ref: checkRef(p.ref), configuration };
+}
+
+/** hud_build and hud_test: { ref } only, main by default. */
+export function checkHudRef(p = {}) {
+  const extra = Object.keys(p).filter((k) => k !== "ref");
+  if (extra.length) throw new IosError("BAD_ARGUMENT", `Unknown field ${extra[0]}.`);
+  const ref = p.ref ?? "main";
+  if (typeof ref !== "string" || !HUD_REF.test(ref)) throw new IosError("BAD_ARGUMENT", "ref must be main or jorah/hud-<name> (a-z, 0-9, -).");
+  return { ref };
+}
+
+/** hud_preview: { run_id of a hud build, panel }. hud_stage: { run_id } only. */
+export function checkHudRun(p = {}, { panel = false } = {}) {
+  const allowed = panel ? ["run_id", "panel"] : ["run_id"];
+  const extra = Object.keys(p).filter((k) => !allowed.includes(k));
+  if (extra.length) throw new IosError("BAD_ARGUMENT", `Unknown field ${extra[0]}.`);
+  if (typeof p.run_id !== "string" || !RUN_ID.test(p.run_id)) throw new IosError("BAD_ARGUMENT", "run_id must be the run ID of a hud_build.");
+  if (!panel) return { run_id: p.run_id };
+  const name = p.panel ?? "all";
+  if (!HUD_PANELS.includes(name)) throw new IosError("BAD_ARGUMENT", `panel must be one of ${HUD_PANELS.join(", ")}.`);
+  return { run_id: p.run_id, panel: name };
 }
 
 export function checkCommit(commit) {
@@ -308,7 +334,20 @@ export function readRun(raw) {
   const artifactProved = a && typeof a === "object" && typeof a.path === "string" && Number.isInteger(a.bytes) && a.bytes > 0 && SHA256.test(a.sha256 ?? "");
   const pid = Number.isInteger(raw.process_id) && raw.process_id > 0 ? raw.process_id : null;
   const level = TIERS.indexOf(tier);
-  if (kind === "sim-screenshot" && level >= 1) {
+  const hudTier = HUD_TIER[kind] ?? null;
+  const panels = kind === "hud-preview" ? readPanels(a) : null;
+  if (hudTier) {
+    if (tier !== "none" && tier !== "unknown" && tier !== hudTier) {
+      tier = "unknown";
+      tierDoubt = `A ${kind} run proves at most ${hudTier}, but the Mac claimed ${raw.tier}, so no tier is claimed.`;
+    } else if (tier === hudTier && kind !== "hud-test" && !(kind === "hud-preview" ? panels : artifactProved)) {
+      tier = "unknown";
+      tierDoubt = "The Mac claimed a tier but didn't report the artifact's size and hash, so no tier is claimed.";
+    }
+  } else if (level >= 4) {
+    tier = "unknown";
+    tierDoubt = "The Mac claimed a HUD tier for a run that isn't a HUD run, so no tier is claimed.";
+  } else if (kind === "sim-screenshot" && level >= 1) {
     tier = "unknown";
     tierDoubt = "A screenshot run can't prove an install or launch, but the Mac claimed one, so no tier is claimed.";
   } else if (level >= 1 && kind !== "sim-launch" && !artifactProved) {
@@ -334,6 +373,7 @@ export function readRun(raw) {
     tier_note: oneLine(raw.tier_note) || null,
     tier_doubt: tierDoubt,
     artifact: artifactProved ? { kind: a.kind ?? null, path: a.path, bytes: a.bytes, sha256: a.sha256 } : null,
+    ...(hudTier ? readHudFields(raw, a, panels) : {}),
     device: raw.device && typeof raw.device === "object" ? { alias: raw.device.alias ?? null, model: raw.device.model ?? null, os_version: raw.device.os_version ?? null } : null,
     simulator: sim ? { name: typeof sim.name === "string" ? sim.name : null, os: typeof sim.os === "string" ? sim.os : null, state: typeof sim.state === "string" ? sim.state : "unknown" } : null,
     process_id: pid,
@@ -381,6 +421,39 @@ export function logPlace(runId) {
   return `the runner's state folder on the Mac (runs/${runId}/run.log)`;
 }
 
+/** A hud-preview's PNGs: each one an enum panel, named <panel>.png, with size and hash. Else null. */
+function readPanels(a) {
+  if (!a || typeof a !== "object" || a.kind !== "png-set" || !Array.isArray(a.panels) || a.panels.length < 1) return null;
+  const out = [];
+  for (const p of a.panels) {
+    if (!p || !HUD_PANELS.includes(p.name) || p.name === "all" || p.file !== `${p.name}.png` || !Number.isInteger(p.bytes) || p.bytes < 1 || !SHA256.test(p.sha256 ?? "")) return null;
+    if (out.some((q) => q.name === p.name)) return null;
+    out.push({ name: p.name, bytes: p.bytes, sha256: p.sha256 });
+  }
+  return out;
+}
+
+const strings = (x) => (Array.isArray(x) ? x.filter((s) => typeof s === "string").slice(0, 50).map(oneLine) : null);
+
+/** HUD fields the plugin reports or decides on. Anything malformed becomes null (unknown). */
+function readHudFields(raw, a, panels) {
+  const pr = raw.protected;
+  const touched = strings(pr?.touched);
+  const flagged = strings(pr?.flagged);
+  return {
+    ref: typeof raw.ref === "string" && HUD_REF.test(raw.ref) ? raw.ref : null,
+    on_main: typeof raw.on_main === "boolean" ? raw.on_main : null,
+    panel: HUD_PANELS.includes(raw.panel) ? raw.panel : null,
+    panels,
+    skipped: panels ? (strings(a.skipped) ?? []).filter((s) => HUD_PANELS.includes(s)) : null,
+    base_commit: typeof raw.base_commit === "string" && COMMIT.test(raw.base_commit) ? raw.base_commit : null,
+    protected: pr && touched && flagged && typeof pr.signedOff === "boolean" ? { touched, flagged, signedOff: pr.signedOff } : null,
+    manifest: a && typeof a.manifest === "string" ? a.manifest : null,
+    executable_sha256: a && SHA256.test(a.executable_sha256 ?? "") ? a.executable_sha256 : null,
+    sandbox_measured: raw.sandbox && typeof raw.sandbox === "object" ? raw.sandbox.measured === true : null,
+  };
+}
+
 /** Chat text for one run: state, tier, artifact, counts, log pointer, then untrusted excerpts. */
 export function describeRun(run, { withTail = true } = {}) {
   if (!run) return "The Mac returned no run, so its state is unknown.";
@@ -395,6 +468,7 @@ export function describeRun(run, { withTail = true } = {}) {
   if (run.process_id) lines.push(`Process ID: ${run.process_id}.`);
   if (run.device) lines.push(`Device: ${run.device.alias ?? "?"}${run.device.model ? ` (${run.device.model}${run.device.os_version ? `, iOS ${run.device.os_version}` : ""})` : ""}.`);
   if (run.artifact) lines.push(`Artifact on the Mac: ${run.artifact.path} (${mb(run.artifact.bytes)}, sha256 ${run.artifact.sha256.slice(0, 12)}…).`);
+  if (HUD_TIER[run.kind]) lines.push(...describeHud(run));
   if (BUILD_KINDS.has(run.kind) || run.summary.errors !== null || run.summary.warnings !== null) {
     lines.push(`Errors: ${shown(run.summary.errors)}, warnings: ${shown(run.summary.warnings)}.`);
   }
@@ -406,6 +480,20 @@ export function describeRun(run, { withTail = true } = {}) {
     lines.push(`Last lines of the log:`, untrusted(shortTail(run.log.tail)));
   }
   return lines.join("\n");
+}
+
+function describeHud(run) {
+  const lines = [];
+  if (run.ref) lines.push(`Ref: ${run.ref}${run.on_main === true ? ", on main" : run.on_main === false ? ", not on main" : ", main ancestry unknown"}.`);
+  if (run.sandbox_measured === false) lines.push("Ran under the D8 sandbox, which is not measured yet: not proof of containment.");
+  if (run.panels) lines.push(`Panels: ${run.panels.map((p) => p.name).join(", ")}${run.skipped?.length ? `; skipped: ${run.skipped.join(", ")}` : ""}.`);
+  if (run.manifest) lines.push(`Manifest: ${run.manifest}.`);
+  if (run.protected) {
+    const p = run.protected;
+    lines.push(`Protected paths touched: ${p.touched.length ? p.touched.join(", ") : "none"}. Capability flags: ${p.flagged.length ? p.flagged.join(", ") : "none"}.${p.signedOff ? " Signed off by Adam." : ""}`);
+  }
+  if (run.kind === "hud-stage" && run.base_commit) lines.push(`Compared with the installed HUD at ${run.base_commit.slice(0, 12)}.`);
+  return lines;
 }
 
 /** One log page, trimmed to whole lines. Returns the text and where the next page starts. */
@@ -433,13 +521,13 @@ export function trimPage(page) {
  * on the number of pages. The bytes must match the reply's sha256 and the expected one from the run,
  * and start like a PNG; otherwise nothing is shown.
  */
-export async function readScreenshot(client, runId, { pageSize = LOG_PAGE_MAX, expectSha, signal } = {}) {
+export async function readScreenshot(client, runId, { pageSize = LOG_PAGE_MAX, expectSha, signal, verb = "sim-screenshot-read", extra = {} } = {}) {
   const parts = [];
   let offset = 0;
   let total = null;
   let sha = null;
   for (let page = 0; ; page++) {
-    const r = await client.call("sim-screenshot-read", { run_id: runId, offset, max_bytes: pageSize }, { signal });
+    const r = await client.call(verb, { run_id: runId, ...extra, offset, max_bytes: pageSize }, { signal });
     if (!Number.isInteger(r?.total_bytes) || r.total_bytes < 1 || typeof r.data_base64 !== "string" || r.offset !== offset || !SHA256.test(r.sha256 ?? "")) {
       throw new IosError("RUNNER_ERROR", "The Mac's screenshot reply wasn't readable, so no image is shown.");
     }

@@ -94,6 +94,10 @@
     "ios_build": [],
     "ios_install": [],
     "ios_status": [],
+    "hud_build": [],
+    "hud_test": [],
+    "hud_preview": [],
+    "hud_stage": [],
     "youtube_channel": ["outsideText", "privateData"],
     "youtube_videos": ["outsideText", "privateData"],
     "youtube_video_stats": ["outsideText", "privateData"],
@@ -143,6 +147,7 @@
         "exec", "process",
         "github_list_repos", "github_sync", "github_clone", "github_branch_report",
         "ios_build", "ios_install", "ios_status",
+        "hud_build", "hud_test", "hud_preview", "hud_stage",
         "session_status", "sessions_yield", "tool_search", "tool_describe"
       ],
       "jobKinds": ["coding-job", "project-coding-run", "background-shell"]

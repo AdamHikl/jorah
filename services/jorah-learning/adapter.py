@@ -2,26 +2,32 @@
 
 Backends, picked by JORAH_LEARNING_BACKEND:
   - `fake` (tests): answers come from set_fake() or the JSON file in JORAH_LEARNING_FAKE
-    ({"reflect": "...", "second": "..."}); session text from JORAH_LEARNING_FAKE_SESSIONS/<session>.txt.
+    ({"reflect": "...", "second": "..."}); session text from JORAH_LEARNING_FAKE_SESSIONS/<name>.txt,
+    <name> being the signal's session_id when it has one, else its session.
   - `openclaw` (default on the PC): `openclaw --profile <profile> agent --agent background
     --message-file /dev/stdin --json`, the Sonnet lane with no tools needed. The prompt goes over
     stdin, never argv (argv is visible to every process) and never a file of ours. Session text is
-    read in place with `openclaw sessions tail` from OpenClaw's own store; it reaches the model and is
-    never written to any file of the learning loop.
+    read in place from the Gateway's `chat.history` (`openclaw --profile <profile> gateway call
+    chat.history --json --params '{"sessionKey":K,"limit":200[,"offset":N]}'`), pinned to the
+    signal's OpenClaw sessionId (read_session). Only ids and numbers go on argv. The text reaches
+    the model and is never written to any file of the learning loop.
 
 No API key is read or set here. A failed call returns None: the caller treats it as unknown.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import json
 import os
 import re
 import subprocess
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 _fake: Callable[[str, str], str | None] | None = None
 _fake_sessions: Callable[[str], str | None] | None = None
+# Tests: stands in for the `openclaw gateway call` process. runner(argv, timeout) -> (exit code, stdout).
+_runner: Callable[[list[str], int], tuple[int, str]] | None = None
 MAX_SESSION_CHARS = 20000
 MAX_REPLY_CHARS = 20000
 
@@ -39,9 +45,15 @@ def openclaw_bin() -> str:
 
 
 def set_fake(fn=None, sessions=None) -> None:
-    """Tests: fn(task, prompt) -> reply; sessions(session) -> text."""
+    """Tests: fn(task, prompt) -> reply; sessions(session id, else session) -> text."""
     global _fake, _fake_sessions
     _fake, _fake_sessions = fn, sessions
+
+
+def set_runner(fn=None) -> None:
+    """Tests: fn(argv, timeout) -> (exit code, stdout) replaces the `openclaw gateway call` process."""
+    global _runner
+    _runner = fn
 
 
 def call(task: str, prompt: str, timeout: int = 600) -> str | None:
@@ -93,32 +105,249 @@ def reply_text(stdout: str) -> str | None:
 
 
 _SAFE_SESSION = re.compile(r"^[A-Za-z0-9:._-]{1,200}$")
+_TOOL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$")
+HISTORY_PAGE = 200          # rows per chat.history page (the Gateway schema allows 1..1000)
+HISTORY_MAX_PAGES = 5       # at most 1000 rows back
+SIGNAL_TS_SPAN_MS = 1000    # a signal's `ts` has whole seconds: it means [ts, ts + 1 s)
+_TOOL_CALL_TYPES = ("toolCall", "tool_use", "toolUse", "functionCall")
+_TOOL_ROLES = ("toolResult", "tool", "toolResponse")
 
 
-def read_session(session: str) -> str | None:
-    """Text of one session, read in place, bounded. None when it can't be read (skip it)."""
-    if not _SAFE_SESSION.match(session or ""):
-        return None
+def read_session(session: str, session_id: str | None = None, key: str | None = None,
+                 at: Iterable[str] = ()) -> str | None:
+    """Text of one session, read in place, bounded. None when it can't be read (skip / unknown).
+
+    `session` is the signal's `session`; `session_id` the OpenClaw sessionId L1 pinned (only when it
+    knew it); `key` the session key; `at` the `ts` of the cited signal rows. The `openclaw` backend
+    reads by the pinned id and fails closed: no id, no key, no times, a failed call, a reply for
+    another sessionId, or a signal time it can't place inside one conversation all give None. It
+    never falls back to the key alone (after a daily or idle reset the key names a newer session)."""
     if backend() == "fake":
+        name = session_id or session
+        if not _SAFE_SESSION.match(name or ""):
+            return None
         if _fake_sessions is not None:
-            t = _fake_sessions(session)
+            t = _fake_sessions(name)
         else:
             d = os.environ.get("JORAH_LEARNING_FAKE_SESSIONS")
-            p = Path(d, session + ".txt") if d else None
+            p = Path(d, name + ".txt") if d else None
             t = p.read_text(encoding="utf-8") if p and p.exists() else None
         return t[-MAX_SESSION_CHARS:] if t else None
     if backend() != "openclaw":
         return None
-    key = session if session.startswith("agent:") else f"agent:main:{session}"
-    cmd = [openclaw_bin(), "--profile", profile(), "sessions", "tail", "--agent", "main",
-           "--session-key", key, "--tail", "400"]
+    return read_history(session_id, key, at)
+
+
+def _gateway_call(method: str, params: dict, timeout: int = 60) -> dict | None:
+    """One read-only Gateway RPC. The params hold ids and numbers only, never session text."""
+    cmd = [openclaw_bin(), "--profile", profile(), "gateway", "call", method, "--json",
+           "--params", json.dumps(params, separators=(",", ":")), "--timeout", str(timeout * 1000)]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        if _runner is not None:
+            code, out = _runner(cmd, timeout + 30)
+        else:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30)
+            code, out = p.returncode, p.stdout
     except (OSError, subprocess.TimeoutExpired):
         return None
-    if p.returncode != 0 or not p.stdout.strip():
+    if code != 0 or not isinstance(out, str):
         return None
-    return p.stdout[-MAX_SESSION_CHARS:]
+    try:
+        data = json.loads(out)
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _num(v) -> int | None:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")):
+        return None
+    return int(v)
+
+
+def _ms(row: dict) -> int | None:
+    t = _num(row.get("timestamp"))
+    if t is None:
+        meta = row.get("__openclaw")
+        t = _num(meta.get("recordTimestampMs")) if isinstance(meta, dict) else None
+    return t
+
+
+def _kind(row: dict) -> str | None:
+    meta = row.get("__openclaw")
+    k = meta.get("kind") if isinstance(meta, dict) else None
+    return k if isinstance(k, str) else None
+
+
+def _row_id(row: dict):
+    meta = row.get("__openclaw")
+    if isinstance(meta, dict) and isinstance(meta.get("id"), str):
+        return (meta["id"], meta.get("seq"))
+    return None
+
+
+def _signal_ms(ts) -> int | None:
+    try:
+        d = _dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        return None
+    return int(d.timestamp() * 1000)
+
+
+def _history_page_ok(page: dict | None, session_id: str, key: str) -> bool:
+    """The Gateway confirms the page is the pinned session: its `sessionId` (and `sessionInfo`'s, when
+    that names one) equals the pinned id, and its `sessionKey`, when present, is our key."""
+    if page is None or page.get("sessionId") != session_id or not isinstance(page.get("messages"), list):
+        return False
+    if "sessionKey" in page and page.get("sessionKey") != key:
+        return False
+    info = page.get("sessionInfo")
+    if isinstance(info, dict) and "sessionId" in info and info.get("sessionId") != session_id:
+        return False
+    return True
+
+
+def _fetch_history(session_id: str, key: str, earliest_ms: int) -> tuple[list[dict], bool] | None:
+    """Rows oldest first, and whether they reach the start of the transcript. Pages backward with
+    `hasMore`/`nextOffset` until a row is no later than the earliest signal, or the page cap."""
+    rows: list[dict] = []
+    offset = None
+    for _ in range(HISTORY_MAX_PAGES):
+        params: dict = {"sessionKey": key, "limit": HISTORY_PAGE}
+        if offset is not None:
+            params["offset"] = offset
+        page = _gateway_call("chat.history", params)
+        if not _history_page_ok(page, session_id, key):
+            return None
+        seen = {_row_id(m) for m in rows} - {None}
+        older = [m for m in page["messages"] if isinstance(m, dict) and (_row_id(m) is None or _row_id(m) not in seen)]
+        rows = older + rows
+        nxt = page.get("nextOffset")
+        if page.get("hasMore") is not True:
+            return rows, True
+        if _num(nxt) is None or nxt < 0 or nxt == offset:
+            return None
+        first = next((t for t in (_ms(m) for m in rows) if t is not None), None)
+        if first is not None and first <= earliest_ms:
+            return rows, False
+        offset = int(nxt)
+    return rows, False
+
+
+def _segments(rows: list[dict], complete: bool) -> list[tuple[float, float, list[dict]]]:
+    """Conversations under one sessionId, split at reset boundaries (`/new` and `/reset` keep the
+    sessionId and record a row with `__openclaw.kind: "reset"`). Each is (lo, hi, rows): a signal at
+    [t, t + 1 s) belongs to it when lo <= t and t + 1 s <= hi. A boundary whose time is missing or
+    out of order with its neighbours widens to the gap between them, so a signal there fits nowhere.
+    The first conversation starts at -inf only when the rows reach the start of the transcript."""
+    parts: list[list[dict]] = [[]]
+    marks: list[int | None] = []
+    for r in rows:
+        if _kind(r) == "reset":
+            marks.append(_ms(r))
+            parts.append([])
+        else:
+            parts[-1].append(r)
+
+    def first(p):
+        return next((t for t in (_ms(m) for m in p) if t is not None), None)
+
+    def last(p):
+        return next((t for t in (_ms(m) for m in reversed(p)) if t is not None), None)
+
+    inf = float("inf")
+    edges: list[tuple[float, float]] = []  # edge i sits between parts[i] and parts[i + 1]
+    for i, b in enumerate(marks):
+        prev = max((x for x in (last(p) for p in parts[:i + 1]) if x is not None), default=None)
+        nxt = min((x for x in (first(p) for p in parts[i + 1:]) if x is not None), default=None)
+        if b is not None and (prev is None or prev <= b) and (nxt is None or b <= nxt):
+            edges.append((b, b))
+        else:
+            edges.append((prev if prev is not None else -inf, nxt if nxt is not None else inf))
+    out = []
+    for i, p in enumerate(parts):
+        if i > 0:
+            lo = edges[i - 1][1]
+        elif complete:
+            lo = -inf
+        else:
+            f = first(p)
+            lo = f if f is not None else inf
+        hi = edges[i][0] if i < len(edges) else inf
+        out.append((lo, hi, p))
+    return out
+
+
+def _tool_name(x: dict) -> str:
+    for k in ("name", "toolName"):
+        v = x.get(k)
+        if isinstance(v, str) and _TOOL_NAME.match(v):
+            return v
+    return "tool"
+
+
+def render_row(row: dict) -> str | None:
+    """Adam's and Jorah's own text, and tool names with ok/error. Never a tool argument or a tool
+    result body: those can hold outside text, which must not reach the reflector."""
+    role = row.get("role")
+    if role in _TOOL_ROLES:
+        return f"[tool {_tool_name(row)}: {'error' if row.get('isError') is True else 'ok'}]"
+    if role not in ("user", "assistant"):
+        return None
+    c = row.get("content")
+    parts: list[str] = []
+    if isinstance(c, str):
+        parts.append(c)
+    elif isinstance(c, list):
+        for b in c:
+            if not isinstance(b, dict):
+                continue
+            t = b.get("type")
+            if t == "text" and isinstance(b.get("text"), str):
+                parts.append(b["text"])
+            elif t in _TOOL_CALL_TYPES:
+                parts.append(f"[tool call {_tool_name(b)}]")
+            elif t in ("tool_result", "toolResult"):
+                err = b.get("is_error") is True or b.get("isError") is True
+                parts.append(f"[tool result: {'error' if err else 'ok'}]")
+            elif t == "image":
+                parts.append("[image]")
+    text = "\n".join(x for x in parts if x.strip()).strip()
+    if not text:
+        return None
+    return f"{'Adam' if role == 'user' else 'Jorah'}: {text}"
+
+
+def read_history(session_id: str | None, key: str | None, at: Iterable[str]) -> str | None:
+    """The `openclaw` backend of read_session. None on anything it can't confirm."""
+    if not session_id or not _SAFE_SESSION.match(session_id) or session_id.startswith("agent:"):
+        return None
+    if not key or not _SAFE_SESSION.match(key) or not key.startswith("agent:"):
+        return None
+    times = [_signal_ms(t) for t in at]
+    if not times or any(t is None for t in times):
+        return None
+    got = _fetch_history(session_id, key, min(times))
+    if got is None:
+        return None
+    rows, complete = got
+    segs = _segments(rows, complete)
+    chosen: set[int] = set()
+    for t in times:
+        fits = [i for i, (lo, hi, _) in enumerate(segs) if lo <= t and t + SIGNAL_TS_SPAN_MS <= hi]
+        if len(fits) != 1:
+            return None
+        chosen.add(fits[0])
+    blocks = []
+    for i in sorted(chosen):
+        lines = [x for x in (render_row(r) for r in segs[i][2]) if x]
+        if not lines:
+            return None
+        blocks.append("\n".join(lines))
+    text = "\n[reset: a different conversation follows]\n".join(blocks)
+    return text[-MAX_SESSION_CHARS:] if text else None
 
 
 def parse_json_reply(reply: str | None) -> dict | None:

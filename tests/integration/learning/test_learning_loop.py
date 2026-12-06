@@ -173,19 +173,21 @@ class TestLearningLoop(LoopBase):
         correction = [r for r in rows if r["kind"] == "correction"]
         self.assertEqual(len(correction), 1)
         self.assertEqual(correction[0]["session_key"], "agent:main:main")
+        self.assertEqual(correction[0]["session_id"], "sess-a")
         self.assertEqual(correction[0]["source"], "adam-typed")
         self.assertEqual(correction[0]["taint"], [])
         turns = [r for r in rows if r["kind"] == "turn"]
         self.assertEqual(len(turns), 2)
-        self.assertTrue(all(r["simhash"] is None and r["session_key"] == "agent:main:main" for r in turns))
+        self.assertTrue(all(r["simhash"] is None and r["session_key"] == "agent:main:main"
+                            and r["session_id"] == "sess-a" for r in turns))
         self.assertNotIn("aspect ratio", (self.state / "signals.jsonl").read_text())
         return correction[0]
 
     def test_correction_to_lesson_drift_undo_and_digest(self):
         c = self.adam_corrects()
         day, now = self.times(self.signals())
-        # L3 reads the session by its key (amendment 2026-12-05); only the key's transcript exists.
-        self.session_text("agent:main:main", "Adam: no, that's wrong: ask about the aspect ratio first.")
+        # L3 reads the session by its pinned sessionId (amendments 2026-12-05), never by the key.
+        self.session_text("sess-a", "Adam: no, that's wrong: ask about the aspect ratio first.")
         self.fake_model([{"op": "add", "scope": "general", "skill": None, "text": LESSON,
                           "evidence": [{"session": c["session"], "turn": c["turn"], "signal": "correction"}]}])
 
@@ -245,10 +247,23 @@ class TestLearningLoop(LoopBase):
             if p.is_file() and p.suffix in (".jsonl", ".md", ".json"):
                 self.assertNotIn("that's wrong", p.read_text(errors="replace"), p)
 
+    def test_after_a_reset_the_key_names_another_session_so_nothing_is_read(self):
+        # A daily/idle reset gave the key a new sessionId: only the newer transcript exists. The
+        # signals are pinned to sess-a, so the reader finds nothing and never reads sess-b instead.
+        c = self.adam_corrects()
+        day, now = self.times(self.signals())
+        self.session_text("sess-b", "Adam: book the dentist for Tuesday.")
+        self.fake_model([{"op": "add", "scope": "general", "skill": None, "text": LESSON,
+                          "evidence": [{"session": c["session"], "turn": c["turn"], "signal": "correction"}]}])
+        out = self.learning_run(now, day)
+        self.assertEqual((out["reflect"]["sessions"], out["reflect"]["unreadable"]), (0, 1), out["reflect"])
+        self.assertEqual(self.rows("ledger.jsonl"), [])
+        self.assertEqual((self.ws / "LESSONS.md").read_bytes(), self.template)
+
     def test_gate_unknown_leaves_the_lesson_proposed(self):
         c = self.adam_corrects()
         day, now = self.times(self.signals())
-        self.session_text("agent:main:main", "Adam: no, that's wrong: ask about the aspect ratio first.")
+        self.session_text("sess-a", "Adam: no, that's wrong: ask about the aspect ratio first.")
         self.fake_model([{"op": "add", "scope": "general", "skill": None, "text": LESSON,
                           "evidence": [{"session": c["session"], "turn": c["turn"], "signal": "correction"}]}])
         shutil.rmtree(self.graders)  # no grader store: the real gate can only say unknown
@@ -271,7 +286,7 @@ class TestLearningLoop(LoopBase):
         self.assertEqual(len(c), 1)
         self.assertTrue(any(r["kind"] == "session_taint" and "outside_text" in r["taint"] for r in rows), rows)
         day, now = self.times(rows)
-        self.session_text("agent:main:main", "Adam: no, that's wrong: do it the other way.")
+        self.session_text("sess-web", "Adam: no, that's wrong: do it the other way.")
         self.fake_model([{"op": "add", "scope": "general", "skill": None, "text": LESSON,
                           "evidence": [{"session": c[0]["session"], "turn": c[0]["turn"], "signal": "correction"}]}])
         out = self.learning_run(now, day)

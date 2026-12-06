@@ -124,9 +124,10 @@ older reader still works on newer files.
 ### Signals
 
 - `session_key`: every row L1 writes carries it, the OpenClaw session key (`agent:main:main`), or
-  null when unknown. `session` stays the session id. L3 reads a transcript by `session_key` when a
-  row has one, else by `session`. After `/new` the same key names a newer transcript, so an old
-  session read by key may show the newer one (open).
+  null when unknown. `session` stays the session id, or the key when the id was unknown. L3 never
+  reads a transcript by the key alone: see "Session reader" below.
+- `session_id`: the OpenClaw sessionId the guard saw for that key, only when it actually knew it,
+  else null. Never copied from `session` or guessed.
 - New `kind` `turn`: one row per Adam turn to `main`, `source` `adam-typed` or `adam-spoken` only,
   no text (`simhash` and `skill` null), at most one per run. The L3 reflector ignores turn rows;
   they never select a session.
@@ -194,3 +195,24 @@ Default suites: every known suite but `safety`. Holdout cases live in `routing`,
   in `workspace/AGENTS.md` ("Main session: also read `LESSONS.md`").
 - `LESSONS.md` and `memory/inbox/skill-proposals.md` are guard red lines: Jorah may read them,
   never write them. Only the promoter writes them.
+
+### Session reader (L3)
+
+- The reflector and the second check read a cited session through the Gateway's `chat.history`:
+  `openclaw --profile <profile> gateway call chat.history --json --params
+  '{"sessionKey":"<key>","limit":200[,"offset":N]}'`, paging back with `hasMore`/`nextOffset`.
+  The params hold the key and numbers only, never session text. (`openclaw sessions tail` is not
+  used: it prints no message text.)
+- It reads by the row's pinned `session_id` and fails closed: no `session_id`, no `session_key`, a
+  failed or unparsable call, or a page whose `sessionId` (or `sessionInfo.sessionId`, or
+  `sessionKey`) is not the pinned one all give no text. A daily or idle reset gives the key a new
+  sessionId, so the old session reads as unknown, never as the newer one.
+- `/new` and `/reset` keep the sessionId and record a reset row (`__openclaw.kind: "reset"`). The
+  reader splits the transcript there and keeps only the conversations that hold a cited signal's
+  `ts` (as the second [ts, ts + 1 s)). A signal it can't place in exactly one conversation gives no
+  text. Two cited conversations are joined with a `[reset: a different conversation follows]` line.
+- Rendered text: Adam's and Jorah's message text, `[tool call NAME]`, `[tool NAME: ok|error]`,
+  `[tool result: ok|error]` and `[image]`. Never tool arguments, tool result bodies or system rows.
+  Bounded to the last 20000 characters.
+- No text means: the reflector skips the session (`unreadable`), and the second check answers
+  `unknown`, so the change is proposed, never applied.

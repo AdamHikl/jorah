@@ -23,7 +23,7 @@ const rows = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().spl
 
 test("signalRow: every contract field, enums checked, no extra fields", () => {
   const r = signalRow({ kind: "correction", source: "adam-typed", agent: "main", session: "s-1", turn: "run-1", skill: "tea", simhash: "0123456789abcdef", taint: ["spoken", "cron", "spoken"], text: "secret words", note: "x" }, NOW);
-  assert.deepEqual(Object.keys(r).sort(), ["agent", "card_class", "kind", "outcome", "ref", "session", "session_key", "simhash", "skill", "source", "taint", "ts", "turn", "v"].sort());
+  assert.deepEqual(Object.keys(r).sort(), ["agent", "card_class", "kind", "outcome", "ref", "session", "session_id", "session_key", "simhash", "skill", "source", "taint", "ts", "turn", "v"].sort());
   assert.equal(r.v, 1);
   assert.equal(r.ts, "2026-12-05T10:00:00Z");
   assert.deepEqual(r.taint, ["spoken", "cron"], "deduped, in the contract's order");
@@ -43,6 +43,29 @@ test("signalRow: session_key (amendments 2026-12-05) is an id or null", () => {
   assert.equal(r.session_key, "agent:main:main");
   assert.equal(signalRow({ kind: "correction", source: "adam-typed", session_key: "has spaces in it" }, NOW).session_key, null);
   assert.equal(signalRow({ kind: "correction", source: "adam-typed" }, NOW).session_key, null);
+});
+
+test("signalRow: session_id (amendments 2026-12-05) is an id or null, never guessed", () => {
+  assert.equal(signalRow({ kind: "correction", source: "adam-typed", session: "sess-1", session_id: "sess-1" }, NOW).session_id, "sess-1");
+  assert.equal(signalRow({ kind: "correction", source: "adam-typed", session: "sess-1" }, NOW).session_id, null, "not copied from session");
+  assert.equal(signalRow({ kind: "correction", source: "adam-typed", session_id: "has spaces" }, NOW).session_id, null);
+});
+
+test("plugin: session_id only when the guard saw the sessionId; a key-only session gets null", async () => {
+  const h = await harness();
+  await h.turn("no, that's wrong");
+  const { sessionId: _drop, ...noId } = ADAM;
+  await h.turn("no, that's wrong", { ...noId, sessionKey: "agent:main:other" });
+  const all = h.signals();
+  const withId = all.filter((r) => r.session_key === "agent:main:main");
+  assert.ok(withId.length > 0);
+  for (const r of withId) assert.equal(r.session_id, "sess-adam", r.kind);
+  const keyOnly = all.filter((r) => r.session_key === "agent:main:other");
+  assert.ok(keyOnly.length > 0);
+  for (const r of keyOnly) {
+    assert.equal(r.session, "agent:main:other", "session falls back to the key");
+    assert.equal(r.session_id, null, r.kind);
+  }
 });
 
 test("signalRow: a turn row is Adam's only, with no text, hash, skill or ref", () => {

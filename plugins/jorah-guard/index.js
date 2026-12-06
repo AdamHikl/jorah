@@ -423,13 +423,19 @@ export default {
       Boolean((ctx?.runId && spokenRuns.has(ctx.runId)) || (ctx?.sessionKey && spokenSessions.has(ctx.sessionKey)));
 
     // ---- Learning signals: what the guard already knows about a session, as the contract's taint.
-    // A signal names the transcript by OpenClaw's sessionId when the guard has seen it (a /new keeps
-    // the key and starts a new id), else by the session key.
+    // A signal names the transcript by OpenClaw's sessionId when the guard has seen it (a daily or
+    // idle reset starts a new id under the same key; /new and /reset keep the id and record a reset
+    // boundary), else by the session key.
     const sessionIds = new Map(); // sessionKey -> sessionId
     const noteSessionId = (key, id) => { if (typeof key === "string" && key && typeof id === "string" && id) capPut(sessionIds, key, id); };
     const sessionOf = (key) => (typeof key === "string" ? sessionIds.get(key) ?? key : null);
-    // A signal's session ids: the sessionId when known (else the key) and always the key itself.
-    const ids = (key) => ({ session: sessionOf(key), session_key: typeof key === "string" && key ? key : null });
+    // A signal's session ids: `session` is the sessionId when known (else the key), `session_key`
+    // always the key, `session_id` the sessionId only when the guard saw it (L3 reads by it).
+    const ids = (key) => ({
+      session: sessionOf(key),
+      session_key: typeof key === "string" && key ? key : null,
+      session_id: typeof key === "string" ? sessionIds.get(key) ?? null : null,
+    });
     const taintOf = (key, runId, agent) => {
       const t = [];
       try {
@@ -455,7 +461,7 @@ export default {
       if (t.every((x) => seen.has(x))) return;
       t.forEach((x) => seen.add(x));
       capPut(taintSeen, session, seen);
-      signal({ kind: "session_taint", source: "guard", agent, session, session_key: key, turn: runId, taint: t });
+      signal({ kind: "session_taint", source: "guard", agent, ...ids(key), turn: runId, taint: t });
     };
     const correctedRuns = new Set(); // runIds that already wrote a correction (or undo/forget)
     const learnedAt = new Map(); // sessionKey -> when a "learned" signal was last written

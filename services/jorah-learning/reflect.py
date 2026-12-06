@@ -147,10 +147,9 @@ def run(day: str | None = None, dry_run: bool = False, force: bool = False) -> d
         return summary
     sigrows = sig.load()
     selection = select(sigrows, day)
-    keys = sig.session_keys(sigrows)
     texts = {}
     for s in list(selection):
-        t = adapter.read_session(sig.read_key(s, keys))
+        t = adapter.read_session(s, **sig.session_ref(sigrows, s, set(selection[s])))
         if t is None:
             summary["unreadable"] += 1
             del selection[s]

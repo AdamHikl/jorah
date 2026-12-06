@@ -68,10 +68,13 @@ export function signalRow(input, now = new Date()) {
     ts: now.toISOString().replace(/\.\d{3}Z$/, "Z"),
     kind,
     agent: nameOrNull(input?.agent),
+    // The sessionId when the guard has seen it, else the key (so `session` alone is ambiguous).
     session: idOrNull(input?.session),
-    // The OpenClaw session key (agent:main:main), always when the guard knows it: L3 passes it to
-    // `openclaw sessions tail --session-key`; `session` may be the sessionId (contract amendments).
+    // The OpenClaw session key (agent:main:main), always when the guard knows it.
     session_key: idOrNull(input?.session_key),
+    // OpenClaw's sessionId, only when the guard actually saw it, never the key: L3 reads the
+    // transcript with chat.history pinned to this id and skips a row without it (amendments).
+    session_id: idOrNull(input?.session_id),
     turn: idOrNull(input?.turn),
     skill: kind === "turn" ? null : nameOrNull(input?.skill),
     source,

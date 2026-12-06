@@ -10,6 +10,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -107,6 +108,7 @@ class Base(unittest.TestCase):
 
     def tearDown(self):
         adapter.set_fake(None, None)
+        adapter.set_runner(None)
         for k, v in self._old.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -191,15 +193,15 @@ class TestReflect(Base):
                      sigrow(session="c", taint=["cron"]), sigrow(session="d", agent="background"))
         self.assertEqual(set(reflect.select(common.read_jsonl(common.signals_path())[0], DAY)), {"a"})
 
-    def test_session_read_by_session_key_when_present(self):
-        # L1 writes `session` as the sessionId and `session_key` as the key (amendments 2026-12-05).
-        self.signals(sigrow(session="sess-1", session_key="agent:main:main"),
-                     sigrow(session="s2", turn="t2", ts=DAY + "T11:00:00Z"))  # old row: no key
+    def test_session_read_by_pinned_session_id_never_by_key(self):
+        # L1 pins `session_id` when it knows it (amendments 2026-12-05); the key never names the text.
+        self.signals(sigrow(session="sess-1", session_id="sess-1", session_key="agent:main:main"),
+                     sigrow(session="s2", turn="t2", ts=DAY + "T11:00:00Z"))  # old row: no id, no key
         asked = []
         adapter.set_fake(lambda task, prompt: self.replies.get(task), lambda s: asked.append(s) or "text")
         s = reflect.run(DAY)
         self.assertEqual(s["sessions"], 2)
-        self.assertEqual(sorted(asked), ["agent:main:main", "s2"])
+        self.assertEqual(sorted(asked), ["s2", "sess-1"])
 
     def test_turn_rows_never_select_a_session(self):
         self.signals(sigrow(kind="turn", session="t-only", turn="r1"),
@@ -528,14 +530,14 @@ class TestPromoteAuto(Base):
         self.assertEqual(self.items()["L-0001"]["decision"]["reasons"], ["gate_fail"])
         self.assertEqual(self.items()["L-0002"]["decision"]["reasons"], ["gate_fail"])
 
-    def test_second_check_reads_the_session_by_key(self):
+    def test_second_check_reads_the_session_by_pinned_id(self):
         common.signals_path().unlink()
-        self.signals(sigrow(session="sess-9", session_key="agent:main:main"))
+        self.signals(sigrow(session="sess-9", session_id="sess-9", session_key="agent:main:main"))
         self.seed_item(evidence=[ev(session="sess-9")])
         asked = []
         adapter.set_fake(lambda task, prompt: self.replies.get(task), lambda s: asked.append(s) or "text")
         self.promote_run()
-        self.assertEqual(asked, ["agent:main:main"])
+        self.assertEqual(asked, ["sess-9"])
         self.assertEqual(len(self.applied()), 1)
 
     def test_dry_run_writes_nothing(self):
@@ -790,6 +792,233 @@ class TestLedgerDigestLockRun(Base):
         self.assertFalse(common.ledger_path().exists())
         self.assertFalse(common.runs_path().exists())
         self.assertFalse((common.state_dir() / "digest").exists())
+
+
+# ---- the openclaw session reader (chat.history by pinned sessionId, amendments 2026-12-05) -------
+
+def ms(hhmmss: str) -> int:
+    import datetime as _dt
+    return int(_dt.datetime.fromisoformat(f"{DAY}T{hhmmss}+00:00").timestamp() * 1000)
+
+
+def msg(role, content, at, rid, **kw):
+    return {"role": role, "content": content, "timestamp": ms(at) if isinstance(at, str) else at,
+            "__openclaw": {"id": rid, "seq": 1}, **kw}
+
+
+def reset_row(at, rid="r-reset"):
+    m = {"role": "system", "content": [{"type": "text", "text": "Reset"}],
+         "__openclaw": {"kind": "reset", "id": rid, "seq": 1}}
+    if at is not None:
+        m["timestamp"] = ms(at) if isinstance(at, str) else at
+    return m
+
+
+A_TEXT, B_TEXT = "conversation A: no, ask about the aspect ratio first", "conversation B: book the dentist"
+KEY, SID = "agent:main:main", "sess-a"
+
+
+def two_conversations(reset_at="10:30:00"):
+    """One sessionId, one key, a `/new` between: A before the reset, B after."""
+    return [msg("user", A_TEXT, "09:59:00", "a1"),
+            msg("assistant", [{"type": "text", "text": "A reply"}], "10:00:30", "a2"),
+            reset_row(reset_at),
+            msg("user", B_TEXT, "10:31:00", "b1"), msg("assistant", "B reply", "10:40:00", "b2")]
+
+
+class FakeGateway:
+    """Stands in for `openclaw gateway call chat.history`: newest rows first by offset, like the
+    Gateway's backward paging (hasMore/nextOffset)."""
+
+    def __init__(self, rows, session_id=SID, key=KEY, **extra):
+        self.rows, self.session_id, self.key, self.extra = rows, session_id, key, extra
+        self.calls: list[list[str]] = []
+        self.fail: tuple[int, str] | None = None
+
+    def __call__(self, argv, timeout):
+        self.calls.append(list(argv))
+        if self.fail is not None:
+            return self.fail
+        params = json.loads(argv[argv.index("--params") + 1])
+        lim, off = params["limit"], params.get("offset", 0)
+        end = len(self.rows) - off
+        page = self.rows[max(0, end - lim):max(0, end)]
+        more = end - lim > 0
+        out = {"sessionKey": self.key, "sessionId": self.session_id, "messages": page, "hasMore": more,
+               **({"nextOffset": off + len(page)} if more else {}), **self.extra}
+        return 0, json.dumps(out)
+
+    def params(self):
+        return [json.loads(c[c.index("--params") + 1]) for c in self.calls]
+
+
+class TestOpenclawRead(Base):
+    def setUp(self):
+        super().setUp()
+        os.environ["JORAH_LEARNING_BACKEND"] = "openclaw"
+        os.environ["JORAH_OPENCLAW_BIN"] = str(self.t / "no-openclaw-here")  # a real call would fail
+        self.addCleanup(os.environ.pop, "JORAH_OPENCLAW_BIN", None)
+
+    def gw(self, rows=None, **kw):
+        g = FakeGateway(two_conversations() if rows is None else rows, **kw)
+        adapter.set_runner(g)
+        return g
+
+    def read(self, *times, session_id=SID, key=KEY):
+        return adapter.read_session(session_id or "agent:main:main", session_id=session_id, key=key,
+                                    at=[f"{DAY}T{t}Z" for t in times])
+
+    def test_two_conversations_under_one_key_reading_a_gives_a_never_b(self):
+        g = self.gw()
+        t = self.read("10:00:00")
+        self.assertIn(A_TEXT, t)
+        self.assertIn("Jorah: A reply", t)
+        self.assertNotIn("conversation B", t)
+        self.assertNotIn("B reply", t)
+        self.assertIn(B_TEXT, self.read("10:35:00"))
+        self.assertNotIn("conversation A", self.read("10:35:00"))
+        # the call: read-only chat.history on our profile, ids and numbers only
+        argv = g.calls[0]
+        self.assertEqual(argv[:7], [str(self.t / "no-openclaw-here"), "--profile", "jorah", "gateway", "call",
+                                    "chat.history", "--json"])
+        self.assertEqual(g.params()[0], {"sessionKey": KEY, "limit": adapter.HISTORY_PAGE})
+
+    def test_both_conversations_cited_are_joined_with_a_reset_line(self):
+        self.gw()
+        t = self.read("10:00:00", "10:35:00")
+        line = "[reset: a different conversation follows]"
+        self.assertLess(t.index(A_TEXT), t.index(line))
+        self.assertLess(t.index(line), t.index(B_TEXT))
+
+    def test_a_signal_it_cannot_place_in_one_conversation_gives_none(self):
+        # Reset row with no time, or with the read-time fallback (Date.now): the boundary widens to the
+        # gap between A's last row and B's first, so a signal inside the gap fits neither.
+        for reset_at in (None, ms("23:59:00")):
+            with self.subTest(reset_at=reset_at):
+                self.gw(two_conversations(reset_at))
+                self.assertIsNone(self.read("10:10:00"))
+                self.assertIsNone(self.read("10:00:30"))  # A's last row: [t, t+1s) crosses the edge
+                self.assertIn(A_TEXT, self.read("10:00:00"))
+                self.assertIn(B_TEXT, self.read("10:31:00"))
+        # A signal second that straddles a timed boundary fits neither side.
+        self.gw(two_conversations(ms("10:30:00") + 500))
+        self.assertIsNone(self.read("10:30:00"))
+
+    def test_missing_id_or_key_or_time_gives_none_without_a_call(self):
+        g = self.gw()
+        self.assertIsNone(self.read("10:00:00", session_id=None))
+        self.assertIsNone(self.read("10:00:00", session_id="agent:main:main"))  # a key is not an id
+        self.assertIsNone(self.read("10:00:00", key=None))
+        self.assertIsNone(self.read("10:00:00", key="sess-a"))
+        self.assertIsNone(adapter.read_session(SID, session_id=SID, key=KEY, at=[]))
+        self.assertIsNone(adapter.read_session(SID, session_id=SID, key=KEY, at=["not a time"]))
+        self.assertEqual(g.calls, [])
+
+    def test_gateway_error_gives_none(self):
+        g = self.gw()
+        for fail in ((1, json.dumps({"sessionId": SID, "messages": []})), (0, "not json"), (0, "[]"), (0, "")):
+            with self.subTest(fail=fail):
+                g.fail = fail
+                self.assertIsNone(self.read("10:00:00"))
+
+        def boom(argv, timeout):
+            raise OSError("no openclaw")
+        adapter.set_runner(boom)
+        self.assertIsNone(self.read("10:00:00"))
+
+    def test_a_reply_for_another_session_gives_none(self):
+        self.gw(session_id="sess-b")  # daily/idle reset: the key now names a newer sessionId
+        self.assertIsNone(self.read("10:00:00"))
+        self.gw(key="agent:main:other")
+        self.assertIsNone(self.read("10:00:00"))
+        self.gw(sessionInfo={"sessionId": "sess-b"})
+        self.assertIsNone(self.read("10:00:00"))
+        self.gw(session_id=None)
+        self.assertIsNone(self.read("10:00:00"))
+        self.gw(sessionInfo={"sessionId": SID})
+        self.assertIn(A_TEXT, self.read("10:00:00"))
+
+    def test_tool_arguments_and_result_bodies_never_appear(self):
+        rows = [msg("user", "find the forecast", "09:59:00", "u1"),
+                msg("assistant", [{"type": "text", "text": "Looking."},
+                                  {"type": "toolCall", "name": "web_search", "arguments": {"q": "ARG-SECRET-1"}},
+                                  {"type": "tool_use", "name": "bad name; rm", "input": {"x": "ARG-SECRET-2"}}],
+                    "09:59:10", "a1"),
+                msg("toolResult", [{"type": "text", "text": "BODY-SECRET-1"}], "09:59:20", "t1",
+                    toolName="web_search", toolCallId="c1", isError=True, details={"x": "BODY-SECRET-2"}),
+                msg("user", [{"type": "tool_result", "content": "BODY-SECRET-3", "is_error": False},
+                             {"type": "image", "data": "IMG-SECRET"}], "09:59:30", "u2"),
+                msg("system", "SYSTEM-SECRET", "09:59:40", "s1"),
+                msg("assistant", "Done.", "10:00:30", "a2")]
+        self.gw(rows)
+        t = self.read("10:00:00")
+        for secret in ("ARG-SECRET", "BODY-SECRET", "IMG-SECRET", "SYSTEM-SECRET", "rm"):
+            self.assertNotIn(secret, t)
+        self.assertEqual(t.splitlines(), [
+            "Adam: find the forecast", "Jorah: Looking.", "[tool call web_search]", "[tool call tool]",
+            "[tool web_search: error]", "Adam: [tool result: ok]", "[image]", "Jorah: Done."])
+
+    def test_pages_back_until_the_signal_and_fails_closed_without_the_start(self):
+        rows = [msg("user", f"line {i}", ms("09:00:00") + i * 60000, f"m{i}") for i in range(10)]
+        with unittest.mock.patch.object(adapter, "HISTORY_PAGE", 3):
+            g = self.gw(rows)
+            t = self.read("09:05:00")  # row 5: two pages back are enough
+            self.assertIn("line 9", t)
+            self.assertIn("line 5", t)
+            self.assertEqual([p.get("offset") for p in g.params()], [None, 3])
+            # The page cap is reached before the start: an earlier signal can't be placed.
+            with unittest.mock.patch.object(adapter, "HISTORY_MAX_PAGES", 2):
+                self.gw(rows)
+                self.assertIsNone(self.read("08:59:00"))
+            # A Gateway that says hasMore but gives no usable nextOffset fails closed.
+            g = self.gw(rows)
+            g.extra = {"nextOffset": None}
+            self.assertIsNone(self.read("09:00:00"))
+
+    def test_session_text_never_goes_on_argv(self):
+        g = self.gw()
+        self.read("10:00:00")
+        flat = " ".join(" ".join(c) for c in g.calls)
+        for text in (A_TEXT, B_TEXT, "reply"):
+            self.assertNotIn(text, flat)
+
+    def test_reflect_skips_a_session_it_cannot_read_by_id(self):
+        self.signals(sigrow(session=SID, session_id=SID, session_key=KEY, ts=DAY + "T10:00:00Z"),
+                     sigrow(session="old", turn="t2", session_key=KEY, ts=DAY + "T10:00:00Z"))  # no id
+        self.gw(session_id="sess-b")  # the key moved on after a daily reset
+        calls = []
+        with unittest.mock.patch.object(adapter, "call", lambda task, prompt: calls.append(task)):
+            s = reflect.run(DAY)
+        self.assertEqual((s["sessions"], s["unreadable"]), (0, 2))
+        self.assertEqual(calls, [])
+
+    def test_reflect_sees_only_the_cited_conversation(self):
+        self.signals(sigrow(session=SID, session_id=SID, session_key=KEY, ts=DAY + "T10:00:00Z"))
+        self.gw()
+        prompts = []
+        with unittest.mock.patch.object(adapter, "call",
+                                        lambda task, prompt: prompts.append(prompt) or '{"deltas": []}'):
+            s = reflect.run(DAY)
+        self.assertEqual((s["sessions"], s["unreadable"]), (1, 0))
+        self.assertIn(A_TEXT, prompts[0])
+        self.assertNotIn(B_TEXT, prompts[0])
+
+    def test_second_check_unknown_when_the_read_fails_so_it_is_proposed(self):
+        self.config("auto")
+        self.signals(sigrow(session=SID, session_id=SID, session_key=KEY, ts=DAY + "T10:00:00Z"))
+        for g in (FakeGateway(two_conversations(), session_id="sess-b"), lambda argv, timeout: (1, "")):
+            with self.subTest(gateway=type(g).__name__):
+                common.ledger_path().unlink(missing_ok=True)
+                self.seed_item(evidence=[ev(session=SID)])
+                adapter.set_runner(g)
+                calls = []
+                with unittest.mock.patch.object(adapter, "call", lambda task, prompt: calls.append(task)):
+                    self.promote_run()
+                self.assertEqual(calls, [])
+                self.assertEqual(self.applied(), [])
+                it = self.items()["L-0001"]
+                self.assertEqual(it["decision"]["reasons"], ["second_unknown"])
+                self.assertEqual(it["status"], "proposed")
 
 
 if __name__ == "__main__":

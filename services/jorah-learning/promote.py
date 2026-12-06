@@ -247,17 +247,21 @@ Reply with JSON only: {"verdict": "agree"} or {"verdict": "disagree", "reason": 
 """
 
 
-def second_check(it: dict, of: str, after: dict, ev: list[dict], keys: dict[str, str] | None = None) -> str:
-    """agree | disagree | unknown. The model sees the proposal and the cited evidence only.
-    `keys` maps a signal's session to its session key (read by key when L1 gave one)."""
-    texts = {}
+def second_check(it: dict, of: str, after: dict, ev: list[dict], sigrows: list[dict] | None = None) -> str:
+    """agree | disagree | unknown. The model sees the proposal and the cited evidence only. Each
+    cited session is read by its pinned session id at the cited turns' times (sig.session_ref); an
+    unreadable session is unknown, so the change is proposed, never applied."""
+    turns: dict[str, set] = {}
     for e in ev:
         s = e.get("session")
-        if s and s not in texts:
-            t = adapter.read_session(sig.read_key(s, keys or {}))
-            if t is None:
-                return "unknown"
-            texts[s] = t
+        if s:
+            turns.setdefault(s, set()).add(e.get("turn"))
+    texts = {}
+    for s, ts in turns.items():
+        t = adapter.read_session(s, **sig.session_ref(sigrows or [], s, ts))
+        if t is None:
+            return "unknown"
+        texts[s] = t
     prop = {"op": of, "id": it["id"], "scope": after["scope"], "skill": after.get("skill"),
             "text": after["text"], "before": it["text"] if of != "add" else None,
             "evidence": [{"session": e["session"], "turn": e["turn"], "signal": e["signal"]} for e in ev]}
@@ -380,7 +384,7 @@ class Promoter:
             if gate != "pass":
                 reasons.append(detail)
         if not reasons:
-            second = second_check(it, of, after, change_evidence(it, of), sig.session_keys(self.sigrows))
+            second = second_check(it, of, after, change_evidence(it, of), self.sigrows)
             if second != "agree":
                 reasons.append(f"second_{second}")
         if not reasons and self.write(it, of, after, target, new, "auto", gate, second):

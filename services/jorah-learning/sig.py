@@ -39,20 +39,24 @@ def tool_failure_sessions(rows: list[dict]) -> dict[str, set[str]]:
     return by_tool
 
 
-def session_keys(rows: list[dict]) -> dict[str, str]:
-    """{session: session key} from the rows' `session_key` (contract amendments 2026-12-05). L1's
-    `session` may be OpenClaw's sessionId; `openclaw sessions tail --session-key` needs the key."""
-    out: dict[str, str] = {}
+def session_ref(rows: list[dict], session: str, turns=None) -> dict:
+    """What adapter.read_session needs for one signal session (contract amendments 2026-12-05):
+    `session_id`, the OpenClaw sessionId L1 pinned (its `session_id` field, written only when the
+    guard knew it; `session` alone may be the key), `key` (`session_key`), and `at`, the `ts` of the
+    cited rows (those of `turns` when given, else all the session's rows). Rows that disagree on
+    the id or the key give None for it, so the reader fails closed."""
+    ids, keys, at = set(), set(), []
     for r in rows:
-        s, k = r.get("session"), r.get("session_key")
-        if s and isinstance(k, str) and k:
-            out[str(s)] = k
-    return out
-
-
-def read_key(session: str, keys: dict[str, str]) -> str:
-    """What to pass to the session reader: the key when a row named one, else the session itself."""
-    return keys.get(session) or session
+        if r.get("session") != session:
+            continue
+        if isinstance(r.get("session_id"), str) and r["session_id"]:
+            ids.add(r["session_id"])
+        if isinstance(r.get("session_key"), str) and r["session_key"]:
+            keys.add(r["session_key"])
+        if (turns is None or r.get("turn") in turns) and r.get("ts"):
+            at.append(str(r["ts"]))
+    return {"session_id": next(iter(ids)) if len(ids) == 1 else None,
+            "key": next(iter(keys)) if len(keys) == 1 else None, "at": sorted(set(at))}
 
 
 def find(rows: list[dict], session: str, turn: str) -> list[dict]:

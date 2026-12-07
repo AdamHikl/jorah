@@ -360,8 +360,13 @@ function short(text, n) {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 }
 
-function card(title, lines, { voice = false, severity = "warning", max = CARD_MAX } = {}) {
-  const all = voice ? [VOICE_CARD_HINT, ...lines] : lines;
+// Every card opens with what happens if Adam allows it, in plain words (Adam, 2026-12-06: "a short
+// description of what it needs the card for and what it wants to do so that I can decide based on
+// something"), then why it asks him (why(state) or a class's own reason), then the exact fields.
+// The plain lines come first, so the CARD_MAX cut only ever trims the fields at the end.
+function card(title, lines, { voice = false, severity = "warning", max = CARD_MAX, what = "" } = {}) {
+  const head = what ? [`If you allow: ${what}`] : [];
+  const all = voice ? [VOICE_CARD_HINT, ...head, ...lines] : [...head, ...lines];
   let description = all.filter(Boolean).join("\n");
   if (description.length > max) description = `${description.slice(0, max - 1)}…`;
   return { verdict: "confirm", title: short(title, 78), description, severity };
@@ -436,7 +441,35 @@ const why = (s) => (s.voice ? "Asked by voice: confirm only if this was you."
   : s.drive ? "Typed by Claude Code in HUD drive mode, not by Adam: only Adam allows, in the HUD or Telegram."
     + (s.source && s.source !== DRIVE ? ` This chat has also read outside text (${short(s.source, 80)}).` : "")
   : s.source === WEBCHAT ? "From the HUD or the web chat, but not known to be Adam's typing: confirm only if this was you."
-    : `This chat has read outside text (${short(s.source, 80)}).`);
+    : `This chat has read outside text (${short(s.source, 80)}), so this may come from that text, not from you.`);
+
+// What each tool with its own card title does, in plain words (card()'s "If you allow:" line).
+// test/card-text.test.js checks every localWrite, ownWordsWrite and confirmAlways tool has one.
+export const CARD_WHAT = {
+  loop_propose: "Jorah notes this open loop and reminds you of it later.",
+  loop_done: "Jorah marks this open loop done and stops following it.",
+  loop_drop: "Jorah drops this open loop and stops following it.",
+  project_answer: "Jorah records this as your answer; the project acts on it at its next run.",
+  project_note: "Jorah passes these words to the project; it acts on them at its next run.",
+  project_task_result: "Jorah records this as what you sent back; the project uses it at its next run.",
+  project_run_now: "the project starts a run now instead of at its next scheduled time.",
+  project_resume: "the paused project starts running on its schedule again.",
+  project_start: "Jorah creates this project from your words; it then runs on its own within its limits.",
+  project_set_limits: "the project's run limits change to the values below.",
+  project_connect: "the project is linked to this GitHub repo, so its jobs work on that code.",
+  project_set_level: "the project's trust level changes, and with it what the project may do without asking you.",
+  project_set_capabilities: "the project's web or bench access changes as shown below.",
+  supply_save: "Jorah saves this to your supplies record.",
+  supply_forget: "this supplies record goes to the trash (it can be restored from there).",
+  supply_restore: "this supplies record comes back from the trash.",
+  hud_settings_set: "your HUD's look changes as shown below. You can change it back.",
+  proactive_resume: "Jorah starts telling you about this on its own again.",
+  toolbox_install: "Jorah installs this tool in its toolbox. The tool runs offline and can only read.",
+  toolbox_remove: "Jorah removes this tool from its toolbox.",
+  youtube_pack: "Jorah builds the upload files. Nothing is uploaded: you upload by hand.",
+};
+const whatOf = (tool) => CARD_WHAT[tool] ?? `${tool} runs with exactly the values below.`;
+const MEMORY_WHAT = "this is saved to Jorah's memory, which shapes later chats. It can be removed later.";
 
 // Paths an edit or patch touches, as the call names them.
 export function rawTargetPaths(tool, params = {}, derived) {
@@ -746,12 +779,12 @@ function acpFollowup({ tool, params, state, view, key, matrix, cardOpts, ctx, ru
   if (!state.tainted && !over && !pro.proactive) return { verdict: "allow", taint: "worker result" };
   const c = {
     ...card("Jorah wants to send a follow-up to its coding job", [
-      over ? `More than ${limit} follow-ups this hour.` : "",
-      pro.proactive ? `This is ${pro.why}.` : "",
+      over ? `More than ${limit} follow-ups this hour, the limit without asking you.` : "",
+      pro.proactive ? `This is ${pro.why}, so it asks you.` : "",
       state.tainted ? why(state) : "",
       `Who: Claude Code in ${short(job.cwd ?? "?", 60)}`,
-      `Message: ${short(text, 330)}`,
-    ], cardOpts),
+      `Message: ${short(text, 300)}`,
+    ], { ...cardOpts, what: "this message goes to the Claude Code job already running there, which acts on it and can change files in its folder." }),
     taint: "worker result",
   };
   // The hourly brake and scheduled runs keep the card; after outside text the second check may pass it.
@@ -1025,8 +1058,12 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
     ...(c.added ?? []).filter((l) => !exempt(l) && !isHeading(l)).map((l) => ({ file: logFile(c.rel), lineSha256: lineHash(l), tag: parseTag(l).tag ?? null, verifiedBy: "card" })),
     ...(c.removed ?? []).filter((l) => !exempt(l)).map((l) => ({ file: logFile(c.rel), lineSha256: lineHash(l), op: "remove", verifiedBy: "card" })),
   ]);
+  const memWhat = mem.some((c) => c.move) ? "the memory file is moved or renamed as shown below."
+    : mem.some((c) => c.deleteFile) ? "this memory file is deleted, with every line in it."
+    : mem.some((c) => (c.removed ?? []).length > 0) && !mem.some((c) => (c.added ?? []).length > 0) ? "these lines are removed from Jorah's memory."
+      : MEMORY_WHAT;
   const memCard = (lines, { shadow = true, text = "" } = {}) => {
-    const c = { ...card("Jorah wants to save to memory", [...lines, `File: ${short(files.join(", "), 80)}`, text ? `Text: ${short(redactSecrets(text), 320)}` : ""], cardOpts), memoryPending: pendingRows() };
+    const c = { ...card("Jorah wants to save to memory", [...lines, `File: ${short(files.join(", "), 80)}`, text ? `Text: ${short(redactSecrets(text), 300)}` : ""], { ...cardOpts, what: memWhat }), memoryPending: pendingRows() };
     return shadow ? withFriction(c, state, matrix, "memory", "memory save", { File: files.join(", "), Text: text }, text) : c;
   };
 
@@ -1215,7 +1252,7 @@ export function decide(args) {
   if (cls === "spawn" && params.runtime !== "acp" && isHelperAgent(matrix, params.agentId)) return d;
   const state = sessionState(view, ctx, settings, run, matrix);
   const c = card(cardTitle(matrix, tool), [`Careful mode is on until ${localTime(until)} (Adam's /jorah-careful): every write asks first.`, ...paramLines(params)],
-    { voice: state.voice, severity: cardSeverity(cls, params) });
+    { voice: state.voice, severity: cardSeverity(cls, params), what: whatOf(tool) });
   const out = d.memory ? { ...c, memory: d.memory } : c;
   return d.taint ? { ...out, taint: d.taint } : out;
 }
@@ -1359,7 +1396,8 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       const kind = textOf(params.request?.kind ?? params.kind ?? params.action ?? "");
       if (tool === "browser" && state.tainted && /\b(type|fill|press|select|upload|drag|keyboard)\b/i.test(kind)) {
         const typed = params.request?.text ?? params.text ?? params.value ?? params.values ?? params.request ?? "";
-        return card("Jorah wants to type into a web page", [why(state), `Action: ${short(kind, 30)}`, `Text: ${short(textOf(typed), 300)}`], cardOpts);
+        return card("Jorah wants to type into a web page", [why(state), `Action: ${short(kind, 30)}`, `Text: ${short(textOf(typed), 300)}`],
+          { ...cardOpts, what: "Jorah types this text into the open web page, and the site can read and keep it." });
       }
       const host = urlsIn(params).map((u) => { try { return new URL(u).hostname; } catch { return "?"; } })[0];
       return { verdict: "allow", taint: `${tool}${host ? ` ${host}` : ""}` };
@@ -1408,31 +1446,37 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       const base = mem.verdict === "confirm" ? mem : rest;
       const extra = mem.verdict === "confirm" && rest.verdict === "confirm" ? rest.description : null;
       const { second, ...plain } = base;
-      let description = [plain.description, extra, `Every file this call changes: ${short(paths.join(", "), 160)}`].filter(Boolean).join("\n");
-      if (description.length > CARD_MAX) description = `${description.slice(0, CARD_MAX - 1)}…`;
+      // Both cards' lines once each (they share the why line), and the list of every file always
+      // whole at the end: a cut only trims the fields before it.
+      const every = `Every file this call changes: ${short(paths.join(", "), 160)}`;
+      const lines = [...new Set([plain.description, extra].filter(Boolean).join("\n").split("\n"))];
+      let description = lines.join("\n");
+      const fit = CARD_MAX - every.length - 1;
+      if (description.length > fit) description = `${description.slice(0, fit - 1)}…`;
+      description = `${description}\n${every}`;
       return { ...plain, description, memoryPending: mem.memoryPending ?? mem.memory?.rows?.map((r) => ({ ...r, verifiedBy: "card" })) };
 
       function otherFiles(ps) {
         const kinds = ps.map((p) => fileKind(p, matrix));
         if (ps.length === 0) {
-          return state.tainted ? card("Jorah wants to change a file", [why(state), `${tool} with no clear target.`], cardOpts) : { verdict: "allow" };
+          return state.tainted ? card("Jorah wants to change a file", [why(state), `${tool} with no clear target.`], { ...cardOpts, what: "the file change runs, though the call doesn't say which file." }) : { verdict: "allow" };
         }
         // Jorah's own rules files at the top of his workspace: always a card, even in Adam's clean
         // chat (docs/plan/13-autonomy.md 6.2). A project's AGENTS.md under ~/work is a different path.
         const self = ps.filter((p) => (matrix.selfFiles ?? []).includes(p));
         if (self.length > 0) {
           return card("Jorah wants to change its own rules", [state.tainted ? why(state) : "Jorah's own rules files always ask Adam first.",
-            `Files: ${short(self.join(", "), 120)}`, `Adds: ${short(addedText(tool, params), 300)}`], cardOpts);
+            `Files: ${short(self.join(", "), 120)}`, `Adds: ${short(addedText(tool, params), 220)}`], { ...cardOpts, what: "Jorah's own rules change, and with them how Jorah behaves from now on. The file can be edited back." });
         }
         if (!state.tainted) return { verdict: "allow" };
         const added = addedText(tool, params);
         if (kinds.includes("rules")) {
-          return card("Jorah wants to change its own rules", [why(state), `Files: ${short(ps.join(", "), 120)}`, `Adds: ${short(added, 300)}`], cardOpts);
+          return card("Jorah wants to change its own rules", [why(state), `Files: ${short(ps.join(", "), 120)}`, `Adds: ${short(added, 220)}`], { ...cardOpts, what: "Jorah's own rules change, and with them how Jorah behaves from now on. The file can be edited back." });
         }
         // A memory-named file outside the workspace's memory layout: today's rule.
         if (kinds.includes("memory")) {
           if (state.typedByOwner && (coveredByWords(added, view.wordsOf(key)) || ownChatWords(added, view.typedOf?.(key)))) return { verdict: "allow", reason: "Adam's own words" };
-          return withFriction(card("Jorah wants to save to memory", [why(state), `File: ${short(ps.join(", "), 80)}`, `Text: ${short(added, 320)}`], cardOpts),
+          return withFriction(card("Jorah wants to save to memory", [why(state), `File: ${short(ps.join(", "), 80)}`, `Text: ${short(added, 300)}`], { ...cardOpts, what: MEMORY_WHAT }),
             state, matrix, "memory", "memory save", { File: ps.join(", "), Text: added }, added);
         }
         return { verdict: "allow" };
@@ -1443,18 +1487,19 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       if (!state.tainted || readAction) return { verdict: "allow" };
       const added = addedText(tool, params);
       if (state.typedByOwner && (coveredByWords(added, view.wordsOf(key)) || ownChatWords(added, view.typedOf?.(key)))) return { verdict: "allow", reason: "Adam's own words" };
-      const c = card("Jorah wants to save to memory", [why(state), `Tool: ${tool}`, `Text: ${short(added, 320)}`], cardOpts);
+      const c = card("Jorah wants to save to memory", [why(state), `Tool: ${tool}`, `Text: ${short(added, 300)}`], { ...cardOpts, what: MEMORY_WHAT });
       return secondTools(matrix, "memoryTools").includes(tool) ? withSecond(c, state, "memory save", { Text: added }, added) : c;
     }
 
     case "skill": {
       if (readAction || action === "") return action === "" && state.tainted
-        ? card("Jorah wants to change a skill", [why(state), `skill_workshop with no action.`], cardOpts) : { verdict: "allow" };
+        ? card("Jorah wants to change a skill", [why(state), `skill_workshop with no action.`], { ...cardOpts, what: "skill_workshop runs, though the call doesn't say what it changes." }) : { verdict: "allow" };
       if (!state.tainted) return { verdict: "allow" };
       // After outside text a skill write is always a card; a check may only add a warning line.
       const content = addedText(tool, params);
       const warn = skillWarning(content, view, key);
-      return card("Jorah wants to change a learned skill", [warn ? `Warning: ${warn}.` : "", why(state), `${action} ${short(params.name, 60)}`, `Content: ${short(redactSecrets(content), 300)}`], cardOpts);
+      return card("Jorah wants to change a learned skill", [warn ? `Warning: ${warn}.` : "", why(state), `${action} ${short(params.name, 60)}`, `Content: ${short(redactSecrets(content), 260)}`],
+        { ...cardOpts, what: "Jorah saves this learned skill and follows it in later tasks. It can be changed or removed later." });
     }
 
     case "schedule": {
@@ -1471,7 +1516,8 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
         const own = reminderWords(job.payload.text);
         if (own && (ownChatWords(own, view.typedOf?.(key)) || coveredByWords(own, view.wordsOf(key)))) return { verdict: "allow", reason: "a reminder in Adam's own words" };
       }
-      return card("Jorah wants to create or change a schedule", [state.tainted ? why(state) : "", `${tool} ${action}`, `Job: ${short(prompt, 330)}`], cardOpts);
+      return card("Jorah wants to create or change a schedule", [state.tainted ? why(state) : "A repeating schedule, or one that reads the web, always asks you first.", `${tool} ${action}`, `Job: ${short(prompt, 300)}`],
+        { ...cardOpts, what: "this job runs on its own at the set times, without asking you again, until it is removed." });
     }
 
     case "spawn": {
@@ -1482,7 +1528,8 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       if (acp) {
         const over = view.countAcp(key) > (matrix.acpSpawnsPerHourWithoutConfirm ?? 3);
         if (state.tainted || over) {
-          const c = { ...card("Jorah wants to start a coding job", [over ? "More than 3 jobs this hour." : "", state.tainted ? why(state) : "", `Who: ${who}`, `Brief: ${short(params.task, 330)}`], cardOpts), taint: "worker result" };
+          const c = { ...card("Jorah wants to start a coding job", [over ? "More than 3 jobs this hour, the limit without asking you." : "", state.tainted ? why(state) : "", `Who: ${who}`, `Brief: ${short(params.task, 300)}`],
+            { ...cardOpts, what: "Claude Code starts working on this brief in that folder, and can change files and run commands there." }), taint: "worker result" };
           // The hourly limit is a cost brake: past it the card stays a card.
           return over ? c : withSecond(c, state, "coding job", { Folder: params.cwd, Agent: params.agentId, Brief: textOf(params.task ?? "") }, textOf(params.task ?? ""), params.cwd);
         }
@@ -1502,8 +1549,10 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       // background has a sandboxed shell with internet access, so a brief written after outside
       // text could carry data out past the URL rule. Show it to Adam first.
       if (!acp && state.tainted) {
-        const c = { ...card("Jorah wants to start a job", [why(state), `Who: ${who}`, `Brief: ${short(params.task, 330)}`], cardOpts), taint: "worker result" };
-        return params.agentId === (matrix.secondCheck?.backgroundAgent ?? "background")
+        const bg = params.agentId === (matrix.secondCheck?.backgroundAgent ?? "background");
+        const c = { ...card("Jorah wants to start a job", [why(state), `Who: ${who}`, `Brief: ${short(params.task, 300)}`],
+          { ...cardOpts, what: bg ? "the background agent starts on this brief. It has a shell with internet access." : "that agent starts working on this brief." }), taint: "worker result" };
+        return bg
           ? withSecond(c, state, "background job", { Agent: params.agentId, Folder: params.cwd, Brief: textOf(params.task ?? "") }, textOf(params.task ?? ""), params.cwd)
           : widen(c, state, matrix, "job", { Agent: params.agentId, Folder: params.cwd, Brief: textOf(params.task ?? "") }, textOf(params.task ?? ""), params.cwd);
       }
@@ -1525,8 +1574,9 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       if (!state.tainted && !over) return { verdict: "allow", taint: "worker result" };
       // The runner works in ~/work/<project>. A project name that isn't a plain name gets the card only.
       const plain = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(project) && !project.includes("..");
-      const c = { ...card("Jorah wants to start a coding job", [over ? "More than 3 jobs this hour." : "", state.tainted ? why(state) : "", `Project: ${short(project || "?", 60)}`, params.hours !== undefined ? `Hours: ${short(params.hours, 10)}` : "",
-        `Task: ${short(params.task, 200)}`, `Brief: ${short(params.brief, 330)}`], cardOpts), taint: "worker result" };
+      const c = { ...card("Jorah wants to start a coding job", [over ? "More than 3 jobs this hour, the limit without asking you." : "", state.tainted ? why(state) : "", `Project: ${short(project || "?", 60)}`, params.hours !== undefined ? `Hours: ${short(params.hours, 10)}` : "",
+        `Task: ${short(params.task, 160)}`, `Brief: ${short(params.brief, 260)}`],
+        { ...cardOpts, what: "Claude Code starts a job in this project's folder, and can change files and run commands there." }), taint: "worker result" };
       return plain && !over ? withSecond(c, state, "coding job", { Project: project, Task: textOf(params.task ?? ""), Brief: textOf(params.brief ?? "") }, text, `${WORK_ROOT}/${project}`) : c;
     }
 
@@ -1546,7 +1596,8 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
           return card(pr ? "Jorah wants to open a draft pull request on its own repo" : "Jorah wants to push a HUD branch to its own repo", [
             why(state), others.length > 0 ? `This chat also read ${short(others.join(", "), 60)}.` : "",
             `Repo: ${short(project, 60)}`, `Branch: ${short(branch, 80)}`, pr ? `Title: ${short(params.title, 120)}` : "",
-            "A Claude Code build session reviews it before it reaches main."], cardOpts);
+            "A Claude Code build session reviews it before it reaches main."],
+          { ...cardOpts, what: pr ? "Jorah opens a draft pull request from this branch into main. Nothing is merged." : "Jorah pushes this branch to its own repo on GitHub. Not main; the branch can be deleted." });
         }
         return { verdict: "block", reason: "Jorah's own repo can't be pushed from a chat that has read outside text, except a jorah/hud-<task> branch (and its pull request to main), which asks Adam. Ask again in a new chat." };
       }
@@ -1565,7 +1616,8 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       }
       const target = params.to ?? params.target ?? params.chatId ?? params.recipient;
       if (target === undefined) return { verdict: "allow" };
-      return card("Jorah wants to send a message", [state.tainted ? why(state) : "", `To: ${short(target, 60)}`, `Text: ${short(params.text ?? params.message ?? params.content, 300)}`], cardOpts);
+      return card("Jorah wants to send a message", [state.tainted ? why(state) : "A message to anyone always asks you first.", `To: ${short(target, 60)}`, `Text: ${short(params.text ?? params.message ?? params.content, 300)}`],
+        { ...cardOpts, what: "Jorah sends this text to that chat. A sent message can't be taken back." });
     }
 
     case "sandboxShell":
@@ -1586,7 +1638,7 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
     // The plugin's own small records (closing a loop): free in a clean chat, a card after outside text.
     case "localWrite": {
       if (!state.tainted) return { verdict: "allow" };
-      const c = card(cardTitle(matrix, tool), [why(state), ...paramLines(params)], cardOpts);
+      const c = card(cardTitle(matrix, tool), [why(state), ...paramLines(params)], { ...cardOpts, what: whatOf(tool) });
       if (SHADOW_KINDS.includes(tool)) {
         const fields = Object.fromEntries(Object.keys(params).sort().map((k) => [k, textOf(params[k])]));
         return withFriction(c, state, matrix, tool, "record", fields, Object.values(fields).join("\n"));
@@ -1606,7 +1658,7 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
     case "ownWordsWrite": {
       const text = [params.who, params.what].map((v) => textOf(v ?? "")).join(". ");
       if (!state.tainted && state.typedByOwner && ownChatWords(text, view.typedOf?.(key))) return { verdict: "allow", reason: "Adam's own words" };
-      const c = card(cardTitle(matrix, tool), [state.tainted ? why(state) : "", ...paramLines(params)], cardOpts);
+      const c = card(cardTitle(matrix, tool), [state.tainted ? why(state) : "Jorah can't match these words to a message you typed, so it asks.", ...paramLines(params)], { ...cardOpts, what: whatOf(tool) });
       return SHADOW_KINDS.includes(tool) ? withFriction(c, state, matrix, tool, "record", { who: textOf(params.who ?? ""), what: textOf(params.what ?? "") }, text, { needTaint: false }) : c;
     }
 
@@ -1615,11 +1667,15 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
       if (tool === "youtube_pack" && typeof settings.packCard === "function") {
         if (Object.keys(params).some((k) => k !== "slug" && k !== "take")) return { verdict: "block", reason: "youtube_pack takes only slug and take." };
         const slug = typeof params.slug === "string" && PACK_SLUG.test(params.slug) ? params.slug : null;
-        const head = [state.voice ? VOICE_CARD_HINT : "", state.tainted ? packWhy(state) : "",
+        const plainHead = [state.voice ? VOICE_CARD_HINT : "", `If you allow: ${CARD_WHAT.youtube_pack}`, state.tainted ? packWhy(state) : "",
           slug ? "" : `slug: ${clip(packShow(textOf(params.slug ?? "")), 48)}`, `take: ${clip(packShow(textOf(params.take ?? "")), PACK_TAKE_SHOWN)}`];
         let read = null;
         try { read = settings.packCard(slug ?? ""); } catch { read = null; }
-        const pack = packLines(read, head);
+        // Three whole titles come first: the plain line goes when they wouldn't fit with it (the
+        // card's title already says it builds the upload pack).
+        let head = plainHead;
+        let pack = packLines(read, head);
+        if (pack.block) { head = plainHead.filter((l) => !l.startsWith("If you allow: ")); pack = packLines(read, head); }
         if (pack.block) return { verdict: "block", reason: pack.block };
         const title = slug ? `${cardTitle(matrix, tool)}: ${slug}` : cardTitle(matrix, tool);
         // max: Infinity because packLines already kept it within PACK_CARD_MAX in code points, the
@@ -1628,7 +1684,7 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
         const fields = { ...fieldsOf(params), pack: pack.lines.join("\n") };
         return widen(c, state, matrix, tool, fields, Object.values(fields).join("\n"));
       }
-      const c = card(cardTitle(matrix, tool), [state.tainted ? why(state) : "", ...paramLines(params)], cardOpts);
+      const c = card(cardTitle(matrix, tool), [state.tainted ? why(state) : "This always asks you first.", ...paramLines(params)], { ...cardOpts, what: whatOf(tool) });
       // Limits that only narrow get the shadow check (never project_run_now or project_resume).
       if (tool === "project_set_limits" && narrowsLimits(params, settings.projectLimits?.(params.project))) {
         const fields = Object.fromEntries(Object.keys(params).sort().map((k) => [k, textOf(params[k])]));

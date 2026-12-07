@@ -785,7 +785,7 @@ test("OpenClaw 2026.11.6: the line as sent decides, not the prompt other plugins
   // and names the outside text too (fix of 2026-11-27).
   send("D2-drive", "[Typed by Claude Code in HUD drive mode.]\n\n" + ask);
   const d2 = p.call("before_tool_call", save("the plant needs water on Fridays"), bare("D2-drive")).requireApproval.description;
-  assert.match(d2, /^Typed by Claude Code in HUD drive mode, not by Adam: only Adam allows, in the HUD or Telegram\. This chat has also read outside text \(.+\)\./);
+  assert.match(d2, /^Typed by Claude Code in HUD drive mode, not by Adam: only Adam allows, in the HUD or Telegram\. This chat has also read outside text \(.+\)\./m);
   assert.equal(log().at(-1).from, "drive");
 });
 

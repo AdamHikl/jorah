@@ -67,6 +67,7 @@ test("the card in a clean chat: pack step, the three titles, the tag count and t
   assert.equal(d.title, "Build the upload pack: demo");
   const lines = d.description.split("\n");
   assert.ok(lines.includes("take: t-demo"));
+  assert.equal(lines[0], "If you allow: Jorah builds the upload files. Nothing is uploaded: you upload by hand.");
   const h = sha(readFileSync(file));
   assert.ok(lines.includes(`pack step: ${h.slice(0, 12)}`), d.description);
   assert.ok(lines.includes("title 1: My assistant runs on a 45 W PC"));

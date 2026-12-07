@@ -79,6 +79,9 @@ test("a follow-up to the chat's own job asks, naming the job's folder and the me
     assert.match(d.title, /follow-up to its coding job/);
     assert.match(d.why, /Claude Code in \/home\/jorah\/work\/partaci/);
     assert.match(d.why, /Message: Also run the lint/);
+    // Plain words first (Adam, 2026-12-06): what happens, then why it asks.
+    assert.match(d.why, /^If you allow: this message goes to the Claude Code job already running there/);
+    assert.match(d.why, /\nThis chat has read outside text \(worker result\), so this may come from that text, not from you\./);
   }
 });
 

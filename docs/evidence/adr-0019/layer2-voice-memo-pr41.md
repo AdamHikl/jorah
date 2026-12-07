@@ -24,11 +24,14 @@ Private content removed: no conversation text beyond the request, no memo conten
 1. **No `jorah` project in the coding-job registry.** hud-brief assumes it. Fixed by hand (above).
 2. **Own-repo push from a marked chat was refused**, and hud-brief's own end-of-job check marks the
    chat, so no HUD push could ever pass. Fixed: ADR 0019 D9, `75ef13a` (a card instead).
-3. **The guard never logged a reset**: three `sessions.reset` calls at 19:52 succeeded, but Main
-   stayed marked ("youtube_channel") and `decisions.jsonl` had no `before_reset` row. Open.
+3. **A reset didn't clear Main's mark**: three `sessions.reset` calls at 19:52 succeeded, but Main
+   stayed marked ("worker result: youtube_channel"). The guard did log them (`before_reset` rows at
+   18:52Z, UTC); the mark came back from a clean `deep` child asked earlier under the same
+   sessionId, which a reset keeps. Fixed at source 2026-12-07 (`fbae8ba`): a reset ends those marks.
 4. **hud-brief requires `hud_build`/`hud_test`**, which don't exist while layer 3 is deferred; the
    job reported "not built" honestly. Open: a no-runner mode in hud-brief.
-5. **Cards don't say what and why** in plain words (Adam, 2026-12-06). Open.
+5. **Cards don't say what and why** in plain words (Adam, 2026-12-06). Fixed at source 2026-12-07:
+   every guard card opens with "If you allow: …", then why it asks (`plugins/jorah-guard/lib/policy.js`).
 6. Review findings in Jorah's code, minor, open for a follow-up job: Sendable capture warning
    (`VoiceMemoViews.swift` ~62), notes from one drop overwrite each other (`HUDView.swift` ~539/558),
    a FIFO or special file could block the read (`VoiceMemoViews.swift` ~128), a stale picture note

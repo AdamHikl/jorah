@@ -34,7 +34,11 @@ Never run `--create-review-job`: it would be a second, unchecked reflector.
 
 ### 1. Guard and drift update (L1, L4)
 
-What it does: the guard starts writing signals (corrections, undo, card outcomes, tool errors,
+Already partly live: signal logging went out with another guard deploy on 2026-12-06 20:45. This
+step brings the guard up to `7394fa0` (taint per conversation, `reset` rows with archive anchors,
+no `tool_error` for expired cards) and adds the drift and snapshot tools.
+
+What it does: the guard writes signals (corrections, undo, card outcomes, tool errors,
 taint) and answers `/jorah-learned`, `/jorah-unlearn`, `/jorah-learn-mode`. The drift check learns
 which files the loop may change and flags writes missing from `applied.jsonl`.
 
@@ -59,6 +63,8 @@ Expected: `missing 0 N`, N the number of workshop skill folders (today 1). Until
 Undo: deploy the previous `plugins/jorah-guard` and `drift.py` from `main` the same way, restart the
 Gateway once; delete `/opt/jorah/scripts/pc/learning_snapshot.py` and
 `deploy_reviewed.py forget scripts/pc/learning_snapshot.py`.
+
+After the restart, check: send one message in Main, press "+", send another. In a PC shell as `jorah`, `~/.local/state/jorah-learning/conversations.json` exists and the last `signals.jsonl` rows show two different `conv` values and one `reset` row. If the `reset` row's `anchor` is null, archived conversations fall back to the current transcript; tell a build session.
 
 Detail: `docs/evidence/learning/L1/adam-steps.md` steps 1-2, `L4/adam-steps.md` step 1.
 

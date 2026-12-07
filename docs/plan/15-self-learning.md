@@ -109,7 +109,7 @@ the reflector and second check read session text from the Gateway's `chat.histor
 session id and split at reset boundaries, and get nothing (skip, or `unknown` → propose) when they can't
 prove it is the right conversation; tool arguments and result bodies never reach the model. The old
 `sessions tail` read showed no text at all. Unverified until the PC: the exact `chat.history` reply on
-OpenClaw 2026.11.6. Open source items: `config/learning.json` gate suites leave out `routing`, so `skills` in `auto` always wait as
+OpenClaw 2026.11.6. Live check 2026-12-07 (`docs/evidence/learning/integration/tests.md`, "Live check fixes"): the guard's signal logging is live since 2026-12-06 20:45 (shipped with another guard deploy), HUD-typed turns are recorded, nothing else is installed. Fixed in `7394fa0`, waiting for the guard redeploy: taint is judged per conversation (`conv`), a tainted conversation still gives proposals but never auto-applies; reset archives are read with an anchor from a `reset` row; expired or denied cards no longer log a `tool_error`. Open guard decision for Adam: a finished `deep` child's taint mark stays on main's session id across resets, so every main conversation reads as tainted and nothing from main auto-applies until those marks are dropped at a reset. Open source items: `config/learning.json` gate suites leave out `routing`, so `skills` in `auto` always wait as
 proposed (fails closed, Adam's call); undoing a fact leaves an empty inbox day file.
 
 | ID | Source | Tests | Install on PC | Live (shadow) | Live (auto) |
@@ -145,6 +145,7 @@ Asked again at the end of the build, with previews. Steps for each: `docs/runboo
 9. **`lessons` in `auto` needs a regression case first.** An empty regression suite gives `unknown`,
    so `lessons` can't apply until at least one approved private regression case and its grader exist.
 10. After two weeks of `shadow`: which layers move to `auto`.
+11. Guard taint marks across resets (found 2026-12-07): drop a parent's taint marks for `deep` children that finished before a reset, so a new Main conversation starts clean. Until then nothing from Main auto-applies. A guard security change, built only on Adam's yes.
 
 ## 8. Not in scope
 

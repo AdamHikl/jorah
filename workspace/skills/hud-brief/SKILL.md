@@ -35,6 +35,7 @@ The PC can't build the HUD: AppKit and SwiftUI don't exist on Linux. The job nev
 - `hud_test`: runs the HUD's tests on the Mac. Must be green before the job reports done.
 - `hud_preview`: renders the changed screens, for UI work. Look at every preview before calling it done.
 
+**No runner yet (layer 3 deferred by Adam, 2026-12-06):** if `hud_build`, `hud_test` and `hud_preview` aren't tools at all, the job says so in its report ("not built, not tested") and stops there; it never installs a toolchain or works around it. A Claude Code build session builds and tests the branch on the Mac instead.
 `hud_stage` and installing the HUD are not the job's business, nor Jorah's: they happen only from a commit on `main`, after a Claude Code build session has reviewed and merged it, and Adam taps the install card himself.
 
 ## The brief
@@ -53,6 +54,7 @@ Write it in `coding-brief`'s order, with these changes:
 ## When it ends
 
 - Check with `github_branch_report({ project: "jorah", branch })`: the commits are there, every changed path is under `clients/mac-hud/` and none is protected. A path outside the fence goes back to a new job, not to Adam.
-- A failing or missing `hud_build` or `hud_test` goes back to a new job.
+- A failing `hud_build` or `hud_test` goes back to a new job. If the runner tools don't exist (no runner yet), push anyway: the draft pull request's body says "not built or tested yet: a Claude Code build session builds and tests it on the Mac" and names any protected hook the job left for Adam.
+- Pushing Jorah's own repo after reading the job's report asks Adam with a card (ADR 0019 D9): say in chat, in one line each, what the push does and why it needs his OK, before calling the tool.
 - Then push and open a draft pull request, `github_push_branch` and `github_open_pr` with `base: "main"`, as `coding-brief` says. Each still shows Adam a card unless D7 is on and every check passes; that is the plugin's call, not yours.
 - Tell Adam: the outcome, at most 5 bullets, the pull request link, and that a Claude Code build session reviews and merges it before he can install it.

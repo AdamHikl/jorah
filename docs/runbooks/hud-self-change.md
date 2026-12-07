@@ -8,9 +8,15 @@ Tiers (2026-12-06):
   Main (`docs/evidence/adr-0019/layer1-s2.md`). The settings menu's "Use Jorah's or the defaults
   again" vanished on hover at 894f60e; fixed in d070588 (`HUDCore/GearMenu.swift`: the gear menu is an
   AppKit menu built at the click), installed and accepted by Adam the same day.
-- **Layers 2 and 3: source and unit tests only. Blocked:** this Mac has no `jorah-build` user, so the
-  one-time iOS build setup in `docs/runbooks/ios-builds.md` (account, first login, signing, profiles,
-  shared key, runner) comes before step 2 below. Steps 3 to 5 wait for it.
+- **Layer 2 (code on a branch): live, without the runner** (2026-12-06). Jorah wrote HUD voice memos
+  (PR #41) end to end: coding job, push, draft PR. Claude Code built, tested, reviewed, added the
+  protected hook on Adam's sign-off, merged and installed it (`docs/evidence/adr-0019/layer2-voice-memo-pr41.md`).
+  Needs: the `jorah` project in `~/.config/jorah-projects/projects.json` (added by hand) and D9
+  (own-repo `jorah/hud-*` push from a marked chat is a card).
+- **Layer 3 (Mac runner): deferred by Adam on 2026-12-06** until he needs it. The one-time setup in
+  `docs/runbooks/ios-builds.md` stopped after A3 (`jorah-build` exists, first login done, preflight
+  15 done); A4 (signing certificate) is next. Until then a Claude Code build session builds and tests
+  every HUD branch.
 
 ## What exists
 

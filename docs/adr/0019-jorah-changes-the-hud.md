@@ -2,9 +2,10 @@
 
 **Status:** proposed on 2026-12-05. **Built in source on 2026-12-06** (all three layers, unit tests
 pass). **Layer 1 live on 2026-12-06** (PC install, HUD 894f60e, S2 accepted in Main; fix 5f66884 for
-OpenClaw's plugin copies; `docs/evidence/adr-0019/layer1-s2.md`). Layers 2 and 3 stay at source:
-blocked on the Mac's one-time `jorah-build` setup (`docs/runbooks/ios-builds.md`). D6, D7 and D8
-still wait for Adam. Adam said yes in
+OpenClaw's plugin copies; `docs/evidence/adr-0019/layer1-s2.md`). **Layer 2 live on 2026-12-06 without
+the runner**: Jorah's PR #41 (HUD voice memos), built and merged by Claude Code, D9 decided
+(`docs/evidence/adr-0019/layer2-voice-memo-pr41.md`). **Layer 3 deferred by Adam** (2026-12-06),
+setup stopped at `ios-builds.md` A4. D6, D7 and D8 still wait for Adam. Adam said yes in
 chat to the outline: three layers, cheapest first, with his one tap at install. Names marked
 "proposed" below now exist; `docs/runbooks/hud-self-change.md` lists them and Adam's live steps.
 

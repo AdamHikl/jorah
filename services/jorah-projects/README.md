@@ -36,7 +36,7 @@ Status: **source and unit tests only.** Nothing is installed; the install is pla
    `scripts/pc/setup-project-permissions.sh`; the setup pair is used only in a setup run and is the
    same minus the deny on editing `CHARTER.md`; all four must exist or the run is skipped), no MCP servers, the bench's `env.sh` if `bench` is set, and
    a wall-clock kill at `minutesPerRun`.
-8. **Checks**: uncommitted work committed; state files that fail the contract (schemas and
+8. **Checks**: uncommitted work committed (see "Leftover commits" below); state files that fail the contract (schemas and
    cross-file rules) put back; the charter (except in a setup run), `intake.md`,
    `answer`, `result` and the statuses that go with them put back (Adam's own changes on GitHub's
    default branch are accepted through the merge); gitleaks with `--redact` and the runner's own
@@ -134,14 +134,19 @@ checks the brief like an ACP brief (matrix class `codingJob`).
   lock held. It works in the project folder: it continues the local branch (fast-forwarded to
   GitHub's copy when it can), else GitHub's copy, else a new branch from the default branch. Brief:
   `brief-job.md`. Limits: `hours` x 60 minutes and `job_max_turns` (500) turns.
-- After it: leftovers are committed, gitleaks scans the job's commits (a finding pauses the project
+- The job's branch is always `jorah/<task>`. If a new one is made while the brief names other
+  branches that exist here or on GitHub, the record lists them in `briefBranches` with a problem
+  saying the job's commits are on its own branch, not on those (2026-12-07: a "sync" job got a new
+  branch from `main` although its brief was about two existing ones).
+- After it: leftovers are committed (see "Leftover commits"), gitleaks scans the job's commits (a finding pauses the project
   and blocks pushes), and the folder goes back to the branch it was on. The job never pushes.
 - Report: the job writes `<work_root>/.jorah-jobs/<project>/<id>/report.md` (Settings
   `job_report_root`). The runner keeps the first 20000 characters in the record.
 - Record: `<project>/jobs/<id>.json`, `kind: "job"`, with `status` `running`, `done`, `failed` or
   `killed`, `reason`, `branch`, `base`, `startHead`, `endHead`, `commits` (`sha`, `message`, `files`),
   `exit`, `ran` (started, seconds, turns, toolUses), `gitleaks`, `report` (`present`, `bytes`, `text`)
-  and `problems`. It keeps only `briefChars`, never the brief. A missing value stays `null`
+  `leftover` (the runner's leftover commit: `where`, `committed`, `refused`, `files`, `bytes`,
+  `junkLeftOut`, `junkDirs`), `briefBranches` and `problems`. It keeps only `briefChars`, never the brief. A missing value stays `null`
   (unknown). A record still `running` when the next tick takes the lock is marked `killed`
   (the project's run or the job step, whichever comes first). If the folder is still on the job's
   branch, the runner commits what it left, scans the branch from where the job began (a finding,
@@ -170,3 +175,21 @@ real sync and clone CLI against a stand-in GitHub API. `test_starting.py` covers
 intake, clone, local-only init and connecting. Needs git, PyYAML, node and gitleaks; no network or
 model. State is checked with WS1's contract checker, `packages/contracts/project/projectcheck.py`,
 the same one the runner imports at run time.
+
+## Leftover commits
+
+Whatever a run or job leaves uncommitted, the runner commits as "Runner: changes ... left
+uncommitted" (`gitsafe.Repo.commit_leftovers`), with two limits, since a job on 2026-12-07 left
+`backend/node_modules` and `web/dist` in a repo whose `.gitignore` lacked them and the old
+`git add -A` made one 30,310-file commit:
+
+- Never committed, whatever `.gitignore` says: new files under a dependency, build or cache folder
+  (`gitsafe.JUNK_DIRS`: `node_modules`, `dist`, `build`, `.venv`, `venv`, `__pycache__`, `.next`,
+  `.gradle`, `Pods`, `DerivedData`, ...), `*.pyc`, `.DS_Store`, and ignored files, even ones the job
+  staged itself. Changes to files already tracked are still committed. Those files stay on disk,
+  untracked, and don't count as uncommitted work, so they don't block the next run or job. The
+  runner's other commits (`commit_all`) leave them out too.
+- A cap: over `leftover_max_files` (500) files or `leftover_max_bytes` (20 MB), the runner commits
+  nothing, puts the index back, and records a problem starting "uncommitted changes left for
+  review". After a job, the folder stays on the job's branch with the changes. Before a job or run,
+  or after a run, it stops with that reason, and keeps stopping until Adam reviews the folder.

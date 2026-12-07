@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from world import World, git, wt  # noqa: I001 - world puts jorah_projects on the path
@@ -349,3 +350,103 @@ class JobTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LeftoverTest(unittest.TestCase):
+    """2026-12-07: a partaci job left backend/node_modules and web/dist in a repo whose .gitignore
+    lacked them, and the runner's leftover commit took all 30,310 files."""
+
+    def setUp(self):
+        self.w = World()
+
+    def tearDown(self):
+        self.w.cleanup()
+
+    def outbox(self, record):
+        return json.loads((self.w.state_dir / "outbox" / f"job-{record['id']}.json").read_text())
+
+    def test_dependency_and_build_output_is_never_committed(self):
+        w = self.w
+        w.behave([
+            {"op": "write", "path": wt(w, "backend/node_modules/left-pad/index.js"), "text": "module.exports = 1;\n"},
+            {"op": "write", "path": wt(w, "web/dist/app.js"), "text": "bundle\n"},
+            {"op": "write", "path": wt(w, "tools/__pycache__/x.cpython-312.pyc"), "text": "\0\0"},
+            {"op": "write", "path": wt(w, ".venv/bin/python"), "text": "#!\n"},
+            {"op": "write", "path": wt(w, "app/real.txt"), "text": "the job's work\n"},
+            {"op": "write", "path": report_path(w), "text": "done\n"},
+        ])
+        request(w)
+        record = w.tick()[0]
+        self.assertEqual(record["status"], "done", record)
+        self.assertEqual([c["message"] for c in record["commits"]], ["Runner: changes the job left uncommitted"])
+        self.assertEqual(record["commits"][0]["files"], ["app/real.txt"])
+        self.assertEqual(record["leftover"]["junkLeftOut"], 4)
+        self.assertEqual(record["leftover"]["junkDirs"], [".venv", "backend/node_modules", "tools/__pycache__", "web/dist"])
+        # The junk stays on disk, untracked, and doesn't keep the folder "dirty": it went back to main.
+        self.assertTrue((w.work / "backend/node_modules/left-pad/index.js").exists())
+        self.assertEqual(git(w.work, "symbolic-ref", "--short", "HEAD").stdout.strip(), "main")
+        tracked = git(w.work, "ls-tree", "-r", "--name-only", "jorah/fix-login").stdout
+        self.assertNotIn("node_modules", tracked)
+        self.assertNotIn("dist", tracked)
+        self.assertEqual(self.outbox(record)["job"]["leftover"]["junkLeftOut"], 4)
+
+        # A second job on the same folder starts: the junk isn't someone's uncommitted work.
+        w.behave([{"op": "write", "path": wt(w, "app/real.txt"), "text": "more\n"}, {"op": "commit", "message": "More"}])
+        request(w, rid="job-2")
+        second = w.tick()[0]
+        self.assertEqual(second["status"], "done", second)
+        self.assertEqual([c["message"] for c in second["commits"]], ["More"])
+
+    def test_a_leftover_pile_over_the_cap_is_left_for_review(self):
+        w = self.w
+        w.settings = replace(w.settings, leftover_max_files=5)
+        steps = [{"op": "write", "path": wt(w, f"gen/file{i}.txt"), "text": f"{i}\n"} for i in range(8)]
+        w.behave(steps + [{"op": "write", "path": report_path(w), "text": "done\n"}])
+        request(w)
+        record = w.tick()[0]
+        self.assertEqual(record["commits"], [])
+        problem = next(p for p in record["problems"] if p.startswith("uncommitted changes left for review"))
+        self.assertIn("8 files", problem)
+        self.assertIn("committed none of it", problem)
+        self.assertTrue(record["leftover"]["refused"])
+        self.assertFalse(record["leftover"]["committed"])
+        # Left as it was: on the job's branch, every file still there, nothing staged.
+        self.assertEqual(git(w.work, "symbolic-ref", "--short", "HEAD").stdout.strip(), "jorah/fix-login")
+        self.assertEqual(len(list((w.work / "gen").iterdir())), 8)
+        self.assertEqual(git(w.work, "diff", "--cached", "--name-only").stdout, "")
+        out = self.outbox(record)
+        self.assertTrue(any("uncommitted changes left for review" in p for p in out["problems"]))
+        self.assertTrue(out["job"]["leftover"]["refused"])
+
+    def test_a_byte_cap_also_refuses(self):
+        w = self.w
+        w.settings = replace(w.settings, leftover_max_bytes=1000)
+        w.behave([{"op": "write", "path": wt(w, "big.bin"), "text": "x" * 5000}])
+        request(w)
+        record = w.tick()[0]
+        self.assertTrue(record["leftover"]["refused"])
+        self.assertEqual(record["commits"], [])
+        self.assertTrue((w.work / "big.bin").exists())
+
+    def test_a_brief_naming_existing_branches_is_reported(self):
+        w = self.w
+        git(w.work, "branch", "jorah/mac-ios-run")
+        git(w.work, "branch", "jorah/continue-app-backend")
+        w.behave([{"op": "write", "path": report_path(w, "job-1"), "text": "done\n"}])
+        request(w, task="sync-mac-ios-and-backend",
+                brief="Commit README.md on jorah/mac-ios-run and fast-forward jorah/continue-app-backend. Leave feature/nope alone.")
+        record = w.tick()[0]
+        self.assertEqual(record["base"], "new from main")
+        self.assertEqual(record["briefBranches"], ["jorah/mac-ios-run", "jorah/continue-app-backend"])
+        problem = next(p for p in record["problems"] if p.startswith("the brief names existing branches"))
+        self.assertIn("new branch jorah/sync-mac-ios-and-backend from main", problem)
+        self.assertIn("task mac-ios-run continues jorah/mac-ios-run", problem)
+        self.assertEqual(self.outbox(record)["job"]["briefBranches"], ["jorah/mac-ios-run", "jorah/continue-app-backend"])
+
+    def test_a_brief_naming_its_own_continued_branch_is_not_flagged(self):
+        w = self.w
+        git(w.work, "branch", "jorah/fix-login")
+        request(w, brief="Keep going on jorah/fix-login.")
+        record = w.tick()[0]
+        self.assertEqual(record["base"], "continued jorah/fix-login")
+        self.assertIsNone(record["briefBranches"])

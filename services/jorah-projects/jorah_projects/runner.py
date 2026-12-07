@@ -47,6 +47,9 @@ JOB_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 JOB_BRIEF_MAX = 20000
 JOB_REPORT_KEEP = 20000  # characters of the job's final report kept in its record
 JOB_STATES = ("queued", "running", "done", "failed", "killed")
+LEFT_FOR_REVIEW = "uncommitted changes left for review"
+# Branch-like names in a job's brief (jorah/mac-ios-run, feature/x), checked against the repo's refs.
+BRIEF_BRANCH = re.compile(r"(?<![\w./-])([A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._/-]*[A-Za-z0-9])(?![\w/-])")
 
 
 class Skip(Exception):
@@ -396,8 +399,11 @@ class Runner:
         if current != line and repo.dirty():
             raise Stop(f"the work folder has uncommitted changes on {current or 'a detached HEAD'}; not touching them")
         if current == line and repo.dirty():
-            repo.commit_all("Runner: changes left uncommitted before this run")
-            record["problems"].append("changes were left uncommitted before this run; committed them for checking")
+            left = self.commit_leftovers(repo, record, "Runner: changes left uncommitted before this run", f"before this run, on {line}")
+            if left.refused:
+                raise Stop(record["problems"][-1])
+            if left.sha:
+                record["problems"].append("changes were left uncommitted before this run; committed them for checking")
 
         # Step 3: sync through jorah-github's mirror, then merge the default branch in. Never rebase.
         # A local-only project (repo: null) has nothing to sync: its line comes from local main.
@@ -529,12 +535,13 @@ class Runner:
         else:
             conflict_left = False
         if repo.current_branch() != line:
-            record["problems"].append(f"the run left {repo.current_branch() or 'a detached HEAD'} checked out")
-            if repo.dirty():
-                repo.commit_all("Runner: changes the run left uncommitted")
+            left_on = repo.current_branch() or "a detached HEAD"
+            record["problems"].append(f"the run left {left_on} checked out")
+            if repo.dirty() and self.commit_leftovers(repo, record, "Runner: changes the run left uncommitted", f"the run, on {left_on}").refused:
+                raise Stop(record["problems"][-1])
             repo.run("checkout", "-q", line)
-        if repo.dirty():
-            repo.commit_all("Runner: changes the run left uncommitted")
+        if repo.dirty() and self.commit_leftovers(repo, record, "Runner: changes the run left uncommitted", f"the run, on {line}").refused:
+            raise Stop(record["problems"][-1])
         if conflict and conflict_left:
             theirs = base = None
         reverted = protect.restore_invalid(project, trusted)
@@ -1043,6 +1050,7 @@ class Runner:
                   "model": None, "effort": None, "steppedDown": None, "sessionId": None, "base": None, "original": None,
                   "scanFrom": None, "startHead": None, "endHead": None, "commits": [], "exit": None, "usage": None, "gitleaks": None,
                   "report": {"present": None, "bytes": None, "text": None}, "ran": None, "problems": [],
+                  "leftover": None, "briefBranches": None,
                   "briefChars": len(brief) if isinstance(brief, str) else None}  # no prompt text in the record
         why = None
         if req.get("v") != 1 or req.get("type") != "job":
@@ -1092,7 +1100,8 @@ class Runner:
         if repo.merging():
             repo.run("merge", "--abort")
             record["problems"].append("the stopped job left a merge open; it was undone")
-        if repo.commit_all("Runner: changes a stopped job left"):
+        left = self.commit_leftovers(repo, record, "Runner: changes a stopped job left", f"the stopped job, on {branch}")
+        if left.sha:
             record["problems"].append("the stopped job left uncommitted changes; the runner committed them")
         # Scan from where the job began; if that isn't known, from where the branch left the line.
         base = next((r for r in (record.get("scanFrom"), record.get("startHead")) if r and repo.is_ancestor(r, "HEAD")), None)
@@ -1114,7 +1123,7 @@ class Runner:
         back = record.get("original")
         if not back or back == branch or not repo.ref_exists(f"refs/heads/{back}"):
             back = project.branch if repo.ref_exists(f"refs/heads/{project.branch}") else None
-        if back and back != branch:
+        if back and back != branch and not left.refused:
             repo.run("checkout", "-q", back)
 
     def _job(self, project, state, folder, repo, record, job_brief):
@@ -1130,8 +1139,10 @@ class Runner:
                 raise Stop(f"the work folder has uncommitted changes on {original or 'a detached HEAD'}; not touching them")
             # The scan starts before this commit, so the leftovers are scanned too.
             record["scanFrom"] = repo.head()
-            repo.commit_all("Runner: changes left uncommitted before this job")
-            record["problems"].append("changes were left uncommitted on the job's branch; committed them first")
+            if self.commit_leftovers(repo, record, "Runner: changes left uncommitted before this job", f"before this job, on {branch}").refused:
+                raise Stop(record["problems"][-1])
+            if record["leftover"]["committed"]:
+                record["problems"].append("changes were left uncommitted on the job's branch; committed them first")
 
         # Sync as for a run, then the job's branch: continue it if it exists here or on GitHub.
         if project.repo is None:
@@ -1165,6 +1176,7 @@ class Runner:
         elif default_ref:
             repo.run("checkout", "-q", "--no-track", "-b", branch, default_ref)
             record["base"] = f"new from {default}"
+            self.note_brief_branches(repo, record, job_brief, default)
         else:
             raise Stop(f"can't start {branch}: no copy of the default branch")
         record["startHead"] = repo.head()
@@ -1211,11 +1223,12 @@ class Runner:
             repo.run("merge", "--abort")
             record["problems"].append("the job left a merge open; it was undone")
         if repo.current_branch() != branch:
-            record["problems"].append(f"the job left {repo.current_branch() or 'a detached HEAD'} checked out")
-            if repo.dirty():
-                repo.commit_all("Runner: changes the job left uncommitted")
+            left_on = repo.current_branch() or "a detached HEAD"
+            record["problems"].append(f"the job left {left_on} checked out")
+            if repo.dirty() and self.commit_leftovers(repo, record, "Runner: changes the job left uncommitted", f"the job, on {left_on}").refused:
+                raise Stop(record["problems"][-1])
             repo.run("checkout", "-q", branch)
-        if repo.commit_all("Runner: changes the job left uncommitted"):
+        if self.commit_leftovers(repo, record, "Runner: changes the job left uncommitted", f"the job, on {branch}").sha:
             record["problems"].append("the job left uncommitted changes; the runner committed them")
         if not repo.is_ancestor(record["startHead"], "HEAD"):
             record["problems"].append(f"the job rewrote history on {branch}, so a push won't be a fast-forward")
@@ -1264,6 +1277,36 @@ class Runner:
             if not record["report"]["present"]:
                 record["problems"].append("the job wrote no final report")
 
+    def commit_leftovers(self, repo, record, message, where):
+        """repo.commit_leftovers with this runner's caps. Notes in the record what was left out, and
+        a refusal as a problem starting LEFT_FOR_REVIEW (the caller decides whether to stop)."""
+        left = repo.commit_leftovers(message, max_files=self.s.leftover_max_files, max_bytes=self.s.leftover_max_bytes)
+        record["leftover"] = {"where": where, **left.summary()}
+        if left.refused:
+            record["problems"].append(
+                f"{LEFT_FOR_REVIEW}: {where}, {left.files} files ({_mb(left.bytes)}), over the runner's cap of "
+                f"{self.s.leftover_max_files} files or {_mb(self.s.leftover_max_bytes)}; the runner committed none of it"
+                + (f" (and leaves out dependency/build output: {', '.join(left.junk_dirs[:4])})" if left.junk else ""))
+        return left
+
+    def note_brief_branches(self, repo, record, brief, default):
+        """The job got a new branch from the default branch. If its brief names other branches that
+        exist here or on GitHub, say so: the job's work lands on its own branch, not on those."""
+        named = []
+        for name in dict.fromkeys(m.group(1) for m in BRIEF_BRANCH.finditer(brief)):
+            if name in (record["branch"], default) or ".." in name or name.endswith((".lock", "/")):
+                continue
+            if repo.ref_exists(f"refs/heads/{name}") or repo.ref_exists(f"refs/remotes/github/{name}"):
+                named.append(name)
+        if not named:
+            return
+        record["briefBranches"] = named[:8]
+        hint = ", ".join(f"task {n[len('jorah/'):]} continues {n}" for n in named[:3] if n.startswith("jorah/"))
+        record["problems"].append(
+            f"the brief names existing branches ({', '.join(named[:5])}), but the runner made a new branch {record['branch']} "
+            f"from {default} for this job; its commits are on {record['branch']}, not on those"
+            + (f" ({hint})" if hint else ""))
+
     def finish_job(self, project, state, folder, record, pc):
         record["outcome"] = record["status"]
         if record.get("endHead") is None and record.get("startHead"):
@@ -1282,7 +1325,8 @@ class Runner:
                 "job": {"id": record["id"], "task": record.get("task"), "branch": record.get("branch"), "status": record["status"],
                         "reason": _t(record.get("reason"), 300), "commits": len(record.get("commits") or []),
                         "lastCommit": {"sha": last["sha"], "message": _t(last["message"], 120)} if last else None,
-                        "report": (record.get("report") or {}).get("present")}}
+                        "report": (record.get("report") or {}).get("present"),
+                        "leftover": record.get("leftover"), "briefBranches": record.get("briefBranches")}}
         label = f"coding job {record.get('task') or record['id']}"
         if record["status"] in ("failed", "killed"):
             item["problems"].append(f"{label} {record['status']}: {record.get('reason') or 'no reason given'}")
@@ -1382,6 +1426,10 @@ def _t(value, limit=200):
         return None
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
     return text[:limit]
+
+
+def _mb(n):
+    return f"{n / (1 << 20):.1f} MB"
 
 
 def _hours(hours):

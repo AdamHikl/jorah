@@ -6,6 +6,7 @@ import os
 import shutil
 import time
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from world import TZ, World, git, utc, wt
@@ -635,3 +636,37 @@ class RunnerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunLeftoverTest(unittest.TestCase):
+    def setUp(self):
+        self.w = World()
+
+    def tearDown(self):
+        self.w.cleanup()
+
+    def test_a_run_never_commits_dependency_output(self):
+        w = self.w
+        w.behave([{"op": "write", "path": wt(w, "node_modules/x/index.js"), "text": "1\n"},
+                  {"op": "write", "path": wt(w, "docs/motors.md"), "text": "# Motors\n"}])
+        record = w.run_now()
+        self.assertNotEqual(record["outcome"], "error", record)
+        files = {f for c in record["commits"] for f in c["files"]}
+        self.assertIn("docs/motors.md", files)
+        self.assertFalse(any("node_modules" in f for f in files))
+        self.assertEqual(record["leftover"]["junkDirs"], ["node_modules"])
+
+    def test_a_run_leaving_a_pile_stops_and_leaves_it_for_review(self):
+        w = self.w
+        w.settings = replace(w.settings, leftover_max_files=3)
+        w.behave([{"op": "write", "path": wt(w, f"gen/{i}.txt"), "text": f"{i}\n"} for i in range(6)])
+        record = w.run_now()
+        self.assertEqual(record["outcome"], "error")
+        self.assertTrue(record["reason"].startswith("uncommitted changes left for review: the run, on "), record["reason"])
+        self.assertEqual(len(list((w.work / "gen").iterdir())), 6)
+        # The next run doesn't commit the pile either: it stops before starting Claude Code.
+        calls = len(w.calls())
+        again = w.run_now()
+        self.assertEqual(again["outcome"], "error")
+        self.assertTrue(again["reason"].startswith("uncommitted changes left for review: before this run"), again["reason"])
+        self.assertEqual(len(w.calls()), calls)

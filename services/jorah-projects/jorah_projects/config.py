@@ -111,6 +111,10 @@ class Settings:
     job_report_root: Path | None = None  # None: <work_root>/.jorah-jobs
     # False when a separate unit runs `jorah-projects jobs`, so a long job doesn't hold up the tick.
     jobs_in_tick: bool = True
+    # The runner's own commit of what a run or job left uncommitted: over either cap it commits
+    # nothing and reports "uncommitted changes left for review" (gitsafe.commit_leftovers).
+    leftover_max_files: int = 500
+    leftover_max_bytes: int = 20 << 20
 
     def job_hours_limit(self):
         """A job run inside the tick shares jorah-projects.service's 5-hour limit with the project

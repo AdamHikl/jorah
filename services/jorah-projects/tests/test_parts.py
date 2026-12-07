@@ -12,7 +12,7 @@ from pathlib import Path
 
 from world import CONTRACT, REPO_ROOT, World, git
 
-from jorah_projects import claude, config, contract, fsio
+from jorah_projects import claude, config, contract, fsio, gitsafe
 
 
 class StreamTest(unittest.TestCase):
@@ -367,3 +367,66 @@ class SyncCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LeftoverCommitTest(unittest.TestCase):
+    """gitsafe.Repo.commit_leftovers on a plain repo."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.path = self.tmp / "repo"
+        git(self.tmp, "init", "-q", "-b", "main", str(self.path))
+        (self.path / ".gitignore").write_text("secret.env\n")
+        (self.path / "kept.txt").write_text("1\n")
+        git(self.path, "add", "-A")
+        git(self.path, "commit", "-q", "-m", "start")
+        self.repo = gitsafe.Repo(self.path, home=self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, rel, text="x\n"):
+        (self.path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (self.path / rel).write_text(text)
+
+    def test_junk_and_ignored_files_the_job_staged_itself_come_out(self):
+        self.write("node_modules/a/index.js")
+        self.write("secret.env")
+        self.write("src/new.py")
+        self.write("[weird]*name.txt")
+        git(self.path, "add", "-f", "node_modules", "secret.env")
+        (self.path / "kept.txt").write_text("2\n")
+        left = self.repo.commit_leftovers("leftovers")
+        self.assertIsNotNone(left.sha)
+        files = sorted(git(self.path, "show", "--name-only", "--format=", "HEAD").stdout.split("\n"))
+        self.assertEqual([f for f in files if f], ["[weird]*name.txt", "kept.txt", "src/new.py"])
+        self.assertEqual(left.junk, 2)
+        self.assertEqual(left.junk_dirs, ["node_modules", "secret.env"])
+        self.assertFalse(self.repo.dirty())  # only junk and ignored files are left
+        self.assertTrue((self.path / "secret.env").exists())
+
+    def test_over_the_cap_nothing_is_committed_or_staged(self):
+        head = self.repo.head()
+        for i in range(4):
+            self.write(f"gen/{i}.txt")
+        git(self.path, "add", "gen/0.txt")
+        left = self.repo.commit_leftovers("leftovers", max_files=3)
+        self.assertTrue(left.refused)
+        self.assertIsNone(left.sha)
+        self.assertEqual(left.files, 4)
+        self.assertEqual(self.repo.head(), head)
+        self.assertEqual(git(self.path, "diff", "--cached", "--name-only").stdout, "")
+        self.assertTrue(self.repo.dirty())
+
+    def test_commit_all_skips_junk_too(self):
+        self.write("web/dist/app.js")
+        self.write("web/src/app.ts")
+        self.assertIsNotNone(self.repo.commit_all("runner"))
+        self.assertEqual(git(self.path, "show", "--name-only", "--format=", "HEAD").stdout.split(), ["web/src/app.ts"])
+
+    def test_junk_dir(self):
+        self.assertEqual(gitsafe.junk_dir("backend/node_modules/x/y.js"), "backend/node_modules")
+        self.assertEqual(gitsafe.junk_dir("a/b.pyc"), "a/b.pyc")
+        self.assertEqual(gitsafe.junk_dir("pkg.egg-info/PKG-INFO"), "pkg.egg-info")
+        self.assertIsNone(gitsafe.junk_dir("src/build.py"))
+        self.assertIsNone(gitsafe.junk_dir("docs/dist"))  # a file named dist, not a folder

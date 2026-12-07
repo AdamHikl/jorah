@@ -103,10 +103,24 @@ test("coding_job_status: queued, then the record: branch, last commit, checks wi
   assert.equal(r.branch, "jorah/add-sensor");
   assert.deepEqual(r.last_commit, { sha: "b".repeat(12), message: "Add the driver" });
   assert.equal(r.commits, 2);
-  assert.deepEqual(r.checks, { claude_started: true, seconds: 3600, turns: 80, tool_uses: "unknown", exit_code: 0, timed_out: false, secret_scan: "clean", report_written: true });
+  assert.deepEqual(r.checks, { claude_started: true, seconds: 3600, turns: 80, tool_uses: "unknown", exit_code: 0, timed_out: false, secret_scan: "clean", report_written: true, leftovers: "unknown" });
   assert.ok(r.report.startsWith("x".repeat(3000)));
   assert.match(r.report, /cut: 2000 more characters/);
   assert.equal(r.earlier[0].task, "old");
+});
+
+test("coding_job_status: leftovers left for review and brief branches the job didn't use are shown", async () => {
+  const fx = fixture();
+  const call = load(fx);
+  record(fx, "j1", {
+    task: "sync", branch: "jorah/sync", status: "done", base: "new from main", startedAt: "2026-12-07T08:00:00Z",
+    leftover: { where: "the job, on jorah/sync", committed: false, refused: true, files: 30310, bytes: 1 },
+    briefBranches: ["jorah/mac-ios-run", 7], problems: ["uncommitted changes left for review: the job, on jorah/sync, 30310 files"],
+  });
+  const r = await call("coding_job_status", { project: "robot" });
+  assert.equal(r.checks.leftovers, "uncommitted changes left for review");
+  assert.deepEqual(r.brief_branches_not_used, ["jorah/mac-ios-run"]);
+  assert.match(r.problems[0], /^uncommitted changes left for review/);
 });
 
 test("coding_job_status: a running record is unknown without a live runner; a record missing everything stays unknown", async () => {

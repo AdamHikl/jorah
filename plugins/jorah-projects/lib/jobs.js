@@ -102,6 +102,8 @@ export function jobView(r, lock, reportChars = REPORT_SHOWN) {
   const scan = r.gitleaks && typeof r.gitleaks === "object" ? r.gitleaks : null;
   const report = r.report && typeof r.report === "object" ? r.report : {};
   const full = typeof report.text === "string" ? report.text : null;
+  const left = r.leftover && typeof r.leftover === "object" ? r.leftover : null;
+  const named = Array.isArray(r.briefBranches) ? r.briefBranches.filter((b) => typeof b === "string").slice(0, 8).map((b) => b.slice(0, 80)) : [];
   return {
     id: text(r.id, 64), task: text(r.task, 48), status, reason,
     branch: text(r.branch, 60), base: text(r.base, 120), hours: num(r.hours),
@@ -118,7 +120,11 @@ export function jobView(r, lock, reportChars = REPORT_SHOWN) {
       timed_out: known(typeof exit?.timedOut === "boolean" ? exit.timedOut : null),
       secret_scan: scan ? (scan.ran !== true ? "didn't run" : Array.isArray(scan.findings) && scan.findings.length ? "found a secret" : "clean") : "unknown",
       report_written: known(typeof report.present === "boolean" ? report.present : null),
+      // The runner's own commit of what the job left: refused over its size/file cap, the changes
+      // stay in the work folder (since 2026-12-07; older records are "unknown").
+      leftovers: !left ? "unknown" : left.refused === true ? "uncommitted changes left for review" : left.committed === true ? "committed by the runner" : "none",
     },
+    ...(named.length ? { brief_branches_not_used: named } : {}),
     problems: Array.isArray(r.problems) ? r.problems.filter((p) => typeof p === "string").slice(0, 10).map((p) => p.slice(0, 300)) : [],
     report: full === null ? null : full.length > reportChars ? `${full.slice(0, reportChars)}\n[... cut: ${full.length - reportChars} more characters]` : full,
   };

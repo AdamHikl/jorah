@@ -17,6 +17,7 @@ ssh command or an include: any of them would run code as jorah outside the sandb
 import os
 import re
 import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path
 
 RUNNER_NAME = "Jorah runner"
@@ -81,6 +82,58 @@ def base_env(home):
     return env
 
 
+# Never committed by the runner's leftover commit, whatever the repo's .gitignore says: dependency,
+# build and cache output. On 2026-12-07 a partaci job left backend/node_modules and web/dist in a
+# repo whose .gitignore lacked them, and `git add -A` made one 30,310-file commit of them.
+JUNK_DIRS = frozenset({
+    "node_modules", "bower_components", "jspm_packages", ".pnpm-store", ".yarn-cache",
+    "dist", "build", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".vite", ".angular",
+    ".expo", ".cache", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+    ".tox", ".nox", ".eggs", ".gradle", "DerivedData", "Pods", ".build", ".dart_tool", ".terraform",
+})
+JUNK_SUFFIXES = (".pyc", ".pyo", ".egg-info")
+JUNK_FILES = frozenset({".DS_Store", "Thumbs.db"})
+
+# What one leftover commit may hold. Over either, the runner commits nothing and leaves the changes
+# for review: a job that meant to commit that much commits it itself.
+LEFTOVER_MAX_FILES = 500
+LEFTOVER_MAX_BYTES = 20 << 20
+
+
+def junk_dir(rel):
+    """The leading part of `rel` up to its first dependency/build folder (or the junk file itself),
+    or None if `rel` is none of those."""
+    parts = rel.rstrip("/").split("/")
+    for i, part in enumerate(parts):
+        last = i == len(parts) - 1
+        if part in JUNK_DIRS and not last or part.endswith(".egg-info") and not last:
+            return "/".join(parts[:i + 1])
+        if last and (part in JUNK_FILES or part.endswith(JUNK_SUFFIXES)):
+            return rel
+    return None
+
+
+@dataclass
+class Leftovers:
+    """What commit_leftovers did. sha: the new commit, or None. refused: over a cap, nothing was
+    committed and the changes stay in the work tree. files/bytes: what was (or would have been)
+    committed. junk: dependency/build or ignored paths left out; junk_dirs: where, at most 8."""
+    sha: str | None = None
+    refused: bool = False
+    files: int = 0
+    bytes: int = 0
+    junk: int = 0
+    junk_dirs: list = field(default_factory=list)
+
+    def summary(self):
+        return {"committed": self.sha is not None, "refused": self.refused, "files": self.files, "bytes": self.bytes,
+                "junkLeftOut": self.junk, "junkDirs": self.junk_dirs}
+
+
+def _z(text):
+    return [p for p in text.split("\0") if p]
+
+
 class Repo:
     def __init__(self, path, *, home, mirror=None, git="git"):
         self.path = Path(path)
@@ -129,10 +182,13 @@ class Repo:
         if bad:
             raise UnsafeRepo(f".git/config has keys the runner doesn't allow: {', '.join(sorted(set(bad))[:8])}")
 
-    def run(self, *args, check=True, timeout=600, input_bytes=None):
+    def run(self, *args, check=True, timeout=600, input_bytes=None, literal=False):
+        env = self.env
+        if literal:  # paths from the work tree are paths, never pathspec magic or globs
+            env["GIT_LITERAL_PATHSPECS"] = "1"
         result = subprocess.run(
             [self.git_bin, "-C", str(self.path), *args],
-            capture_output=True, env=self.env, timeout=timeout, check=False, input=input_bytes,
+            capture_output=True, env=env, timeout=timeout, check=False, input=input_bytes,
         )
         if check and result.returncode != 0:
             message = result.stderr.decode("utf-8", "replace").strip().splitlines()
@@ -160,7 +216,23 @@ class Repo:
         return r.stdout.decode().strip() or None
 
     def dirty(self):
-        return bool(self.out("status", "--porcelain", "--untracked-files=all"))
+        """Uncommitted changes, not counting untracked dependency/build output (which the runner
+        never commits, so it would otherwise keep the folder "dirty" for good)."""
+        raw = self.run("status", "--porcelain", "-z", "--untracked-files=all").stdout.decode("utf-8", "replace")
+        entries = raw.split("\0")
+        i = 0
+        while i < len(entries):
+            entry = entries[i]
+            i += 1
+            if not entry:
+                continue
+            code, rel = entry[:2], entry[3:]
+            if code[0] in "RC":
+                i += 1  # the rename's source follows
+            if code == "??" and junk_dir(rel):
+                continue
+            return True
+        return False
 
     def merging(self):
         return (self.path / ".git" / "MERGE_HEAD").exists()
@@ -200,12 +272,49 @@ class Repo:
     # ---- changes ---------------------------------------------------------------------------------
 
     def commit_all(self, message):
-        """Stage everything and commit as the runner. Returns the new sha, or None if nothing changed."""
-        self.run("add", "-A")
-        if self.run("diff", "--cached", "--quiet", check=False).returncode == 0:
-            return None
+        """Stage every change but dependency/build output and commit as the runner, with no cap (for
+        the runner's own commits). Returns the new sha, or None if nothing changed."""
+        return self.commit_leftovers(message, max_files=float("inf"), max_bytes=float("inf")).sha
+
+    def commit_leftovers(self, message, *, max_files=LEFTOVER_MAX_FILES, max_bytes=LEFTOVER_MAX_BYTES):
+        """Commit what a run or job left uncommitted, as the runner, but never dependency/build
+        output (JUNK_DIRS, whatever .gitignore says), never an ignored file, and never more than
+        max_files files or max_bytes bytes: over a cap nothing is committed, the index is put back
+        to HEAD and the work tree is left as it is, for review. Returns Leftovers."""
+        left = Leftovers()
+        untracked = _z(self.out("ls-files", "-z", "--others", "--exclude-standard"))
+        keep = [rel for rel in untracked if not junk_dir(rel)]
+        self.run("add", "-u")  # changes to and deletions of tracked files
+        if keep:
+            self.run("add", "--pathspec-from-file=-", "--pathspec-file-nul", literal=True,
+                     input_bytes="\0".join(keep).encode("utf-8"))
+        # New files staged earlier (by the job itself) that are junk or ignored come out again.
+        added = _z(self.out("diff", "--cached", "--name-only", "-z", "--diff-filter=A"))
+        ignored = set(_z(self.out("ls-files", "-z", "--cached", "--ignored", "--exclude-standard")))
+        out = [rel for rel in added if junk_dir(rel) or rel in ignored]
+        if out:
+            self.run("reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul", literal=True,
+                     input_bytes="\0".join(out).encode("utf-8"))
+        junk = {junk_dir(rel) or rel for rel in out} | {junk_dir(rel) for rel in untracked if junk_dir(rel)}
+        left.junk = len(out) + len(untracked) - len(keep)
+        left.junk_dirs = sorted(junk)[:8]
+        staged = _z(self.out("diff", "--cached", "--name-only", "-z"))
+        if not staged:
+            return left
+        left.files = len(staged)
+        for rel in staged:
+            try:
+                st = os.lstat(self.path / rel)
+            except OSError:
+                continue  # deleted
+            left.bytes += st.st_size
+        if left.files > max_files or left.bytes > max_bytes:
+            self.run("reset", "-q")  # unstage only; the work tree keeps every change
+            left.refused = True
+            return left
         self.run("commit", "--no-verify", "--no-gpg-sign", "-q", "-m", message)
-        return self.head()
+        left.sha = self.head()
+        return left
 
     def commit_paths(self, message, paths):
         self.run("add", "-A", "--", *paths)

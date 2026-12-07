@@ -276,8 +276,9 @@ class TestLearningLoop(LoopBase):
         self.assertEqual(self.rows("applied.jsonl"), [])
         self.assertEqual(self.drift()["learned_drift"], [])
 
-    def test_tainted_session_changes_nothing(self):
-        # Adam's own main session, but it read a web page before his correction: outside_text.
+    def test_tainted_conversation_only_proposes(self):
+        # Adam's own main session, but it read a web page before his correction: outside_text. Since
+        # the amendments of 2026-12-07 the correction is reflected into a proposal; it never applies.
         self.l1({"turn": {"prompt": "read this page for me", "ctx": main_ctx("sess-web")}},
                 {"tool": {"toolName": "web_fetch", "params": {"url": "https://example.com/"}}},
                 {"turn": {"prompt": "no, that's wrong: do it the other way", "ctx": main_ctx("sess-web")}})
@@ -290,11 +291,52 @@ class TestLearningLoop(LoopBase):
         self.fake_model([{"op": "add", "scope": "general", "skill": None, "text": LESSON,
                           "evidence": [{"session": c[0]["session"], "turn": c[0]["turn"], "signal": "correction"}]}])
         out = self.learning_run(now, day)
-        self.assertEqual(out["reflect"]["sessions"], 0, out["reflect"])
-        self.assertEqual(self.rows("ledger.jsonl"), [])
+        self.assertEqual(out["reflect"]["sessions"], 1, out["reflect"])
+        self.assertEqual(out["promote"]["applied"], [], out["promote"])
+        it = self.items()["L-0001"]
+        self.assertEqual((it["status"], it["reasons"]), ("proposed", ["tainted_conversation"]))
         self.assertEqual(self.rows("applied.jsonl"), [])
         self.assertEqual((self.ws / "LESSONS.md").read_bytes(), self.template)
         self.assertFalse((self.t / "snapshots").exists() and any((self.t / "snapshots").iterdir()))
+        self.assertEqual(self.drift()["learned_drift"], [])
+
+    def test_reset_between_a_tainted_and_a_clean_conversation(self):
+        # Live check 2026-12-07: one sessionId survives the HUD's "+" (sessions.reset). Conversation 1
+        # reads a web page and Adam corrects Jorah; after the reset, conversation 2 is clean and he
+        # corrects again. The clean one applies on its own; the tainted one only proposes.
+        msgs = [{"role": "user", "content": "x", "__openclaw": {"id": "e-1", "seq": 1}},
+                {"role": "assistant", "content": "y", "__openclaw": {"id": "e-2", "seq": 2, "runId": "run-x"}}]
+        self.l1({"turn": {"prompt": "read this page for me", "ctx": main_ctx("sess-r")}},
+                {"tool": {"toolName": "web_fetch", "params": {"url": "https://example.com/"}}},
+                {"turn": {"prompt": "no, that's wrong: do it the other way", "ctx": main_ctx("sess-r")}},
+                {"reset": {"ctx": {"agentId": "main", "sessionKey": "agent:main:main", "sessionId": "sess-r"},
+                           "messages": msgs}},
+                {"turn": {"prompt": "no, that's wrong: ask about the aspect ratio first", "ctx": main_ctx("sess-r")}})
+        rows = self.signals()
+        c1, c2 = [r for r in rows if r["kind"] == "correction"]
+        self.assertEqual((c1["session_id"], c2["session_id"]), ("sess-r", "sess-r"), "the id survives the reset")
+        self.assertNotEqual(c1["conv"], c2["conv"])
+        self.assertEqual(c1["taint"], ["outside_text"])
+        self.assertEqual(c2["taint"], [])
+        (reset,) = [r for r in rows if r["kind"] == "reset"]
+        self.assertEqual((reset["conv"], reset["anchor"]), (c1["conv"], "e-2"))
+        day, now = self.times(rows)
+        self.session_text("sess-r", "Adam: no, that's wrong.")
+        other = "Say which export folder a render goes to before starting it."
+        self.fake_model([
+            {"op": "add", "scope": "general", "skill": None, "text": other,
+             "evidence": [{"session": c1["session"], "turn": c1["turn"], "signal": "correction"}]},
+            {"op": "add", "scope": "general", "skill": None, "text": LESSON,
+             "evidence": [{"session": c2["session"], "turn": c2["turn"], "signal": "correction"}]}])
+        out = self.learning_run(now, day)
+        self.assertEqual((out["reflect"]["sessions"], out["reflect"]["deltas"]), (1, 2), out["reflect"])
+        self.assertEqual([a["id"] for a in out["promote"]["applied"]], ["L-0002"], out["promote"])
+        items = self.items()
+        self.assertEqual((items["L-0001"]["status"], items["L-0001"]["reasons"]), ("proposed", ["tainted_conversation"]))
+        self.assertEqual(items["L-0002"]["status"], "active")
+        lessons = (self.ws / "LESSONS.md").read_text()
+        self.assertIn(LESSON, lessons)
+        self.assertNotIn(other, lessons)
         self.assertEqual(self.drift()["learned_drift"], [])
 
 

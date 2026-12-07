@@ -97,6 +97,15 @@ export class CardBook {
     return true;
   }
 
+  // Did this call have a card that wasn't approved (denied, expired, cancelled, still waiting)? Its
+  // tool never ran, so the error OpenClaw returns for it is the card's answer, not a tool failure:
+  // the learning signals log the card row only (live check, 2026-12-07).
+  unapproved(call) {
+    if (typeof call !== "string") return false;
+    for (const c of this.cards.values()) if (c.call === call && c.state !== "approved" && c.state !== "undone") return true;
+    return false;
+  }
+
   // An approved call that then failed may be tried again with a fresh card.
   failed(call) {
     if (typeof call !== "string") return;

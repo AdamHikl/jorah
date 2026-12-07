@@ -115,3 +115,127 @@ guard node tests 649, all passing.
 output and the operator scope it needs; the `offset` paging direction; whether reset rows carry
 the record's time (if they carry read time, signals near a reset read as unknown, which is safe);
 whether 2026.11.6 changed the `sessionId`/`messageId` rule.
+
+## Live check fixes (2026-12-07)
+
+Tier reached: **source and tests**. Nothing deployed, restarted or configured. The PC was read
+only: guard config paths through `openclaw --profile jorah config get`, enum, id-hash and
+timestamp fields of `signals.jsonl`, `decisions.jsonl` and `taint.json`, `chat.history` metadata
+(keys, roles, hashed ids, no text), and the OpenClaw 2026.11.6 dist. No message text was printed.
+Contract: `docs/contracts/jorah-learning-v1.md`, "v1 amendments (2026-12-07)".
+
+### 1. "A HUD-typed turn gives no signal row": not reproduced, the row exists
+
+- Probe: `signals.jsonl` row 24 (index 23), `2026-12-07T08:20:29Z`, `kind:"turn"`,
+  `source:"adam-typed"`, `agent:"main"`, `session_key:"agent:main:main"`, the same `session_id` as
+  the 12-06 rows (hash `5b6bd3e9`), and its `turn` equals the `__openclaw.runId` of Jorah's reply to
+  the 08:20:23 message in `chat.history` (hash `26869853`). A `session_taint` row follows in the
+  same second. A second HUD turn at 16:16:37Z also has its `turn` row. `decisions.jsonl` classes the
+  run's tool calls (`tool_search` 08:20:33, `write` 08:20:41) `from:"hud-typed"`, channel
+  `webchat`, trigger `user`. The owner line is off (`ownerLineKey` unset, mode unset = shadow), so
+  `hud = "unsigned"` (`plugins/jorah-guard/index.js` ~855) can't apply.
+- Cause of the report: the run started 6 s after the message (08:20:23 typed, 08:20:29 row). The
+  check counted 23 rows, which is exactly the file before that row; the snapshot was most likely
+  read before it was written. No code path drops it: `typedByOwner` (`lib/policy.js` 89) returns
+  true for this context, and `noteTurn` writes it.
+- Fix: none needed in the turn path. Regression tests reproduce the real 2026.11.6 HUD path
+  (`before_prompt_build` with the line, then `before_agent_run` with `channel:"webchat"`,
+  `trigger:"user"`, no requester, `senderIsOwner` on the event), including the first turn after a
+  `before_reset`. Security intent kept and tested: not the owner, no line as sent, an HTTP run id,
+  drive mode, a side chat and a heartbeat give no `turn`/`correction`; in owner-line enforce an
+  unsigned line gives none and a signed one does.
+- Found on the way, not changed: the 08:20:29 turn, the first after a reset, carried
+  `outside_text`. `taint.json` holds a `cleanChildren` mark from 2026-12-04 (a `deep` child, now
+  tainted) whose `parentSession` equals main's sessionId. `GuardState.taintedChildOf` counts marks
+  "of the current session", and the sessionId survives resets, so main reads as tainted after every
+  reset until that mark goes. This is the guard's own taint rule (stricter, so safe), but it means
+  main's conversations stay `tainted_conversation` for learning. Changing it is a guard security
+  decision for Adam (for example: drop a parent's marks of children that finished before the reset).
+
+### 2. Taint excluded `main` forever: now per conversation
+
+- Cause: `sig.tainted_sessions` took every row on every day, keyed by sessionId; the sessionId
+  survives `/new`, `/reset` and `sessions.reset`, so one web lookup on 12-06 excluded main for good.
+- Fix: the guard writes `conv` on every row (`lib/signals.js` `ConvBook`, file
+  `conversations.json` beside `signals.jsonl`); `before_reset` (run by OpenClaw 2026.11.6 for the
+  `/new`/`/reset` commands, `commands-reset-hooks`, and for `sessions.reset`,
+  `session-reset-service`) ends one and starts the next; a new sessionId starts one too.
+  `sig.unit_taints`/`sig.status` judge taint per (`session`, `conv`): spoken or sandboxed excluded
+  (`tainted_source`), outside_text/cron/hook/subagent reflected but never auto-applied
+  (`tainted_conversation`), rows without `conv` tainted for their session-day and never
+  auto-applied. `reflect.select` uses it; `promote.cheap_checks` records the reason; Adam's
+  `promote.py apply` may apply a `tainted_conversation` change in propose mode, never a
+  `tainted_source` one.
+- Tests: guard `plugin: Adam's HUD-typed turns ... first turn after a reset too` (conv before and
+  after), `the conversation survives a Gateway restart; a new sessionId starts another`, `ConvBook:
+  ...`; jorah-learning `test_taint_is_per_conversation_not_per_session`,
+  `test_rows_without_conv_are_tainted_for_their_session_day_only`,
+  `test_spoken_or_sandboxed_conversation_never_selected`,
+  `test_tainted_conversation_is_reflected_into_a_proposal`,
+  `test_condition2_never_auto_applies_from_any_tainted_conversation`,
+  `test_condition2_a_clean_conversation_after_a_reset_applies`,
+  `test_condition2_rows_without_conv_never_auto_apply`,
+  `test_adams_yes_applies_a_tainted_conversation_change_but_never_a_spoken_one`; integration
+  `test_reset_between_a_tainted_and_a_clean_conversation` (a tainted conversation, a reset, a clean
+  one: the clean correction applies as L-0002, the tainted one stays `proposed` with
+  `tainted_conversation`) and `test_tainted_conversation_only_proposes` (was "tainted session
+  changes nothing").
+
+### 3. Earlier conversations unreadable after a reset: read from the reset archive
+
+- Cause: on 2026.11.6 `chat.history` by key returns only the current conversation (probe: 5
+  messages, `hasMore:false`). `chat-history-pages` refuses `sessionId` without `messageId`
+  ("sessionId requires messageId"); with both, `readChatHistoryAnchorPage` resolves the anchor with
+  `allowResetArchiveFallback:true`, and `readChatHistoryMessageId` matches `__openclaw.id` (the
+  transcript entry id), nothing else (not the idempotency key or the run id).
+- What the guard can see: `before_agent_run`'s context (`buildAgentHookContext`) has run id,
+  agent, key and sessionId, no entry id, so ordinary rows can't carry an anchor. `before_reset`
+  gets the ending conversation's messages; on the `sessions.reset` path they are read with
+  `readSessionMessagesAsync` (the projection `projectTranscriptEntryMessage` attaches
+  `__openclaw.id`); on the `/new` command path they are raw `entry.message` objects without it.
+- Fix: one `reset` row per `before_reset` with `conv` (the conversation that ended) and `anchor`
+  (the last `__openclaw.id` among its messages, null when none). `sig.session_ref` passes each
+  cited conversation's anchor; `adapter.read_history` reads an ended one with
+  `{"sessionKey","sessionId","messageId":anchor,"limit":1000}` and fails closed on another
+  session/key, `windowReset`, a missing anchor row, or a cited turn whose run id isn't an
+  `__openclaw.runId` in the anchor's conversation (assistant rows carry it: probe, hash
+  `26869853` = the 08:20 turn). A conversation without an anchor reads from the current transcript
+  as before. Tool arguments and bodies stay out (same `render_row`).
+- Tests (fake runner): `test_an_ended_conversation_is_read_from_the_archive_by_id_and_anchor`,
+  `test_an_archive_read_fails_closed` (wrong turn, no turn, unknown anchor, anchor not an id,
+  another sessionId or key, window reset, a window holding two conversations),
+  `test_an_archived_and_the_current_conversation_are_joined_in_order`,
+  `test_reflect_reads_yesterdays_conversation_after_a_reset`,
+  `test_two_different_anchors_for_one_conversation_give_none`; guard: reset row anchor `e-4`, and
+  `a /new without entry ids still ends the conversation, with no anchor`.
+
+### 4. An expired card logged as `tool_error`
+
+- Cause: `after_tool_call` wrote `tool_error` for any `event.error` the guard didn't block itself;
+  a denied or expired card makes OpenClaw return an error for a tool that never ran (12-06: two
+  `github_open_pr` `tool_error` rows at the second of the two expired cards).
+- Fix: `CardBook.unapproved(call)`; no `tool_error` for a call whose card is denied, expired,
+  cancelled or still waiting. The `card` row stays. An approved call that fails is still a
+  `tool_error`.
+- Test: guard `a card that expired, was denied or still waits is a card row only; an approved call
+  that fails is a tool_error`.
+
+### Counts
+
+Guard node tests 657, jorah-learning 90, integration 5, all passing; `just check` passed (see the
+commit).
+
+### Unverified until Adam redeploys the guard
+
+- That `before_reset` fires on the PC for the HUD's "+" with messages carrying `__openclaw.id`
+  (read from the 2026.11.6 dist, not observed), and so that `reset` rows get an anchor.
+- That `chat.history` with `sessionId` + `messageId` returns the archived conversation around the
+  anchor with `sessionId` equal to the pinned one, and what operator scope it needs (dist read,
+  never called with those params).
+- That `conversations.json` is written in `~/.local/state/jorah-learning/` (mode 600) by the
+  Gateway's user.
+- The expired-card path: that `after_tool_call` for an expired card carries the same `toolCallId`
+  the card was raised with.
+- Rows written before the redeploy have no `conv`: they stay tainted for their day and never
+  auto-apply. Main also reads as tainted after resets until the stale `cleanChildren` mark (item 1)
+  is dealt with.

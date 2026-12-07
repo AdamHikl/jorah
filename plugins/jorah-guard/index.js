@@ -5,7 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { join, posix } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { homedir } from "node:os";
 import { GuardState } from "./lib/state.js";
 import { AuditLog, argsHash } from "./lib/audit.js";
@@ -21,7 +21,7 @@ import { OwnerBook, checkOwnerRun, ownerLine, ownerSettings } from "./lib/owner-
 import { laneAfter, laneBefore, laneLines, loadLanes } from "./lib/lane-shadow.js";
 import { capPut, turnTable } from "./lib/turns.js";
 import { packCard } from "./lib/pack-card.js";
-import { SignalLog, classifyAdamText, hasLearnedLine, learnedText, learnModeText, learningDir, LEARN_ID, metricsFile, signalsFile, simhash } from "./lib/signals.js";
+import { ConvBook, SignalLog, anchorOf, classifyAdamText, hasLearnedLine, learnedText, learnModeText, learningDir, LEARN_ID, metricsFile, signalsFile, simhash } from "./lib/signals.js";
 
 const PRIORITY = 1000;
 // The hook's own budget (OpenClaw's default is 15 s, and a timeout blocks the call): the second
@@ -217,6 +217,9 @@ export default {
     // text. A failed write is counted (signals.failed) and never reaches a hook.
     const signals = new SignalLog({ file: signalsFile(cfg) });
     const signal = (row) => { try { return signals.write(row); } catch { signals.failed++; return false; } };
+    // Which conversation (the span between resets) each session key is in (amendments 2026-12-07).
+    let convs;
+    try { convs = new ConvBook({ file: join(dirname(signalsFile(cfg)), "conversations.json") }); } catch { convs = new ConvBook({}); }
     // Every approved, denied, expired or undone card becomes a "card" signal (13-autonomy §9.3).
     const cards = new CardBook({ onOutcome: (o) => signal({ kind: "card", source: "guard", agent: o.agent, ...ids(o.session), turn: o.run, card_class: o.cls, outcome: o.outcome, taint: taintOf(o.session, o.run, o.agent) }) });
     // The signed owner line (R1, ADR 0015). Off without ownerLineKey: no Gateway method, no check,
@@ -430,11 +433,16 @@ export default {
     const noteSessionId = (key, id) => { if (typeof key === "string" && key && typeof id === "string" && id) capPut(sessionIds, key, id); };
     const sessionOf = (key) => (typeof key === "string" ? sessionIds.get(key) ?? key : null);
     // A signal's session ids: `session` is the sessionId when known (else the key), `session_key`
-    // always the key, `session_id` the sessionId only when the guard saw it (L3 reads by it).
+    // always the key, `session_id` the sessionId only when the guard saw it (L3 reads by it), `conv`
+    // the conversation within it (null without a sessionId: L3 then never auto-applies from it).
+    const convOf = (key) => {
+      try { return typeof key === "string" ? convs.current(key, sessionIds.get(key)) : null; } catch { return null; }
+    };
     const ids = (key) => ({
       session: sessionOf(key),
       session_key: typeof key === "string" && key ? key : null,
       session_id: typeof key === "string" ? sessionIds.get(key) ?? null : null,
+      conv: convOf(key),
     });
     const taintOf = (key, runId, agent) => {
       const t = [];
@@ -718,10 +726,12 @@ export default {
         state.enter(key, ctx?.sessionId);
         const callId = event?.toolCallId ?? ctx?.toolCallId;
         const refused = event?.error != null || (typeof callId === "string" && blockedCalls.has(callId));
+        // A card denied, expired or still waiting: the tool never ran, and its card row says so.
+        const unapproved = event?.error != null && cards.unapproved(callId);
         if (event?.error != null) cards.failed(callId);
-        // A tool that failed on its own (not a call the guard refused) is a tool_error signal: the
-        // tool's name only, never the error text.
-        if (event?.error != null && !(typeof callId === "string" && blockedCalls.has(callId))) {
+        // A tool that failed on its own (not a call the guard refused, nor one whose card wasn't
+        // approved) is a tool_error signal: the tool's name only, never the error text.
+        if (event?.error != null && !unapproved && !(typeof callId === "string" && blockedCalls.has(callId))) {
           signal({ kind: "tool_error", source: "tool", agent: ctx?.agentId, ...ids(key), turn: ctx?.runId, ref: event?.toolName, taint: taintOf(key, ctx?.runId, ctx?.agentId) });
         }
         // A skill change that went through is what Jorah's "💾 Learned:" line reports (workspace/AGENTS.md).
@@ -878,10 +888,22 @@ export default {
     });
 
     // /new and /reset keep the sessionId but empty the context: start the chat's record again.
+    // OpenClaw 2026.11.6 runs this hook for the /new and /reset commands and for the Gateway's
+    // sessions.reset (the HUD's "+"), with the ending conversation's messages.
     api.on("before_reset", (event, ctx) => {
       try {
         const key = ctx?.sessionKey ?? event?.sessionKey;
-        if (key) { clearSpoken(key); state.reset(key); taintSeen.delete(sessionOf(key)); log({ session: key, tool: "before_reset", verdict: "reset" }); }
+        if (key) {
+          // A "reset" signal names the conversation that ends and its last transcript entry id, so
+          // L3 can open it from the reset archive (chat.history with sessionId + messageId). Then
+          // the next conversation starts (amendments 2026-12-07).
+          try {
+            noteSessionId(key, ctx?.sessionId ?? event?.sessionId);
+            const { ended } = convs.reset(key, sessionIds.get(key));
+            signal({ kind: "reset", source: "guard", agent: ctx?.agentId, ...ids(key), conv: ended, anchor: anchorOf(event?.messages), taint: [] });
+          } catch { signals.failed++; }
+          clearSpoken(key); state.reset(key); taintSeen.delete(sessionOf(key)); log({ session: key, tool: "before_reset", verdict: "reset" });
+        }
       } catch (e) {
         api.logger.warn(`jorah-guard: before_reset: ${e?.message}`);
       }

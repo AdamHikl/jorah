@@ -6,7 +6,7 @@ Per layer mode from config/learning.json:
   propose  log the decision; the change waits in the digest until Adam runs `promote.py apply ID`
   auto     apply when all 7 conditions of plan §4 hold, otherwise it waits in the digest
 
-Conditions, cheapest first: 1 outside signal, 2 no tainted source, 6 target not protected (plus the
+Conditions, cheapest first: 1 outside signal, 2 no tainted source (judged per conversation), 6 target not protected (plus the
 text rules), 5 caps, 3 eval gate pass, 4 second check agrees, 7 snapshot taken, then write and log
 in applied.jsonl. `unknown` from the gate, the second check or a missing tool means propose.
 The `facts` layer (inbox only, tagged observed) skips condition 3 and records `gate: "n/a"`; every
@@ -164,9 +164,14 @@ def cheap_checks(it: dict, of: str, after: dict, target: str, sigrows: list[dict
                 outside = True
     if not outside:
         reasons.append("no_outside_signal")
-    tainted = sig.tainted_sessions(sigrows)
-    if not ev or any(e.get("session") in tainted for e in ev):
+    # Condition 2, per conversation (amendments 2026-12-07): spoken or sandboxed (or a turn with no
+    # signal row) is `tainted_source`; outside text, cron, hook, subagent or a row from before
+    # `conv` is `tainted_conversation`. Either way the change is never auto-applied.
+    st = sig.evidence_status(sigrows, ev) if ev else sig.EXCLUDED
+    if st == sig.EXCLUDED:
         reasons.append("tainted_source")
+    elif st == sig.TAINTED:
+        reasons.append("tainted_conversation")
     if it["down"] > it["up"]:
         reasons.append("downvoted")
     if of != "retire":
@@ -506,7 +511,9 @@ class Promoter:
         return self.summary
 
     def apply_by_adam(self, lid: str) -> dict:
-        """Adam's yes in propose mode: conditions 1, 2, 5, 6, 7 still hold; he is the gate and second check."""
+        """Adam's yes in propose mode: conditions 1, 2, 5, 6, 7 still hold; he is the gate and second
+        check. A change from a tainted conversation (`tainted_conversation`) waits for exactly this
+        yes: Adam reads it in the digest. `tainted_source` (spoken, sandboxed) still refuses."""
         it = self.items.get(lid)
         pc = proposed_change(it) if it else None
         if pc is None:
@@ -517,7 +524,7 @@ class Promoter:
             return {"id": lid, "status": f"layer_is_{mode}"}
         target = fact_target(it, self.applied, self.day) if it["scope"] == "fact" else target_for(it, self.day)
         reasons = [r for r in cheap_checks(it, of, after, target, self.sigrows, self.items, self.cfg, 0, self.day)
-                   if r != "cap_daily"]
+                   if r not in ("cap_daily", "tainted_conversation")]
         if reasons:
             return {"id": lid, "status": "refused", "reasons": reasons}
         items_after = dict(self.items)

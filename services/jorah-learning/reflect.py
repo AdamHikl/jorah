@@ -1,7 +1,7 @@
 """Nightly reflector (plan 15 §3 step 2): proposes small ledger deltas from one day's sessions.
 
 Selection: `main` sessions with a qualifying signal (correction, undo, check_fail, tool_error) on
-that UTC day and no taint on any day. Session text is read in place through OpenClaw (adapter) and
+that UTC day, taint judged per conversation (sig.status). Session text is read in place through OpenClaw (adapter) and
 goes only to the model; nothing of it is written to our files. Every delta must cite a session and
 turn from the selection whose signal row exists; anything else is dropped and counted.
 
@@ -33,15 +33,18 @@ def prompt_path() -> Path:
 
 
 def select(rows: list[dict], day: str) -> dict[str, dict[str, str]]:
-    """{session: {turn: kind}} for qualifying, untainted main sessions of that day. `turn` rows (one
-    per Adam turn, the metrics' denominator) never select a session: they are not in QUALIFYING."""
-    tainted = sig.tainted_sessions(rows)
+    """{session: {turn: kind}} for qualifying main signals of that day. Taint is judged per
+    conversation (sig.status, amendments 2026-12-07): a conversation with a spoken or sandboxed
+    turn is left out; one with outside text, cron, hook or subagent traffic (or a row from before
+    `conv`) is reflected, and promote never auto-applies what cites it. `turn` rows (one per Adam
+    turn, the metrics' denominator) never select a session: they are not in QUALIFYING."""
+    taints = sig.unit_taints(rows)
     out: dict[str, dict[str, str]] = {}
     for r in rows:
         if sig.day_of(r) != day or r.get("agent") != "main" or r.get("kind") not in sig.QUALIFYING:
             continue
         s, t = r.get("session"), r.get("turn")
-        if not s or not t or s in tainted:
+        if not s or not t or sig.status(r, taints) == sig.EXCLUDED:
             continue
         out.setdefault(s, {})[str(t)] = r["kind"]
     # Most signals first, capped.

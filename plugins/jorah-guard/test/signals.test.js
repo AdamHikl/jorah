@@ -7,8 +7,10 @@ import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, mkdirSy
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { ownerLinePayload, textDigest } from "../lib/owner.js";
 import {
-  LEARN_ID, SignalLog, classifyAdamText, hamming, hasLearnedLine, learnModeText, learnedText, latestDigest,
+  ConvBook, LEARN_ID, SignalLog, anchorOf, classifyAdamText, hamming, hasLearnedLine, learnModeText, learnedText, latestDigest,
   latestMetrics, signalRow, signalsFile, simhash,
 } from "../lib/signals.js";
 import { CardBook } from "../lib/cards.js";
@@ -23,7 +25,7 @@ const rows = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().spl
 
 test("signalRow: every contract field, enums checked, no extra fields", () => {
   const r = signalRow({ kind: "correction", source: "adam-typed", agent: "main", session: "s-1", turn: "run-1", skill: "tea", simhash: "0123456789abcdef", taint: ["spoken", "cron", "spoken"], text: "secret words", note: "x" }, NOW);
-  assert.deepEqual(Object.keys(r).sort(), ["agent", "card_class", "kind", "outcome", "ref", "session", "session_id", "session_key", "simhash", "skill", "source", "taint", "ts", "turn", "v"].sort());
+  assert.deepEqual(Object.keys(r).sort(), ["agent", "anchor", "card_class", "conv", "kind", "outcome", "ref", "session", "session_id", "session_key", "simhash", "skill", "source", "taint", "ts", "turn", "v"].sort());
   assert.equal(r.v, 1);
   assert.equal(r.ts, "2026-12-05T10:00:00Z");
   assert.deepEqual(r.taint, ["spoken", "cron"], "deduped, in the contract's order");
@@ -182,11 +184,13 @@ async function harness(extra = {}) {
   const signalsAt = join(dir, "learning", "signals.jsonl");
   const hooks = {};
   const cmds = {};
+  const methods = {};
   plugin.register({
     pluginConfig: { stateDir: dir, matrixFile: file, sitesDir: join(dir, "none"), sitesPrivateFile: join(dir, "none.json"), workspace: "/home/jorah/workspace", learningSignalsFile: signalsAt, learningDir: join(dir, "learning"), learningMetricsFile: join(dir, "lab", "metrics.jsonl"), learningConfigFile: join(dir, "learning.json"), ...extra },
     logger: { info: () => {}, warn: () => {} },
     on: (name, fn) => { hooks[name] = fn; },
     registerCommand: (c) => { cmds[c.name] = c; },
+    registerGatewayMethod: (name, fn) => { methods[name] = fn; },
   });
   let n = 0;
   const turn = async (prompt, base = ADAM) => {
@@ -199,7 +203,7 @@ async function harness(extra = {}) {
     return Promise.resolve(hooks.before_tool_call({ toolName, params, toolCallId: id }, { ...ctx, toolCallId: id })).then((r) => ({ r, id }));
   };
   const after = (ctx, toolName, params, id, error) => hooks.after_tool_call({ toolName, params, toolCallId: id, error, result: error ? undefined : { ok: true } }, { ...ctx, toolCallId: id });
-  return { dir, hooks, cmds, turn, call, after, signals: () => rows(signalsAt), signalsAt };
+  return { dir, hooks, cmds, methods, turn, call, after, signals: () => rows(extra.learningSignalsFile ?? signalsAt), signalsAt: extra.learningSignalsFile ?? signalsAt };
 }
 
 test("plugin: Adam's correction, undo and forget become signals with a hash, never the words", async () => {
@@ -380,4 +384,149 @@ test("no fixture message text ever reaches the signals file", async () => {
   const raw = readFileSync(h.signalsAt, "utf8");
   for (const word of ["Kvetinka", "Zelena", "private", "sentence", "Marta"]) assert.ok(!raw.includes(word), word);
   assert.ok(rows(h.signalsAt).length >= lines.length);
+});
+
+// ---- Live check fixes (2026-12-07) ----------------------------------------------------------------
+
+// The Mac HUD as OpenClaw 2026.11.6 runs it (chat.send): before_prompt_build with the line as sent,
+// then before_agent_run whose context has the channel, trigger, run id, agent and sessionId but no
+// requester, and whose event carries senderIsOwner (policy.agentRunRequester).
+const HUD_CTX = { agentId: "main", sessionKey: "agent:main:main", sessionId: "sess-hud", channel: "webchat", trigger: "user" };
+let hudRun = 0;
+async function hudTurn(h, prompt, { owner = true, promptBuild = true, ctx = HUD_CTX, runId } = {}) {
+  const c = { ...ctx, runId: runId ?? `0b7c${++hudRun}-hud-run` };
+  if (promptBuild) await h.hooks.before_prompt_build({ prompt, messages: [] }, c);
+  await h.hooks.before_agent_run({ prompt, messages: [], senderIsOwner: owner }, c);
+  return c;
+}
+// sessions.reset (the HUD's "+") and /new: before_reset with the ending conversation's messages,
+// as the Gateway projects them (each with __openclaw.id, the transcript entry id).
+const resetMessages = (...ids) => ids.map((id, i) => ({ role: i % 2 ? "assistant" : "user", content: "x", __openclaw: { id, seq: i + 1 } }));
+const RESET_CTX = { agentId: "main", sessionKey: "agent:main:main", sessionId: "sess-hud" };
+
+test("plugin: Adam's HUD-typed turns to main give turn and correction rows, the first turn after a reset too", async () => {
+  const h = await harness();
+  const first = await hudTurn(h, "what's on today");
+  const fix = await hudTurn(h, `no, that's wrong: ${SECRET}`);
+  await h.hooks.before_reset({ messages: resetMessages("e-1", "e-2", "e-3", "e-4"), reason: "new" }, RESET_CTX);
+  const after = await hudTurn(h, `no, I said ${SECRET}`);
+  const all = h.signals();
+  const turns = all.filter((r) => r.kind === "turn");
+  assert.deepEqual(turns.map((r) => [r.turn, r.source, r.agent, r.session_id]), [
+    [first.runId, "adam-typed", "main", "sess-hud"], [fix.runId, "adam-typed", "main", "sess-hud"], [after.runId, "adam-typed", "main", "sess-hud"]]);
+  const corr = all.filter((r) => r.kind === "correction");
+  assert.deepEqual(corr.map((r) => [r.turn, r.source]), [[fix.runId, "adam-typed"], [after.runId, "adam-typed"]]);
+  // One conversation before the reset, another after; the reset row names the one that ended and
+  // its last transcript entry, the anchor L3 opens it by.
+  const reset = all.filter((r) => r.kind === "reset");
+  assert.equal(reset.length, 1);
+  assert.equal(reset[0].source, "guard");
+  assert.equal(reset[0].anchor, "e-4");
+  assert.equal(reset[0].session_id, "sess-hud");
+  assert.deepEqual(reset[0].taint, []);
+  const before = turns[0].conv;
+  assert.ok(typeof before === "string" && before.length > 0);
+  assert.equal(turns[1].conv, before);
+  assert.equal(reset[0].conv, before);
+  assert.ok(turns[2].conv && turns[2].conv !== before, "a new conversation after the reset");
+  assert.equal(corr[1].conv, turns[2].conv);
+  for (const r of all) if (r.kind !== "reset") assert.equal(r.anchor, null, r.kind);
+  assert.ok(!readFileSync(h.signalsAt, "utf8").includes("Kvetinka"));
+});
+
+test("plugin: HUD lines that aren't Adam's typing never give turn or correction rows", async () => {
+  const h = await harness();
+  await hudTurn(h, "no, that's wrong", { owner: false });                       // not the owner
+  await hudTurn(h, "no, that's wrong", { promptBuild: false });                 // no line as sent: unknown
+  await hudTurn(h, "no, that's wrong", { runId: "chatcmpl_abc123" });           // an HTTP run (voice, phone)
+  await hudTurn(h, "[Typed by Claude Code] no, that's wrong");                 // drive mode
+  await hudTurn(h, "no, that's wrong", { ctx: { ...HUD_CTX, sessionKey: "agent:main:hud-plus-1" } }); // a side chat
+  await hudTurn(h, "no, that's wrong", { ctx: { ...HUD_CTX, trigger: "heartbeat" } });
+  assert.deepEqual(h.signals().filter((r) => r.kind === "turn" || r.kind === "correction"), []);
+});
+
+test("plugin: owner line in enforce, an unsigned HUD line is never Adam's turn; a signed one is", async () => {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const publicB64 = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url").toString("base64url");
+  const h = await harness({ ownerLineKey: publicB64, ownerLineMode: "enforce" });
+  const text = "no, that's wrong: the other folder";
+  await hudTurn(h, text, { runId: "run-unsigned" });
+  const time = Date.now() - 1000;
+  const digest = textDigest(text);
+  const signature = sign(null, Buffer.from(ownerLinePayload({ id: "run-signed", counter: 1, time, digest }), "utf8"), privateKey).toString("base64url");
+  h.methods["jorah-guard.owner.line"]({ params: { v: 1, id: "run-signed", counter: 1, time, digest, signature } });
+  await hudTurn(h, text, { runId: "run-signed" });
+  const got = h.signals().filter((r) => r.kind === "turn" || r.kind === "correction");
+  assert.deepEqual(got.map((r) => [r.kind, r.turn]), [["turn", "run-signed"], ["correction", "run-signed"]]);
+});
+
+test("plugin: the conversation survives a Gateway restart; a new sessionId starts another", async () => {
+  const h = await harness();
+  await hudTurn(h, "hello");
+  const conv = h.signals().find((r) => r.kind === "turn").conv;
+  const again = await harness({ stateDir: h.dir, learningSignalsFile: h.signalsAt }); // the Gateway after a restart
+  await hudTurn(again, "hello again");
+  await hudTurn(again, "a new day", { ctx: { ...HUD_CTX, sessionId: "sess-hud-2" } });
+  const turns = h.signals().filter((r) => r.kind === "turn");
+  assert.equal(turns.length, 3);
+  assert.equal(turns[1].conv, conv);
+  assert.ok(turns[2].conv && turns[2].conv !== conv);
+  const at = join(dirname(h.signalsAt), "conversations.json");
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(at, "utf8")).convs), ["agent:main:main"]);
+  assert.equal(statSync(at).mode & 0o777, 0o600);
+});
+
+test("plugin: a /new without entry ids still ends the conversation, with no anchor", async () => {
+  const h = await harness();
+  await hudTurn(h, "hello");
+  await h.hooks.before_reset({ messages: [{ role: "user", content: "x" }], reason: "new" }, RESET_CTX);
+  const reset = h.signals().find((r) => r.kind === "reset");
+  assert.equal(reset.anchor, null);
+  assert.equal(reset.conv, h.signals().find((r) => r.kind === "turn").conv);
+});
+
+test("plugin: a card that expired, was denied or still waits is a card row only; an approved call that fails is a tool_error", async () => {
+  const h = await harness();
+  const ctx = await h.turn("install go from the toolbox");
+  const go = (version) => ({ id: "go", name: "go", version });
+  for (const [decision, v] of [["timeout", "1.23.1"], ["deny", "1.23.2"]]) {
+    const { r, id } = await h.call(ctx, "toolbox_install", go(v));
+    assert.ok(r.requireApproval);
+    r.requireApproval.onResolution(decision);
+    await h.after(ctx, "toolbox_install", go(v), id, "approval was not granted");
+  }
+  // OpenClaw may report the call's error before the card's answer: a waiting card is no tool failure either.
+  const waiting = await h.call(ctx, "toolbox_install", go("1.23.3"));
+  assert.ok(waiting.r.requireApproval);
+  await h.after(ctx, "toolbox_install", go("1.23.3"), waiting.id, "approval timed out");
+  const approved = await h.call(ctx, "toolbox_install", go("1.23.4"));
+  approved.r.requireApproval.onResolution("allow-once");
+  await h.after(ctx, "toolbox_install", go("1.23.4"), approved.id, "install failed");
+  const s = h.signals().filter((x) => x.kind === "card" || x.kind === "tool_error");
+  assert.deepEqual(s.map((x) => [x.kind, x.outcome ?? x.ref]), [
+    ["card", "expired"], ["card", "denied"], ["card", "approved"], ["tool_error", "toolbox_install"]]);
+});
+
+test("ConvBook: current, reset, restart and an unreadable file", () => {
+  const dir = tmp("conv");
+  const file = join(dir, "conversations.json");
+  let t = Date.parse("2026-12-07T08:00:00.000Z");
+  const b = new ConvBook({ file, now: () => t });
+  assert.equal(b.current("agent:main:main", null), null, "no sessionId: unknown");
+  const c1 = b.current("agent:main:main", "sid-1");
+  assert.equal(c1, "2026-12-07T08:00:00.000Z");
+  assert.equal(b.current("agent:main:main", "sid-1"), c1);
+  const r = b.reset("agent:main:main", "sid-1");
+  assert.equal(r.ended, c1);
+  assert.ok(r.next && r.next !== c1, "same millisecond: the next one still differs");
+  assert.equal(new ConvBook({ file }).current("agent:main:main", "sid-1"), r.next, "kept across a restart");
+  t += 60000;
+  assert.equal(b.reset("agent:main:main", "sid-other").ended, null, "a reset for a sessionId the book doesn't hold ends nothing it knows");
+  writeFileSync(file, "{not json");
+  const broken = new ConvBook({ file, now: () => t });
+  assert.equal(broken.failed, 1);
+  assert.equal(broken.current("agent:main:main", "sid-1"), "2026-12-07T08:01:00.000Z");
+  assert.equal(anchorOf(resetMessages("a", "b")), "b");
+  assert.equal(anchorOf([{ __openclaw: { id: "has spaces" } }]), null);
+  assert.equal(anchorOf(null), null);
 });

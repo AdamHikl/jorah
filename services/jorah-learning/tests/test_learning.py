@@ -25,6 +25,7 @@ import lock  # noqa: E402
 import promote  # noqa: E402
 import reflect  # noqa: E402
 import run as runmod  # noqa: E402
+import sig  # noqa: E402
 
 DAY = "2026-12-04"
 NOW = "2026-12-05T03:30:00Z"
@@ -60,7 +61,8 @@ FAKE_SNAP = textwrap.dedent("""
 
 def sigrow(kind="correction", session="s1", turn="t1", source="adam-typed", ts=DAY + "T10:00:00Z", **kw):
     r = {"v": 1, "ts": ts, "kind": kind, "agent": "main", "session": session, "turn": turn, "skill": None,
-         "source": source, "simhash": None, "card_class": None, "outcome": None, "taint": [], "ref": None}
+         "source": source, "simhash": None, "card_class": None, "outcome": None, "taint": [], "ref": None,
+         "conv": "c1"}  # one conversation (amendments 2026-12-07); conv=None is a row from before conv
     r.update(kw)
     return r
 
@@ -180,18 +182,53 @@ class TestReflect(Base):
         self.assertEqual(reflect.run(DAY)["status"], "skipped_already_done")
         self.assertEqual(len(self.prompts["reflect"]), 1)
 
-    def test_tainted_session_never_selected(self):
+    def test_spoken_or_sandboxed_conversation_never_selected(self):
+        # Amendments 2026-12-07: spoken and sandboxed taint keep their own conversation out, on any day.
+        for taint in (["spoken"], ["sandboxed"], ["outside_text", "spoken"]):
+            with self.subTest(taint=taint):
+                common.signals_path().unlink(missing_ok=True)
+                self.signals(sigrow(), sigrow(kind="session_taint", turn=None, source="guard", taint=taint,
+                                              ts="2026-12-01T10:00:00Z"))
+                self.assertEqual(reflect.select(common.read_jsonl(common.signals_path())[0], DAY), {})
+
+    def test_tainted_conversation_is_reflected_into_a_proposal(self):
+        # Outside text in the same conversation (another day): reflected, never auto-applied (promote).
         self.signals(sigrow(), sigrow(kind="session_taint", turn=None, source="guard", taint=["outside_text"],
                                       ts="2026-12-01T10:00:00Z"))
         s = reflect.run(DAY)
-        self.assertEqual(s["sessions"], 0)
-        self.assertNotIn("reflect", self.prompts)
-        self.assertEqual(self.items(), {})
+        self.assertEqual(s["sessions"], 1)
+        self.assertEqual(self.items()["L-0001"]["status"], "inbox")
 
     def test_spoken_and_tainted_rows_taint(self):
         self.signals(sigrow(session="a"), sigrow(session="b", source="adam-spoken"),
-                     sigrow(session="c", taint=["cron"]), sigrow(session="d", agent="background"))
-        self.assertEqual(set(reflect.select(common.read_jsonl(common.signals_path())[0], DAY)), {"a"})
+                     sigrow(session="c", taint=["cron"]), sigrow(session="d", agent="background"),
+                     sigrow(session="e", taint=["sandboxed"]))
+        self.assertEqual(set(reflect.select(common.read_jsonl(common.signals_path())[0], DAY)), {"a", "c"})
+
+    def test_taint_is_per_conversation_not_per_session(self):
+        # One sessionId, two conversations (a reset between): taint in c1 says nothing about c2.
+        rows = [sigrow(turn="t1", conv="c1"), sigrow(kind="session_taint", turn=None, source="guard",
+                                                     taint=["outside_text"], conv="c1"),
+                sigrow(turn="t2", conv="c2", ts=DAY + "T11:00:00Z"),
+                sigrow(turn="t3", conv="c3", ts=DAY + "T12:00:00Z"),
+                sigrow(turn="t3b", conv="c3", source="adam-spoken", kind="turn", ts=DAY + "T12:01:00Z")]
+        taints = sig.unit_taints(rows)
+        self.assertEqual([sig.status(r, taints) for r in rows[:4] if r["kind"] == "correction"],
+                         ["tainted", "clean", "excluded"])
+        self.assertEqual(reflect.select(rows, DAY), {"s1": {"t1": "correction", "t2": "correction"}})
+
+    def test_rows_without_conv_are_tainted_for_their_session_day_only(self):
+        old = dict(conv=None)
+        rows = [sigrow(turn="t1", **old), sigrow(kind="session_taint", turn=None, source="guard",
+                                                 taint=["outside_text"], ts="2026-12-01T10:00:00Z", **old)]
+        taints = sig.unit_taints(rows)
+        self.assertEqual(sig.status(rows[0], taints), "tainted", "no conv: never clean, even with no taint that day")
+        self.assertEqual(taints[("day", "s1", DAY)], set(), "the other day's taint doesn't reach this day")
+        spoken = rows + [sigrow(turn="t2", source="adam-spoken", kind="turn", **old)]
+        self.assertEqual(sig.status(rows[0], sig.unit_taints(spoken)), "excluded")
+        # On the day L1 starts writing conv, a conversation also takes that day's conv-less taint.
+        mixed = [sigrow(turn="t1", conv=None, taint=["outside_text"], ts=DAY + "T09:00:00Z"), sigrow(turn="t2", conv="c9")]
+        self.assertEqual(sig.status(mixed[1], sig.unit_taints(mixed)), "tainted")
 
     def test_session_read_by_pinned_session_id_never_by_key(self):
         # L1 pins `session_id` when it knows it (amendments 2026-12-05); the key never names the text.
@@ -363,7 +400,51 @@ class TestPromoteAuto(Base):
         self.seed_item()
         self.promote_run()
         self.assertEqual(self.applied(), [])
-        self.assertIn("tainted_source", self.items()["L-0001"]["decision"]["reasons"])
+        self.assertIn("tainted_conversation", self.items()["L-0001"]["decision"]["reasons"])
+        self.assertEqual(self.items()["L-0001"]["status"], "proposed")
+
+    def test_condition2_never_auto_applies_from_any_tainted_conversation(self):
+        # Amendments 2026-12-07: per conversation; each kind of taint keeps the change proposed.
+        cases = [(["outside_text"], "tainted_conversation"), (["cron"], "tainted_conversation"),
+                 (["hook"], "tainted_conversation"), (["subagent"], "tainted_conversation"),
+                 (["spoken"], "tainted_source"), (["sandboxed"], "tainted_source")]
+        for taint, reason in cases:
+            with self.subTest(taint=taint):
+                for p in (common.signals_path(), common.ledger_path()):
+                    p.unlink(missing_ok=True)
+                self.signals(sigrow(), sigrow(kind="session_taint", turn=None, source="guard", taint=taint,
+                                              ts="2026-12-02T09:00:00Z"))
+                self.seed_item()
+                self.promote_run()
+                self.assertEqual(self.applied(), [])
+                self.assertIn(reason, self.items()["L-0001"]["decision"]["reasons"])
+                self.assertEqual(self.items()["L-0001"]["status"], "proposed")
+
+    def test_condition2_a_clean_conversation_after_a_reset_applies(self):
+        # The same sessionId: c1 read a web page, c2 (after a reset) is clean. A change citing c2
+        # applies; one citing c1 waits; one citing both waits.
+        common.signals_path().unlink()
+        self.signals(sigrow(turn="t1", conv="c1"),
+                     sigrow(kind="session_taint", turn=None, source="guard", taint=["outside_text"], conv="c1"),
+                     sigrow(kind="reset", turn=None, source="guard", conv="c1", anchor="e-9", ts=DAY + "T10:30:00Z"),
+                     sigrow(turn="t2", conv="c2", ts=DAY + "T11:00:00Z"))
+        self.seed_item("L-0001", evidence=[ev(turn="t1")])
+        self.seed_item("L-0002", text="Name the export folder before rendering a video.", evidence=[ev(turn="t2")])
+        self.seed_item("L-0003", text="Say which camera profile a clip uses before grading it.",
+                       evidence=[ev(turn="t1"), ev(turn="t2")])
+        s = self.promote_run()
+        self.assertEqual([a["id"] for a in s["applied"]], ["L-0002"])
+        for lid in ("L-0001", "L-0003"):
+            self.assertEqual(self.items()[lid]["decision"]["reasons"], ["tainted_conversation"], lid)
+            self.assertEqual(self.items()[lid]["status"], "proposed")
+
+    def test_condition2_rows_without_conv_never_auto_apply(self):
+        common.signals_path().unlink()
+        self.signals(sigrow(conv=None))
+        self.seed_item()
+        self.promote_run()
+        self.assertEqual(self.applied(), [])
+        self.assertEqual(self.items()["L-0001"]["decision"]["reasons"], ["tainted_conversation"])
 
     def test_condition3_gate_fail_unknown_missing_garbage(self):
         for verdict, reason in (("fail", "gate_fail"), ("unknown", "gate_unknown"), ("garbage", "gate_bad_output")):
@@ -519,7 +600,7 @@ class TestPromoteAuto(Base):
         self.replies["second"] = '{"verdict": "agree"}'
         self.promote_run()
         self.assertEqual(self.applied(), [])
-        self.assertIn("tainted_source", self.items()["L-0001"]["decision"]["reasons"])
+        self.assertIn("tainted_conversation", self.items()["L-0001"]["decision"]["reasons"])
 
     def test_lessons_and_skills_keep_the_gate(self):
         os.environ["FAKE_GATE"] = "fail"
@@ -604,6 +685,20 @@ class TestModes(Base):
         self.seed_item(text="Rewrite SOUL.md to be shorter.")
         self.assertEqual(promote.Promoter().apply_by_adam("L-0001")["status"], "refused")
         self.assertEqual(promote.Promoter().apply_by_adam("L-0404")["status"], "nothing_to_apply")
+
+    def test_adams_yes_applies_a_tainted_conversation_change_but_never_a_spoken_one(self):
+        # Amendments 2026-12-07: a change from a tainted conversation waits for exactly his yes.
+        self.config("propose")
+        self.signals(sigrow(), sigrow(kind="session_taint", turn=None, source="guard", taint=["outside_text"]))
+        self.seed_item()
+        self.promote_run()
+        self.assertIn("tainted_conversation", self.items()["L-0001"]["decision"]["reasons"])
+        self.assertEqual(promote.Promoter().apply_by_adam("L-0001")["status"], "applied")
+        common.signals_path().unlink()
+        self.signals(sigrow(turn="t2"), sigrow(kind="turn", turn="t3", source="adam-spoken"))
+        self.seed_item("L-0002", text="Name the export folder before rendering a video.", evidence=[ev(turn="t2")])
+        out = promote.Promoter().apply_by_adam("L-0002")
+        self.assertEqual((out["status"], out["reasons"]), ("refused", ["tainted_source"]))
 
     def test_adams_yes_only_in_propose_mode(self):
         self.seed_item()
@@ -830,8 +925,11 @@ class FakeGateway:
     """Stands in for `openclaw gateway call chat.history`: newest rows first by offset, like the
     Gateway's backward paging (hasMore/nextOffset)."""
 
-    def __init__(self, rows, session_id=SID, key=KEY, **extra):
+    def __init__(self, rows, session_id=SID, key=KEY, archives=(), **extra):
         self.rows, self.session_id, self.key, self.extra = rows, session_id, key, extra
+        # Reset archives of this sessionId (2026.11.6 chat.history: sessionId + messageId resolves
+        # the anchor from reset archive history; sessionId without messageId is refused).
+        self.archives = [list(a) for a in archives]
         self.calls: list[list[str]] = []
         self.fail: tuple[int, str] | None = None
 
@@ -840,6 +938,14 @@ class FakeGateway:
         if self.fail is not None:
             return self.fail
         params = json.loads(argv[argv.index("--params") + 1])
+        if "sessionId" in params and "messageId" not in params:
+            return 1, ""
+        if "messageId" in params:
+            mid = params["messageId"]
+            found = next((a for a in self.archives + [self.rows]
+                          if any(m.get("__openclaw", {}).get("id") == mid for m in a)), [])
+            return 0, json.dumps({"sessionKey": self.key, "sessionId": self.session_id,
+                                  "messages": found[-params["limit"]:], "hasMore": False, **self.extra})
         lim, off = params["limit"], params.get("offset", 0)
         end = len(self.rows) - off
         page = self.rows[max(0, end - lim):max(0, end)]
@@ -1002,6 +1108,101 @@ class TestOpenclawRead(Base):
         self.assertEqual((s["sessions"], s["unreadable"]), (1, 0))
         self.assertIn(A_TEXT, prompts[0])
         self.assertNotIn(B_TEXT, prompts[0])
+
+    # ---- Reset archives (amendments 2026-12-07) ------------------------------------------------
+    # OpenClaw 2026.11.6 returns only the current conversation by key; an ended one is opened by the
+    # sessionId plus a transcript entry id from it (L1's reset row `anchor`).
+
+    def archived(self):
+        """Yesterday's conversation A (ended by the HUD's "+"; L1 saw entry a3 last) and today's B."""
+        a = [msg("user", A_TEXT, "09:59:00", "a1"),
+             msg("assistant", [{"type": "toolCall", "name": "web_fetch", "arguments": {"url": "ARG-SECRET"}}],
+                 "09:59:30", "a2", **{"__openclaw": {"id": "a2", "seq": 2, "runId": "run-a"}}),
+             msg("toolResult", [{"type": "text", "text": "BODY-SECRET"}], "09:59:40", "a2b", toolName="web_fetch"),
+             msg("assistant", "A reply", "10:00:30", "a3", **{"__openclaw": {"id": "a3", "seq": 3, "runId": "run-a"}})]
+        b = [reset_row("10:30:00", "r1"), msg("user", B_TEXT, "10:31:00", "b1"),
+             msg("assistant", "B reply", "10:40:00", "b2", **{"__openclaw": {"id": "b2", "seq": 2, "runId": "run-b"}})]
+        return a, b
+
+    def spans(self, *items):
+        return [{"conv": c, "anchor": a, "at": [f"{DAY}T{t}Z"], "turns": turns} for c, a, t, turns in items]
+
+    def test_an_ended_conversation_is_read_from_the_archive_by_id_and_anchor(self):
+        a, b = self.archived()
+        g = self.gw(b, archives=[a])
+        t = adapter.read_session(SID, session_id=SID, key=KEY, at=[f"{DAY}T10:00:00Z"],
+                                 spans=self.spans(("c-a", "a3", "10:00:00", ["run-a"])))
+        self.assertIn(A_TEXT, t)
+        self.assertIn("Jorah: A reply", t)
+        self.assertNotIn(B_TEXT, t)
+        for secret in ("ARG-SECRET", "BODY-SECRET"):
+            self.assertNotIn(secret, t)
+        self.assertEqual(g.params(), [{"sessionKey": KEY, "sessionId": SID, "messageId": "a3",
+                                       "limit": adapter.ARCHIVE_LIMIT}])
+        # Without the anchor the same signal can't be placed in the current conversation: None.
+        self.assertIsNone(adapter.read_session(SID, session_id=SID, key=KEY, at=[f"{DAY}T10:00:00Z"],
+                                               spans=self.spans(("c-a", None, "10:00:00", ["run-a"]))))
+
+    def test_an_archive_read_fails_closed(self):
+        a, b = self.archived()
+        span = ("c-a", "a3", "10:00:00", ["run-a"])
+        cases = {
+            "turn not in that conversation": dict(spans=self.spans(("c-a", "a3", "10:00:00", ["run-b"]))),
+            "no turn to check": dict(spans=self.spans(("c-a", "a3", "10:00:00", []))),
+            "anchor nowhere": dict(spans=self.spans(("c-a", "zz", "10:00:00", ["run-a"]))),
+            "anchor not an id": dict(spans=self.spans(("c-a", "a 3; rm", "10:00:00", ["run-a"]))),
+        }
+        for name, kw in cases.items():
+            with self.subTest(name):
+                self.gw(b, archives=[a])
+                self.assertIsNone(adapter.read_session(SID, session_id=SID, key=KEY, at=[f"{DAY}T10:00:00Z"], **kw))
+        for name, gw in {"another sessionId": dict(session_id="sess-b"), "another key": dict(key="agent:main:x"),
+                         "window reset": dict(windowReset=True)}.items():
+            with self.subTest(name):
+                self.gw(b, archives=[a], **gw)
+                self.assertIsNone(adapter.read_session(SID, session_id=SID, key=KEY, at=[f"{DAY}T10:00:00Z"],
+                                                       spans=self.spans(span)))
+        # Two conversations in the returned window: only the anchor's counts, so a turn from the
+        # other one is not found there.
+        self.gw(b, archives=[a + b])
+        self.assertIsNone(adapter.read_session(SID, session_id=SID, key=KEY, at=[f"{DAY}T10:00:00Z"],
+                                               spans=self.spans(("c-a", "a3", "10:00:00", ["run-b"]))))
+        self.assertIn(A_TEXT, adapter.read_session(SID, session_id=SID, key=KEY, at=[f"{DAY}T10:00:00Z"],
+                                                   spans=self.spans(span)))
+
+    def test_an_archived_and_the_current_conversation_are_joined_in_order(self):
+        a, b = self.archived()
+        self.gw(b, archives=[a])
+        t = adapter.read_session(SID, session_id=SID, key=KEY, at=[f"{DAY}T10:00:00Z", f"{DAY}T10:35:00Z"],
+                                 spans=self.spans(("c-b", None, "10:35:00", ["run-b"]),
+                                                  ("c-a", "a3", "10:00:00", ["run-a"])))
+        self.assertLess(t.index(A_TEXT), t.index(adapter.RESET_LINE.strip()))
+        self.assertLess(t.index(adapter.RESET_LINE.strip()), t.index(B_TEXT))
+
+    def test_reflect_reads_yesterdays_conversation_after_a_reset(self):
+        # The live case of 2026-12-07: the correction was in a conversation the HUD's "+" ended.
+        a, b = self.archived()
+        row = dict(session=SID, session_id=SID, session_key=KEY)
+        self.signals(sigrow(turn="run-a", conv="c-a", ts=DAY + "T10:00:00Z", **row),
+                     sigrow(kind="reset", turn=None, source="guard", conv="c-a", anchor="a3", ts=DAY + "T10:30:00Z", **row),
+                     sigrow(kind="turn", turn="run-b", conv="c-b", ts=DAY + "T10:31:00Z", **row))
+        g = self.gw(b, archives=[a])
+        prompts = []
+        with unittest.mock.patch.object(adapter, "call",
+                                        lambda task, prompt: prompts.append(prompt) or '{"deltas": []}'):
+            s = reflect.run(DAY)
+        self.assertEqual((s["sessions"], s["unreadable"]), (1, 0))
+        self.assertIn(A_TEXT, prompts[0])
+        self.assertNotIn(B_TEXT, prompts[0])
+        self.assertEqual([p.get("messageId") for p in g.params()], ["a3"])
+        ref = sig.session_ref(sig.load(), SID, {"run-a"})
+        self.assertEqual(ref["spans"], [{"conv": "c-a", "anchor": "a3", "at": [DAY + "T10:00:00Z"], "turns": ["run-a"]}])
+
+    def test_two_different_anchors_for_one_conversation_give_none(self):
+        rows = [sigrow(kind="reset", turn=None, source="guard", conv="c-a", anchor="a3"),
+                sigrow(kind="reset", turn=None, source="guard", conv="c-a", anchor="a9"),
+                sigrow(kind="reset", turn=None, source="tool", conv="c-b", anchor="b2")]
+        self.assertEqual(sig.reset_anchors(rows), {})
 
     def test_second_check_unknown_when_the_read_fails_so_it_is_proposed(self):
         self.config("auto")

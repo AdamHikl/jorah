@@ -5,6 +5,7 @@
 //   SPEC = {"config": {...plugin config...},
 //           "steps": [{"turn": {"prompt": "...", "ctx": {...}}},          // before_agent_run
 //                     {"tool": {"toolName": "...", "params": {...}}},       // before/after_tool_call in the last turn's run
+//                     {"reset": {"ctx": {...}, "messages": [...]}},        // before_reset (/new, sessions.reset)
 //                     {"command": {"name": "jorah-learned", "args": "", "ctx": {...}}}]}
 // Prints {"commands": [text, ...], "tools": [verdict, ...]} as JSON.
 import { readFileSync } from "node:fs";
@@ -40,6 +41,8 @@ for (const step of spec.steps) {
     if (!r?.block && hooks.after_tool_call) {
       await hooks.after_tool_call({ toolName, params, toolCallId: id, result: { ok: true } }, { ...last, toolCallId: id });
     }
+  } else if (step.reset) {
+    await hooks.before_reset({ messages: step.reset.messages ?? [], reason: "new" }, step.reset.ctx);
   } else if (step.command) {
     const c = cmds[step.command.name];
     const r = await c.handler({ ...step.command.ctx, args: step.command.args ?? "" });

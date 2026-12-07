@@ -34,7 +34,7 @@ on a temp folder. Directories are created mode 700, files 600.
 
 | Field | Values |
 |---|---|
-| `kind` | `correction`, `undo`, `learned` (a `💾 Learned:` line), `forget`, `card`, `tool_error`, `check_fail`, `session_taint`, `unlearn_request`, `turn` (amendments below) |
+| `kind` | `correction`, `undo`, `learned` (a `💾 Learned:` line), `forget`, `card`, `tool_error`, `check_fail`, `session_taint`, `unlearn_request`, `turn`, `reset` (amendments below) |
 | `source` | `adam-typed`, `adam-spoken`, `deterministic`, `tool`, `guard` |
 | `simhash` | 64-bit simhash (hex) of the normalised correction text, for repeat detection. Null when there is no text |
 | `card_class` / `outcome` | For `card`: the permission class, and `approved`, `denied`, `expired`, `undone` |
@@ -216,3 +216,71 @@ Default suites: every known suite but `safety`. Holdout cases live in `routing`,
   Bounded to the last 20000 characters.
 - No text means: the reflector skips the session (`unreadable`), and the second check answers
   `unknown`, so the change is proposed, never applied.
+
+## v1 amendments (2026-12-07): conversations, reset archives, card errors
+
+Additive, as above: every row keeps `"v":1`, and an older reader ignores the new fields and kind.
+From the live check of 2026-12-07 (`docs/evidence/learning/integration/tests.md`, "Live check
+fixes"). OpenClaw keeps the sessionId across `/new`, `/reset` and `sessions.reset` (the HUD's "+"),
+and on 2026.11.6 `chat.history` by key returns only the current conversation.
+
+### Signals
+
+- `conv` (every row): the conversation, the span between resets, that the row belongs to. L1 names
+  it by the time it started as the guard saw it (ISO UTC with milliseconds, e.g.
+  `2026-12-07T08:18:47.934Z`). A new one starts at `before_reset` (which OpenClaw runs for `/new`,
+  `/reset` and `sessions.reset`), when a key shows a sessionId new to the guard (a daily or idle
+  reset), and the first time the guard meets a key. The guard keeps the names in
+  `conversations.json` beside `signals.jsonl` (mode 600; keys, sessionIds and these times only),
+  so a Gateway restart continues the same conversation. Null when the guard didn't know the
+  sessionId. Compare it only for equality within one `session`.
+- `anchor` (every row, null except on `reset`): a transcript entry id (OpenClaw's
+  `__openclaw.id`) inside the row's conversation. `chat.history` takes it as `messageId` together
+  with `sessionId` and resolves it from reset archive history. The hooks that write the other rows
+  don't see entry ids (`before_agent_run`'s context has the run id, not the entry id), so only the
+  reset row has one.
+- New `kind` `reset`, `source` `guard` only, `taint` `[]`, no `turn`, `skill` or `simhash`: one row
+  per `before_reset`, with `conv` = the conversation that ended and `anchor` = the last entry id
+  among the messages the hook was given (null when they carry none, as on the `/new` command path).
+  It never selects a session and is not a signal of anything.
+- `tool_error` is not written for a call whose card was denied, expired or was still waiting (the
+  tool never ran): the `card` row is the only row for it. An approved call that then fails is
+  still a `tool_error`.
+
+### Taint per conversation (plan §4 condition 2, as amended)
+
+Plan 15 §4 condition 2 reads, for v1 from 2026-12-07: **no cited conversation holds outside text,
+a spoken turn, or cron, hook, subagent or sandboxed traffic.** A conversation is the rows with the
+same `session` and `conv`; its taint is the union of their `taint` (plus `spoken` for an
+`adam-spoken` row, and a `session_taint` row naming none counts as tainted), on any day.
+
+- Spoken or sandboxed: the conversation is left out of reflection and nothing citing it applies
+  (`tainted_source`, as before). Adam's `promote.py apply` refuses it too.
+- Outside text, cron, hook or subagent: its signals are still reflected into proposals (shadow,
+  propose, the weekly digest), since the reader renders no tool bodies or arguments. A change citing
+  it is never auto-applied: promote records `tainted_conversation` and keeps it `proposed`. In
+  `propose` mode Adam's `promote.py apply` may apply it; that yes is the check.
+- Clean conversations: as before.
+- Rows without `conv` (written before this amendment, or null): taint is session-wide for that UTC
+  day only, and a change citing such a row is never auto-applied (`tainted_conversation`). A
+  conversation with `conv` also takes the taint of its session's conv-less rows on the days it has
+  rows (the day L1 starts writing `conv`).
+- A cited turn with no signal row of the cited kind is `tainted_source`.
+
+### Session reader (L3), reset archives
+
+- `sig.session_ref` gives the reader, per cited conversation, its `conv`, its `anchor` (from a
+  `reset` row of the same `session` and `conv`; two different anchors give none), the cited `ts`
+  and turn ids.
+- A conversation with an anchor has ended: it is read with `openclaw --profile <profile> gateway
+  call chat.history --json --params
+  '{"sessionKey":"<key>","sessionId":"<id>","messageId":"<anchor>","limit":1000}'` (ids and a
+  number only). It fails closed: a page whose `sessionId`, `sessionInfo.sessionId` or `sessionKey`
+  isn't the pinned one, `windowReset`, no row with that `__openclaw.id`, or a cited turn whose run
+  id isn't the `__openclaw.runId` of a row in the anchor's conversation (split at reset rows) all
+  give no text. A cited turn with no reply in the transcript therefore reads as unknown.
+- A conversation without an anchor is read from the current transcript by key, as before (pinned
+  to the sessionId, placed by time). An ended conversation without a reset row can't be placed
+  there and reads as unknown.
+- Cited conversations are joined oldest first with the `[reset: a different conversation follows]`
+  line. Rendering is unchanged: no tool arguments or result bodies.

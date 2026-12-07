@@ -8,14 +8,16 @@
 // (the guard's own decision log works the same way), and any failure is swallowed and counted
 // (SignalLog.failed), never thrown into a hook.
 
-import { appendFileSync, chmodSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 
 // "turn" (contract v1 amendments, 2026-12-05): one row per Adam turn to main, no text, so the
-// repeat-correction rate has a real denominator.
-export const SIGNAL_KINDS = new Set(["correction", "undo", "learned", "forget", "card", "tool_error", "check_fail", "session_taint", "unlearn_request", "turn"]);
+// repeat-correction rate has a real denominator. "reset" (amendments, 2026-12-07): one row when a
+// conversation ends with /new, /reset or sessions.reset, naming it (`conv`) and a transcript entry
+// in it (`anchor`), so L3 can open it from the reset archive later.
+export const SIGNAL_KINDS = new Set(["correction", "undo", "learned", "forget", "card", "tool_error", "check_fail", "session_taint", "unlearn_request", "turn", "reset"]);
 const TURN_SOURCES = new Set(["adam-typed", "adam-spoken"]);
 export const SOURCES = new Set(["adam-typed", "adam-spoken", "deterministic", "tool", "guard"]);
 export const CARD_OUTCOMES = new Set(["approved", "denied", "expired", "undone"]);
@@ -53,6 +55,7 @@ export function signalRow(input, now = new Date()) {
   const source = SOURCES.has(input?.source) ? input.source : null;
   if (!source) return null;
   if (kind === "turn" && !TURN_SOURCES.has(source)) return null;
+  if (kind === "reset" && source !== "guard") return null;
   const taint = [...new Set(Array.isArray(input?.taint) ? input.taint.filter((t) => TAINT_SET.has(t)) : [])].sort((a, b) => TAINTS.indexOf(a) - TAINTS.indexOf(b));
   const simhash = kind !== "turn" && typeof input?.simhash === "string" && /^[0-9a-f]{16}$/.test(input.simhash) ? input.simhash : null;
   let ref = null;
@@ -76,7 +79,14 @@ export function signalRow(input, now = new Date()) {
     // transcript with chat.history pinned to this id and skips a row without it (amendments).
     session_id: idOrNull(input?.session_id),
     turn: idOrNull(input?.turn),
-    skill: kind === "turn" ? null : nameOrNull(input?.skill),
+    // The conversation (the span between resets) the row belongs to, as ConvBook names it, or null
+    // when the guard doesn't know it (amendments 2026-12-07). L3 judges taint per conversation.
+    conv: idOrNull(input?.conv),
+    // A transcript entry id (OpenClaw's `__openclaw.id`) inside that conversation: chat.history
+    // takes it as `messageId`, with the sessionId, to open the conversation from the reset archive.
+    // Only the reset row carries one (the hooks that write the other rows don't see entry ids).
+    anchor: kind === "reset" ? idOrNull(input?.anchor) : null,
+    skill: kind === "turn" || kind === "reset" ? null : nameOrNull(input?.skill),
     source,
     simhash,
     card_class: card ? nameOrNull(input?.card_class) : null,
@@ -84,6 +94,92 @@ export function signalRow(input, now = new Date()) {
     taint,
     ref,
   };
+}
+
+// ---- Conversations (amendments 2026-12-07) -------------------------------------------------------
+// OpenClaw keeps the sessionId across /new, /reset and sessions.reset (the HUD's "+"), so one
+// session holds many conversations. The guard names each with `conv`: the time it started as the
+// guard saw it (ISO, milliseconds). A new one starts at a reset (before_reset) and when a key shows
+// a sessionId new to the book (a daily or idle reset, or a key the guard meets for the first time).
+// The names are kept in conversations.json beside signals.jsonl (keys, ids and times only), so a
+// Gateway restart doesn't start a new one. A key without a known sessionId gets null (unknown),
+// which L3 treats as tainted for that day and never auto-applies.
+const MAX_CONVS = 500;
+
+export class ConvBook {
+  constructor({ file, now = () => Date.now() } = {}) {
+    this.file = file;
+    this.now = now;
+    this.map = new Map(); // sessionKey -> { sid, conv }
+    this.failed = 0;
+    try {
+      if (file) {
+        const data = JSON.parse(readFileSync(file, "utf8"));
+        for (const [k, v] of Object.entries(data?.convs ?? {})) {
+          if (ID.test(k) && typeof v?.sid === "string" && typeof v?.conv === "string" && ID.test(v.sid) && ID.test(v.conv)) this.map.set(k, { sid: v.sid, conv: v.conv });
+        }
+      }
+    } catch (e) {
+      if (e?.code !== "ENOENT") this.failed++;
+    }
+  }
+
+  mint(prev) {
+    let t = this.now();
+    let conv = new Date(t).toISOString();
+    while (conv === prev) conv = new Date(++t).toISOString();
+    return conv;
+  }
+
+  save() {
+    if (!this.file) return;
+    try {
+      while (this.map.size > MAX_CONVS) this.map.delete(this.map.keys().next().value);
+      mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+      const tmp = `${this.file}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ v: 1, convs: Object.fromEntries(this.map) }), { mode: 0o600 });
+      renameSync(tmp, this.file);
+    } catch {
+      this.failed++;
+    }
+  }
+
+  /** The conversation this key is in now; starts one when the sessionId is new to the book. */
+  current(key, sid) {
+    if (typeof key !== "string" || !ID.test(key) || typeof sid !== "string" || !ID.test(sid)) return null;
+    const rec = this.map.get(key);
+    if (rec && rec.sid === sid) return rec.conv;
+    const conv = this.mint(rec?.conv);
+    this.map.delete(key);
+    this.map.set(key, { sid, conv });
+    this.save();
+    return conv;
+  }
+
+  /** A reset of this key: the conversation that ended (null when unknown), and the next one starts. */
+  reset(key, sid) {
+    if (typeof key !== "string" || !ID.test(key)) return { ended: null, next: null };
+    const rec = this.map.get(key);
+    const known = typeof sid === "string" && ID.test(sid);
+    const ended = rec && (!known || rec.sid === sid) ? rec.conv : null;
+    const id = known ? sid : rec?.sid;
+    this.map.delete(key);
+    if (!id) { this.save(); return { ended, next: null }; }
+    const next = this.mint(rec?.conv);
+    this.map.set(key, { sid: id, conv: next });
+    this.save();
+    return { ended, next };
+  }
+}
+
+/** The last transcript entry id (`__openclaw.id`) in before_reset's messages, or null. */
+export function anchorOf(messages) {
+  if (!Array.isArray(messages)) return null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const id = messages[i]?.__openclaw?.id;
+    if (typeof id === "string" && ID.test(id)) return id;
+  }
+  return null;
 }
 
 /** Append-only writer. File mode 600, directory 700. Never throws. */

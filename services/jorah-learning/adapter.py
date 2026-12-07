@@ -9,8 +9,10 @@ Backends, picked by JORAH_LEARNING_BACKEND:
     stdin, never argv (argv is visible to every process) and never a file of ours. Session text is
     read in place from the Gateway's `chat.history` (`openclaw --profile <profile> gateway call
     chat.history --json --params '{"sessionKey":K,"limit":200[,"offset":N]}'`), pinned to the
-    signal's OpenClaw sessionId (read_session). Only ids and numbers go on argv. The text reaches
-    the model and is never written to any file of the learning loop.
+    signal's OpenClaw sessionId (read_session). A conversation that a reset ended is read from the
+    reset archive instead: `chat.history` with `sessionId` and `messageId` (L1's reset-row anchor,
+    contract amendments 2026-12-07). Only ids and numbers go on argv. The text reaches the model
+    and is never written to any file of the learning loop.
 
 No API key is read or set here. A failed call returns None: the caller treats it as unknown.
 """
@@ -114,14 +116,17 @@ _TOOL_ROLES = ("toolResult", "tool", "toolResponse")
 
 
 def read_session(session: str, session_id: str | None = None, key: str | None = None,
-                 at: Iterable[str] = ()) -> str | None:
+                 at: Iterable[str] = (), spans: list[dict] | None = None) -> str | None:
     """Text of one session, read in place, bounded. None when it can't be read (skip / unknown).
 
     `session` is the signal's `session`; `session_id` the OpenClaw sessionId L1 pinned (only when it
-    knew it); `key` the session key; `at` the `ts` of the cited signal rows. The `openclaw` backend
-    reads by the pinned id and fails closed: no id, no key, no times, a failed call, a reply for
-    another sessionId, or a signal time it can't place inside one conversation all give None. It
-    never falls back to the key alone (after a daily or idle reset the key names a newer session)."""
+    knew it); `key` the session key; `at` the `ts` of the cited signal rows; `spans` the cited
+    conversations (sig.session_ref: conv, anchor, at, turns). The `openclaw` backend reads by the
+    pinned id and fails closed: no id, no key, no times, a failed call, a reply for another
+    sessionId, or a signal time it can't place inside one conversation all give None. It never
+    falls back to the key alone (after a daily or idle reset the key names a newer session). A
+    conversation that ended in a reset L1 saw (an anchor) is read from the reset archive by the
+    sessionId and that anchor; a cited turn it can't find there gives None."""
     if backend() == "fake":
         name = session_id or session
         if not _SAFE_SESSION.match(name or ""):
@@ -135,7 +140,7 @@ def read_session(session: str, session_id: str | None = None, key: str | None = 
         return t[-MAX_SESSION_CHARS:] if t else None
     if backend() != "openclaw":
         return None
-    return read_history(session_id, key, at)
+    return read_history(session_id, key, at, spans)
 
 
 def _gateway_call(method: str, params: dict, timeout: int = 60) -> dict | None:
@@ -320,7 +325,71 @@ def render_row(row: dict) -> str | None:
     return f"{'Adam' if role == 'user' else 'Jorah'}: {text}"
 
 
-def read_history(session_id: str | None, key: str | None, at: Iterable[str]) -> str | None:
+_SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._@+/-]{0,199}$")
+ARCHIVE_LIMIT = 1000        # rows around an anchor (the Gateway schema's maximum `limit`)
+RESET_LINE = "\n[reset: a different conversation follows]\n"
+
+
+def _current_blocks(session_id: str, key: str, times: list[int]) -> list[tuple[int, str]] | None:
+    """The current transcript read by key (pinned to the id), split at resets: one rendered block
+    per conversation that holds a cited time, as (its first cited time, text)."""
+    got = _fetch_history(session_id, key, min(times))
+    if got is None:
+        return None
+    rows, complete = got
+    segs = _segments(rows, complete)
+    chosen: dict[int, int] = {}
+    for t in times:
+        fits = [i for i, (lo, hi, _) in enumerate(segs) if lo <= t and t + SIGNAL_TS_SPAN_MS <= hi]
+        if len(fits) != 1:
+            return None
+        chosen[fits[0]] = min(chosen.get(fits[0], t), t)
+    blocks = []
+    for i in sorted(chosen):
+        lines = [x for x in (render_row(r) for r in segs[i][2]) if x]
+        if not lines:
+            return None
+        blocks.append((chosen[i], "\n".join(lines)))
+    return blocks
+
+
+def _run_id(row: dict) -> str | None:
+    meta = row.get("__openclaw")
+    v = meta.get("runId") if isinstance(meta, dict) else None
+    return v if isinstance(v, str) and v else None
+
+
+def _archived_block(session_id: str, key: str, anchor: str, turns: list[str]) -> str | None:
+    """A conversation that ended in a reset, from the reset archive: `chat.history` with the
+    sessionId and the anchor L1 recorded as `messageId` (the Gateway resolves it from reset archive
+    history). Fails closed: a page for another session, no anchor row in it, or a cited turn whose
+    run (`__openclaw.runId` on Jorah's reply) isn't in the anchor's conversation gives None."""
+    if not _SAFE_ID.match(anchor or "") or not turns or not all(_SAFE_ID.match(t or "") for t in turns):
+        return None
+    page = _gateway_call("chat.history", {"sessionKey": key, "sessionId": session_id, "messageId": anchor,
+                                          "limit": ARCHIVE_LIMIT})
+    if not _history_page_ok(page, session_id, key) or page.get("windowReset") is True:
+        return None
+    parts: list[list[dict]] = [[]]
+    for r in page["messages"]:
+        if not isinstance(r, dict):
+            continue
+        if _kind(r) == "reset":
+            parts.append([])
+        else:
+            parts[-1].append(r)
+    mine = [p for p in parts if any((_row_id(r) or (None,))[0] == anchor for r in p)]
+    if len(mine) != 1:
+        return None
+    runs = {_run_id(r) for r in mine[0]} - {None}
+    if not set(turns) <= runs:
+        return None
+    lines = [x for x in (render_row(r) for r in mine[0]) if x]
+    return "\n".join(lines) if lines else None
+
+
+def read_history(session_id: str | None, key: str | None, at: Iterable[str],
+                 spans: list[dict] | None = None) -> str | None:
     """The `openclaw` backend of read_session. None on anything it can't confirm."""
     if not session_id or not _SAFE_SESSION.match(session_id) or session_id.startswith("agent:"):
         return None
@@ -329,24 +398,29 @@ def read_history(session_id: str | None, key: str | None, at: Iterable[str]) -> 
     times = [_signal_ms(t) for t in at]
     if not times or any(t is None for t in times):
         return None
-    got = _fetch_history(session_id, key, min(times))
-    if got is None:
-        return None
-    rows, complete = got
-    segs = _segments(rows, complete)
-    chosen: set[int] = set()
-    for t in times:
-        fits = [i for i, (lo, hi, _) in enumerate(segs) if lo <= t and t + SIGNAL_TS_SPAN_MS <= hi]
-        if len(fits) != 1:
+    archived = [s for s in (spans or []) if isinstance(s, dict) and s.get("anchor")]
+    blocks: list[tuple[int, str]] = []
+    for s in archived:
+        st = [_signal_ms(t) for t in s.get("at") or []]
+        if not st or any(t is None for t in st):
             return None
-        chosen.add(fits[0])
-    blocks = []
-    for i in sorted(chosen):
-        lines = [x for x in (render_row(r) for r in segs[i][2]) if x]
-        if not lines:
+        b = _archived_block(session_id, key, s["anchor"], list(s.get("turns") or []))
+        if b is None:
             return None
-        blocks.append("\n".join(lines))
-    text = "\n[reset: a different conversation follows]\n".join(blocks)
+        blocks.append((min(st), b))
+    # Everything not in an ended conversation is read from the current transcript, as before.
+    if archived:
+        rest = [_signal_ms(t) for s in spans if isinstance(s, dict) and not s.get("anchor") for t in (s.get("at") or [])]
+        if any(t is None for t in rest):
+            return None
+    else:
+        rest = times
+    if rest:
+        cur = _current_blocks(session_id, key, rest)
+        if cur is None:
+            return None
+        blocks += cur
+    text = RESET_LINE.join(b for _, b in sorted(blocks, key=lambda x: x[0]))
     return text[-MAX_SESSION_CHARS:] if text else None
 
 

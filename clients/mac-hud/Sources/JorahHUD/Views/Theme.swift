@@ -51,10 +51,19 @@ struct HUDPanel<Content: View>: View {
     var showsAsOf = true
     var isDemo = false
     @ViewBuilder var content: Content
+    /// Set by the right column: the title row folds and unfolds the panel.
+    @Environment(\.hudFold) private var fold
 
     var body: some View {
+        let open = fold?.isOpen ?? true
         VStack(alignment: .leading, spacing: Theme.s2 + 2) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.s2) {
+                if let fold {
+                    Image(systemName: fold.isOpen ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Theme.faint)
+                        .frame(width: 10)
+                }
                 Text(title.uppercased())
                     .font(.system(size: 11, weight: .semibold))
                     .tracking(0.9)
@@ -66,10 +75,14 @@ struct HUDPanel<Content: View>: View {
                         .foregroundStyle(isDemo ? Theme.amber.opacity(0.85) : Theme.faint)
                 }
             }
-            content
+            .contentShape(Rectangle())
+            .onTapGesture { fold?.toggle() }
+            .accessibilityAddTraits(fold == nil ? [] : .isButton)
+            .accessibilityHint(fold == nil ? "" : (open ? "Folds this panel" : "Unfolds this panel"))
+            if open { content }
         }
-        .padding(Theme.s4 - 2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(open ? Theme.s4 - 2 : Theme.s3 - 2)
+        .frame(maxWidth: .infinity, maxHeight: open ? .infinity : nil, alignment: .topLeading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
     }
@@ -210,5 +223,33 @@ extension Date {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
         return formatter.localizedString(for: self, relativeTo: Date())
+    }
+}
+
+/// A panel the right column can fold: its title row opens and closes it.
+struct HUDFold {
+    var isOpen: Bool
+    var toggle: () -> Void
+}
+
+private struct HUDFoldKey: EnvironmentKey {
+    static let defaultValue: HUDFold? = nil
+}
+
+extension EnvironmentValues {
+    var hudFold: HUDFold? {
+        get { self[HUDFoldKey.self] }
+        set { self[HUDFoldKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// The panel look without a panel title, for the conversation columns.
+    func hudSurface() -> some View {
+        self
+            .padding(Theme.s3)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
     }
 }

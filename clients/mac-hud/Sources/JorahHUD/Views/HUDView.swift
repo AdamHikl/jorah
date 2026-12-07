@@ -4,6 +4,12 @@ import UniformTypeIdentifiers
 
 struct HUDView: View {
     @Environment(HUDModel.self) private var model
+    private var shelf: ConversationShelf { .shared }
+
+    /// Hidden only when Adam hid it and nothing waits for his tap there.
+    private var showsInspector: Bool {
+        shelf.inspectorShown || shelf.cardsWaiting(model) > 0 || model.update.card != nil
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -19,40 +25,64 @@ struct HUDView: View {
                 // The teleprompter stays its own window, next to the lens. Approvals stay cards.
                 StudioView(model: AppState.studio, teleprompter: AppState.teleprompter)
             } else {
-            HStack(spacing: 12) {
-                ConversationView()
-                    .frame(minWidth: 300, idealWidth: 380, maxWidth: 440)
+            // Sidebar | conversation | right column, like the Claude app (2026-12-07). The
+            // conversation takes the spare width; the right column holds approvals and the panels,
+            // and stays open while a card waits, whatever its toggle says.
+            HStack(spacing: 10) {
+                if shelf.sidebarShown {
+                    SidebarView().transition(.move(edge: .leading).combined(with: .opacity))
+                }
+                Group {
+                    if let past = shelf.past {
+                        PastConversationView(past: past)
+                    } else {
+                        ConversationView()
+                    }
+                }
+                .frame(minWidth: 380, maxWidth: .infinity)
                 if let room = model.roomPane {
                     RoomPaneView(room: room)
-                        .frame(minWidth: 260, idealWidth: 330, maxWidth: 420)
+                        .frame(minWidth: 260, idealWidth: 330, maxWidth: 400)
                 }
-                CoreView()
-                    .frame(minWidth: 320, maxWidth: .infinity)
-                if model.commandMode {
-                    VStack(spacing: 12) {
-                        WorkStreamView()
-                        SubagentsPanel().frame(height: 210)
-                    }
-                    .frame(minWidth: 280, idealWidth: 360, maxWidth: 420)
+                if showsInspector {
+                    InspectorView()
+                        .frame(width: 340)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
-            }
-            if model.commandMode {
-                HStack(spacing: 12) {
-                    SessionsPanel()
-                    SchedulePanel()
-                    DevicesPanel()
-                    HealthPanel()
-                    if model.hudSettings.panelPC { PCPanel() }
-                }
-                .frame(height: 190)
             }
             }
         }
         .buttonStyle(HUDButtonStyle())
-        .padding(.horizontal, Theme.s4)
+        .padding(.horizontal, Theme.s3)
         .padding(.top, 9)
-        .padding(.bottom, Theme.s4)
-        .frame(minWidth: 980, minHeight: 640)
+        .padding(.bottom, Theme.s3)
+        .frame(minWidth: 900, minHeight: 600)
+        .background { ShelfShortcuts() }
+        .onChange(of: model.lines.count) { shelf.noteLines(model) }
+        .onChange(of: model.historyAsOf) { shelf.noteLines(model) }
+        .onChange(of: model.sessions) { shelf.noteRoster(model) }
+        .onChange(of: model.currentSessionKey) {
+            shelf.markOnScreenSeen(model)
+            shelf.refreshMainJobs(model)
+        }
+        .onChange(of: model.phase) {
+            if model.phase == .connected { shelf.refreshMainJobs(model) }
+        }
+        .confirmationDialog(
+            "Start a new Main conversation?",
+            isPresented: Binding(
+                get: { model.newConversationConfirm != nil },
+                set: { if !$0 { model.cancelNewConversation() } }
+            ),
+            titleVisibility: .visible,
+            presenting: model.newConversationConfirm
+        ) { pending in
+            // `pending` is captured when the dialog opens, so dismissal order can't lose it.
+            Button("Start new conversation", role: .destructive) { model.confirmNewConversation(pending) }
+            Button("Keep working", role: .cancel) { model.cancelNewConversation() }
+        } message: { pending in
+            Text(pending.message)
+        }
         .background(Theme.background)
         .ignoresSafeArea(.container, edges: .top)
         .preferredColorScheme(.dark)
@@ -209,7 +239,7 @@ struct CoreView: View {
             ApprovalsPanel()
             // The animated orb that stood here was removed: it redrew 60 times a second and cost
             // the Mac 34–57% CPU. The state is written instead; "Cut off" is in the voice bar.
-            Spacer(minLength: 0)
+            // In the right column (2026-12-07) it is compact: no spacers, smaller type.
             // Every input of the state is observed, so a change redraws this at once. The one change
             // that comes with time alone, "REPLYING" ending 1.5 s after the last reply text, gets one
             // redraw of its own instead of a timer every half second.
@@ -219,8 +249,8 @@ struct CoreView: View {
                 let state = model.orbState
                 VStack(spacing: Theme.s1 + 2) {
                     Text(state.rawValue)
-                        .font(.system(size: 22, weight: .semibold, design: .rounded))
-                        .tracking(4)
+                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                        .tracking(3)
                         .foregroundStyle(state == .offline ? Theme.dim : Theme.text)
                     Text(subtitle(for: state))
                         .font(.system(size: 13))
@@ -231,12 +261,11 @@ struct CoreView: View {
             if case .failed(let reason) = model.phase {
                 Text(reason).font(.system(size: 12)).foregroundStyle(Theme.red).multilineTextAlignment(.center)
             }
-            Spacer(minLength: 0)
             VoiceBar()
             if let full = model.fullReply {
                 FullReplyCard(text: full) { model.fullReply = nil }
             }
-            EventTicker().frame(height: 86)
+            EventTicker().frame(height: 64)
         }
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity)
@@ -437,8 +466,9 @@ struct ConversationView: View {
 
     var body: some View {
         @Bindable var model = model
-        HUDPanel(title: "Conversation", asOf: model.historyAsOf, isDemo: model.isDemo) {
+        VStack(alignment: .leading, spacing: 10) {
             SessionBar()
+            Divider().overlay(Theme.stroke)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
@@ -449,7 +479,8 @@ struct ConversationView: View {
                             ChatLineView(line: line).id(line.id)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: ReadingColumn.width, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
                 .onChange(of: model.lines.last) {
                     if let last = model.lines.last { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -502,11 +533,14 @@ struct ConversationView: View {
                               || (model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.pendingImages.isEmpty
                                   && VoiceMemoComposer.shared.tray.memos.isEmpty))
             }
+            .frame(maxWidth: ReadingColumn.width)
+            .frame(maxWidth: .infinity)
             .onDrop(of: [.fileURL, .image, .audio], isTargeted: $dropTargeted) { providers in
                 guard canSend else { return false }
                 return dropImages(providers)
             }
         }
+        .hudSurface()
         .onChange(of: focused) { model.composerFocused = focused }
         .onAppear { PasteMonitor.install(model) }
     }
@@ -672,75 +706,36 @@ struct SessionBar: View {
     }
 
     var body: some View {
+        let shelf = ConversationShelf.shared
         VStack(alignment: .leading, spacing: 4) {
+            // One line (2026-12-07): the sidebar picks conversations, so this row only names the
+            // one on screen and holds its controls.
             HStack(spacing: 8) {
-                Menu {
-                    if let main = model.mainSessionKey {
-                        Button("Main") { model.switchSession(to: main) }
-                        Divider()
+                if !shelf.sidebarShown { SidebarToggle() }
+                Text(model.currentSessionTitle)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .accessibilityLabel("Conversation: \(model.currentSessionTitle)")
+                if model.isViewingMain {
+                    let status = shelf.mainStatus(model)
+                    if status != .idle {
+                        Text(status.rawValue.uppercased())
+                            .font(Theme.label(8))
+                            .foregroundStyle(status == .waitingForCard ? Theme.red : (status == .running ? Theme.amber : Theme.accent))
                     }
-                    ForEach(model.sessions.filter { $0.key != model.mainSessionKey && !model.isHomeSession($0) }.prefix(25)) { row in
-                        Button(row.active ? "\(row.title)  (running)" : row.title) {
-                            model.switchSession(to: row.key)
-                        }
-                    }
-                    if model.sessionsAsOf == nil {
-                        Text("Session list unknown")
-                    }
-                } label: {
-                    Text(model.currentSessionTitle).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                        .foregroundStyle(Theme.text)
+                } else if model.currentSessionKey != nil {
+                    Button("Back to Main") { shelf.showMain(model) }
+                        .buttonStyle(HUDButtonStyle(compact: true))
+                        .help("Back to the Main conversation (Esc)")
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .disabled(model.phase != .connected)
-                .help("Choose which conversation to show")
-                .accessibilityLabel("Conversation: \(model.currentSessionTitle)")
                 // Live setting panel_rooms (ADR 0019 L1); the chips stay while a room pane is open.
                 if model.hudSettings.panelRooms || model.roomPane != nil {
                     ForEach(RoomRules.builtIn, id: \.id) { room in
                         RoomChip(room: room)
                     }
                 }
-                Spacer()
-                Button {
-                    copyConversation()
-                } label: {
-                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                }
-                .buttonStyle(HUDButtonStyle(compact: true))
-                .keyboardShortcut("c", modifiers: [.command, .shift])
-                .disabled(model.lines.isEmpty)
-                .help("Copy the whole conversation as text (Command-Shift-C)")
-                .accessibilityLabel("Copy the whole conversation")
-                Button {
-                    model.newConversation()
-                } label: {
-                    Label("New", systemImage: "plus")
-                }
-                .buttonStyle(HUDButtonStyle(compact: true))
-                .keyboardShortcut("n", modifiers: [.command])
-                .disabled(model.phase != .connected || !model.canWrite || model.newConversationBusy)
-                .help(model.canWrite ? NewMainConversationRules.buttonHelp : NewMainConversationRules.needsTypingHelp)
-                .accessibilityLabel("New Main conversation")
-                .confirmationDialog(
-                    "Start a new Main conversation?",
-                    isPresented: Binding(
-                        get: { model.newConversationConfirm != nil },
-                        set: { if !$0 { model.cancelNewConversation() } }
-                    ),
-                    titleVisibility: .visible,
-                    presenting: model.newConversationConfirm
-                ) { pending in
-                    // `pending` is captured when the dialog opens, so dismissal order can't lose it.
-                    Button("Start new conversation", role: .destructive) { model.confirmNewConversation(pending) }
-                    Button("Keep working", role: .cancel) { model.cancelNewConversation() }
-                } message: { pending in
-                    Text(pending.message)
-                }
-            }
-            HStack(spacing: 8) {
-                Text("Model").font(.system(size: 11)).foregroundStyle(Theme.faint)
+                Spacer(minLength: 6)
                 Menu {
                     Button(model.defaultModel.map { "Default (\($0))" } ?? "Default") { model.setModel(nil) }
                     Divider()
@@ -760,8 +755,8 @@ struct SessionBar: View {
                         Text("Model list unknown")
                     }
                 } label: {
-                    Text(model.currentModel ?? "unknown")
-                        .font(.system(size: 12)).lineLimit(1)
+                    Text(model.currentModel ?? "model unknown")
+                        .font(.system(size: 11)).lineLimit(1)
                         .foregroundStyle(model.currentModel == nil ? Theme.dim : Theme.text)
                 }
                 .menuStyle(.borderlessButton)
@@ -774,7 +769,34 @@ struct SessionBar: View {
                 } else if model.currentModelSource == "auto" {
                     Text("AUTO").font(Theme.label(8)).foregroundStyle(Theme.dim)
                 }
-                Spacer()
+                Text(model.isDemo ? "Demo data" : (model.historyAsOf.map { "as of \($0.hudTime)" } ?? "as of unknown"))
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundStyle(model.isDemo ? Theme.amber.opacity(0.85) : Theme.faint)
+                    .help("When this transcript was last read from the Gateway")
+                Button {
+                    copyConversation()
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.dim)
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(model.lines.isEmpty)
+                .help("Copy the whole conversation as text (Command-Shift-C)")
+                .accessibilityLabel("Copy the whole conversation")
+                if !shelf.sidebarShown {
+                    Button {
+                        model.newConversation()
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.dim)
+                    .disabled(model.phase != .connected || !model.canWrite || model.newConversationBusy)
+                    .help(model.canWrite ? NewMainConversationRules.buttonHelp + " (⌘N)" : NewMainConversationRules.needsTypingHelp)
+                    .accessibilityLabel("New Main conversation")
+                }
+                if !shelf.inspectorShown { InspectorToggle() }
             }
             if let error = model.modelError {
                 Text(error).font(Theme.mono(10)).foregroundStyle(Theme.red)
@@ -1054,46 +1076,6 @@ struct ActivityRow: View {
 }
 
 // MARK: - Panels
-
-struct SessionsPanel: View {
-    @Environment(HUDModel.self) private var model
-
-    private var visibleSessions: [SessionRow] {
-        model.sessions.filter { !model.isHomeSession($0) }
-    }
-
-    var body: some View {
-        HUDPanel(title: "Sessions", asOf: model.sessionsAsOf, isDemo: model.isDemo) {
-            if model.sessionsAsOf == nil {
-                UnknownText()
-            } else if visibleSessions.isEmpty {
-                UnknownText(text: "none")
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.s2) {
-                        ForEach(visibleSessions.prefix(12)) { row in
-                            Button {
-                                model.switchSession(to: row.key)
-                            } label: {
-                            HStack(spacing: Theme.s2) {
-                                Circle().fill(row.active ? Theme.amber : Theme.dim.opacity(0.4)).frame(width: 6, height: 6)
-                                Text(row.title).font(.system(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
-                                Spacer()
-                                Text(row.active ? "running" : (row.updatedAt?.hudRelative ?? "unknown"))
-                                    .font(Theme.value(11))
-                                    .foregroundStyle(row.active ? Theme.amber : Theme.faint)
-                            }
-                            .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .help("Show this conversation")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 struct SchedulePanel: View {
     @Environment(HUDModel.self) private var model

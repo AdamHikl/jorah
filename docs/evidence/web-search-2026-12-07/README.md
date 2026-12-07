@@ -56,8 +56,41 @@ against a copy holding the live entries plus this one: the captured request is a
   3 results in 1534 ms (weather.com, windbornesystems.com, temperatures.com). A query about
   OpenClaw's web search docs returned docs.openclaw.ai pages.
 
+## Live profile `jorah` [measured] (Adam's second yes, "Yes, go live")
+- **Guard first, 19:47:** `deploy_reviewed.py deploy plugins/jorah-guard/lib/policy.js
+  config/pc/web-search.patch.json5` from `f09d6d9` (2 deployed, 2 recorded). Only `policy.js`:
+  the live copy matched `a1cae5f`, so the deploy changed exactly this fix. `7394fa0`'s guard files
+  (`index.js`, `cards.js`, `signals.js`) stay undeployed for their own session. `gateway-recycle.sh`:
+  idle, restarted, "ready after 20 s"; running since 19:47:42; `health` exit 0; live `policy.js`
+  sha256 `56e5d993…` = `main`.
+- **Allowlist, Adam as root:** `/etc/jorah/install-allowlist.json` root:root 644, three entries
+  (jorah-youtube, jorah-video, parallel). The live policy command allows the exact request and
+  blocks `@openclaw/parallel-plugin@2026.12.4`.
+- **19:53:** config backup `openclaw.json.pre-web-search-20261207-195307` (600).
+  `plugins install npm:@openclaw/parallel-plugin@2026.11.6 --pin`: "Installed plugin: parallel",
+  "Applied in Gateway generation 3". `plugins.allow` = the 19 entries before plus `parallel`.
+  Patch dry run "5 update(s) validated", then "Applied 5 config update(s)", no restart.
+  `tools.web.search` = `{"enabled":true,"provider":"parallel-free","maxResults":5,"timeoutSeconds":30}`.
+- **CLI:** "Bratislava weather forecast" 3 results in 1004 ms; "OpenClaw Parallel search provider"
+  3 results in 918 ms. At 21:13–21:14, 10 neutral queries in a row: 10 ok, 0 failed.
+- **HUD Main, 21:12, through drive mode** (ADR 0012; Adam asked the build session to run it): typed
+  "Search the web for the weather forecast in Bratislava and give me the source links." Jorah
+  answered with a 4-day forecast and three source links (weather.com, wttr.in, windbornesystems.com).
+  - Main runs on the claude-cli lane (`provider=claude-cli model=claude-haiku-5-5` in the journal);
+    `web_search` reaches it through OpenClaw's MCP bridge with the generic `query`/`count` shape.
+  - Its first `web_search` call (20:12:39Z) failed with `provider_error` "Search failed" after 1 s;
+    the retry 3 s later succeeded, and so did all 12 calls after it. Cause unknown (Parallel gives
+    no detail). Watch for it: if failures become common, move to Brave.
+  - The guard log has one `web_search` row with verdict `lane` ("lane orchestrator (holds
+    privateData) may not use web_search"). That is the R5 lane rule in shadow (`lib/lane-shadow.js`):
+    logged, not enforced. The calls were allowed.
+
 ## Tiers
-- Source and tests: done.
-- jorah-dev: done (CLI search, no Gateway, no agent turn).
-- Live profile `jorah`: open, waits for Adam's second yes.
-- HUD Main, signed in: open.
+- Source and tests: done (guard 658 of 658, `just check` passed).
+- jorah-dev: done.
+- Live profile `jorah`: installed, loaded, config applied, CLI searches return results.
+- HUD Main (Adam's own chat, typed through drive mode): `web_search` returns real results.
+- Not done: a long research run (many searches) to see Parallel's anonymous rate limit; Adam
+  typing a search himself.
+
+Undo: `openclaw --profile jorah config set tools.web.search.provider duckduckgo`.

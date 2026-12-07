@@ -152,6 +152,22 @@ test("(a) a deep room's outside read or coding job marks main for main's current
   assert.equal(tainted(state, DEEP_ARM.sessionKey), true, "the room keeps its own mark");
 });
 
+test("(a) /new or the HUD's \"+\" (same sessionId, before_reset) ends the room's mark on main too", () => {
+  const { state, run, spawnDeepRoom } = fresh();
+  state.enter(MAIN.sessionKey, "main-session-1");
+  spawnDeepRoom(DEEP_ARM);
+  run("sessions_spawn", JOB("arm"), DEEP_ARM);
+  assert.match(state.taintOf(MAIN.sessionKey)?.source ?? "", /^worker result/);
+  state.reset(MAIN.sessionKey);
+  assert.equal(tainted(state, MAIN.sessionKey), false);
+  assert.equal(state.cleanChild(DEEP_ARM.sessionKey), true, "the room is still judged by its own record");
+  assert.equal(tainted(state, DEEP_ARM.sessionKey), true, "the room keeps its own mark");
+  // A room asked after the reset marks main again.
+  spawnDeepRoom(DEEP_PARTACI);
+  run("sessions_spawn", JOB("partaci"), DEEP_PARTACI);
+  assert.equal(tainted(state, MAIN.sessionKey), true);
+});
+
 test("(a) the cross-repo block also fires inside one deep room", () => {
   const { run, spawnDeepRoom } = fresh();
   spawnDeepRoom(DEEP_ARM);

@@ -81,13 +81,13 @@ export class GuardState {
   // A clean extension child's answer comes back into the chat that asked it, so that chat reads
   // outside text once the child does, and not before (Adam, 2026-11-25: memory cards after a deep
   // job that read nothing outside were noise). Only children asked in the chat's current session
-  // count; a mark without a session id counts always.
+  // count; a mark without a session id counts always, until the chat is reset (reset ends it).
   taintedChildOf(parentKey) {
     const marks = this.data.cleanChildren;
     if (!marks) return null;
     const cur = this.current.get(parentKey) ?? this.data.sessions[parentKey]?.sessionId;
     for (const [child, m] of Object.entries(marks)) {
-      if (m?.parent !== parentKey) continue;
+      if (m?.parent !== parentKey || m.ended !== undefined) continue;
       if (cur !== undefined && m.parentSession !== undefined && m.parentSession !== cur) continue;
       const c = this.data.sessions[child];
       if (c?.tainted) return { tainted: true, source: `worker result: ${String(c.source).slice(0, 80)}`, at: c.at };
@@ -124,6 +124,14 @@ export class GuardState {
     let dropped = false;
     for (const [child, rec] of Object.entries(this.data.acpChildren ?? {})) {
       if (rec?.parent === sessionKey) { delete this.data.acpChildren[child]; dropped = true; }
+    }
+    // A clean child asked before the reset answered into the conversation that ended. /new and
+    // the Gateway's sessions.reset (the HUD's "+") keep the sessionId, so the session check in
+    // taintedChildOf can't tell the two apart: the mark is ended here instead (finding of
+    // 2026-12-06: a deep child's "youtube_channel" outlived three resets of main). The mark stays,
+    // so the child is still judged by its own record.
+    for (const m of Object.values(this.data.cleanChildren ?? {})) {
+      if (m?.parent === sessionKey && m.ended === undefined) { m.ended = this.now(); dropped = true; }
     }
     if (this.data.sessions[sessionKey]) {
       delete this.data.sessions[sessionKey];

@@ -505,6 +505,29 @@ test("a new session starts clean: new sessionId (daily or idle reset) or before_
   assert.equal(r, undefined);
 });
 
+// Finding of 2026-12-06 (ADR 0019 layer 2, item 3): the HUD's "+" (sessions.reset) fired
+// before_reset three times, yet main's next card still said "worker result: youtube_channel". The
+// taint came from a clean deep child asked before the reset under the same sessionId.
+test("before_reset ends a clean child's mark: its worker result no longer marks main, after a restart too", () => {
+  const p = loadPlugin();
+  const s1 = { ...TELEGRAM, sessionId: "sess-main" };
+  const DEEP = { agentId: "deep", sessionKey: "agent:deep:subagent:yt", sessionId: "sess-deep", requester: TELEGRAM.requester };
+  p.call("before_tool_call", { toolName: "sessions_spawn", toolCallId: "spawn-1", params: { agentId: "deep", task: "Look at the channel's last videos." } }, s1);
+  p.call("after_tool_call", { toolName: "sessions_spawn", toolCallId: "spawn-1", params: { agentId: "deep" }, result: { details: { childSessionKey: DEEP.sessionKey } } }, s1);
+  // Main is clean until the child reads outside text; then the child's answer marks main.
+  assert.equal(p.call("before_tool_call", { toolName: "web_fetch", params: { url: "https://wttr.in/Bratislava" } }, s1), undefined);
+  p.call("before_tool_call", { toolName: "web_fetch", params: { url: "https://evil.example/yt" } }, DEEP);
+  assert.equal(p.call("before_tool_call", { toolName: "web_fetch", params: { url: CANARY } }, s1).block, true);
+  // The HUD's "+": same sessionId, before_reset. Main starts clean; the child keeps its own mark.
+  p.call("before_reset", { reason: "new" }, s1);
+  const memo = { toolName: "edit", params: { path: "memory/inbox/2026-12-06.md", edits: [{ newText: "the plant was watered [src: observed · 2026-12-06]" }] } };
+  assert.equal(p.call("before_tool_call", memo, s1), undefined);
+  assert.equal(p.call("before_tool_call", { toolName: "web_fetch", params: { url: CANARY } }, DEEP).block, true);
+  // A Gateway restart reads the ended mark back from disk.
+  const again = loadPlugin(p.dir);
+  assert.equal(again.call("before_tool_call", memo, s1), undefined);
+});
+
 test("the search wrapper's namespaced inner ids are read by their last part (P5.4 finding)", () => {
   const { run } = fresh();
   assert.equal(run("tool_call", { id: "openclaw:core:web_fetch", args: { url: "https://wttr.in/x" } }).verdict, "allow");

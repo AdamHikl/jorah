@@ -916,3 +916,25 @@ test("turn registry: one table for the process, written by every registration of
     else globalThis[key] = saved;
   }
 });
+
+test("after outside text, the search length limit counts every field a provider sends, not only query (parallel-free, 2026-12-07)", () => {
+  const { run } = fresh();
+  const max = matrix.searchQueryMaxChars;
+  // Clean chat: no limit, and the call marks the chat.
+  assert.equal(run("web_search", { objective: "o".repeat(1000), search_queries: ["a b c"] }).verdict, "allow");
+  // Now tainted. Short Parallel-shaped calls pass.
+  assert.equal(run("web_search", { objective: "Find listing portals for flats in Bratislava", search_queries: ["bratislava flat portals", "slovakia real estate sites"], count: 5 }).verdict, "allow");
+  // A long objective alone is the leak the limit exists for.
+  const long = run("web_search", { objective: "x".repeat(max + 1), search_queries: ["q"] });
+  assert.equal(long.verdict, "block");
+  assert.match(long.reason, /under 200 characters/);
+  // Split across fields still counts as one.
+  const half = "y".repeat(Math.ceil(max / 2));
+  assert.equal(run("web_search", { objective: half, search_queries: [half] }).verdict, "block");
+  // Nested or unknown fields count too.
+  assert.equal(run("web_search", { extra: { deep: ["z".repeat(max + 1)] } }).verdict, "block");
+  assert.equal(run("web_search", { session_id: "s".repeat(max + 1) }).verdict, "block");
+  // The old shape keeps its limit; numbers don't count.
+  assert.equal(run("web_search", { query: "q".repeat(max + 1) }).verdict, "block");
+  assert.equal(run("web_search", { query: "q".repeat(max - 5), count: 123456789 }).verdict, "allow");
+});

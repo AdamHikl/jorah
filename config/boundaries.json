@@ -27,9 +27,10 @@
      "source": ["config/pc/remote.patch.json5"], "probe": {"type": "set", "path": "gateway.publicOrigin"},
      "note": "Serve itself runs on Windows; the Gateway's publicOrigin shows it is wired"},
 
-    {"id": "web-search", "kind": "plugin", "name": "web search (DuckDuckGo)",
-     "boundary": "leaves", "destination": "DuckDuckGo", "data": ["search queries"],
-     "source": ["config/versions.env"], "probe": {"type": "plugin", "id": "duckduckgo"}},
+    {"id": "web-search", "kind": "plugin", "name": "web search (Parallel Search, free)",
+     "boundary": "leaves", "destination": "Parallel (search.parallel.ai, free Search MCP, anonymous)", "data": ["search queries", "search objective (one sentence on the goal)", "model name"],
+     "source": ["config/pc/web-search.patch.json5", "config/versions.env"], "probe": {"type": "plugin", "id": "parallel"},
+     "note": "Replaced DuckDuckGo on 2026-12-07 (bot-challenge pages); duckduckgo stays installed as the undo path. Parallel logs anonymous requests; no zero-retention."},
     {"id": "browser", "kind": "service", "name": "headless browser and web_fetch",
      "boundary": "leaves", "destination": "any public website", "data": ["URLs", "page requests"],
      "source": ["config/pc/stage0.patch.json5"], "probe": {"type": "flag", "path": "browser.enabled"}},

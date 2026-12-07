@@ -1450,6 +1450,22 @@ Expected: `proxy ok: example.com 200 through 127.0.0.1:43232`, the skills dry ru
 
 **Findings, not fixed here:** node is at `/usr/local/bin/node`; `deploy/jorah-site-proxy.service` still names `/usr/bin/node`, which doesn't exist. `install-agent-skills.sh --verify` is not yet part of the nightly drift check.
 
+## Web search on Parallel Search (Free), 2026-12-07
+
+DuckDuckGo started answering the PC with its bot-challenge page, so every `web_search` failed. The
+provider is now `parallel-free` (Adam's choice; Brave was the recommendation). Evidence and the
+comparison: `docs/evidence/web-search-2026-12-07/`. Config: `config/pc/web-search.patch.json5`
+(its header has the steps), pin `OPENCLAW_PARALLEL_VERSION` in `config/versions.env`.
+
+- Queries leave for Parallel (`search.parallel.ai`), anonymously, and are logged there. Anonymous
+  limits are unstated and the endpoint is "legacy". If it fails, move to Brave (key Adam enters),
+  not to another scraper.
+- `jorah-guard` now counts every string a search sends against `searchQueryMaxChars`, not only
+  `query` (Parallel sends `objective` and `search_queries`).
+- Undo: `openclaw --profile jorah config set tools.web.search.provider duckduckgo` (duckduckgo stays
+  installed for now).
+- Test without a chat turn: `openclaw --profile jorah infer web search --query "Bratislava weather" --limit 3 --json`.
+
 ## Still open
 
 - Boot with nobody signed in: `openclaw-gateway.service` is enabled and the Windows task "Jorah WSL" keeps the distro up. A BIOS restart on 2026-11-07 brought the Gateway and voice back on their own [measured]; the full reboot test with the Mac closed is still owed.

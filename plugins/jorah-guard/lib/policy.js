@@ -341,6 +341,20 @@ function textOf(value) {
   try { return JSON.stringify(value ?? ""); } catch { return ""; }
 }
 
+// All the text a search call would send out: every string in its arguments, at any depth, joined
+// by single spaces. Numbers and booleans (count, freshness flags) carry no free text and don't count.
+export function searchText(value) {
+  const out = [];
+  const walk = (v, depth) => {
+    if (depth > 6) { out.push(textOf(v)); return; }
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach((x) => walk(x, depth + 1));
+    else if (v && typeof v === "object") Object.values(v).forEach((x) => walk(x, depth + 1));
+  };
+  walk(value, 0);
+  return out.join(" ");
+}
+
 function short(text, n) {
   const t = String(text ?? "").replace(/\s+/g, " ").trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
@@ -1326,8 +1340,14 @@ function decideBase({ tool, params = {}, ctx = {}, derivedPaths, matrix, view, s
     }
 
     case "search": {
-      const q = textOf(params.query ?? params.q ?? "");
-      if (state.tainted && q.length > (matrix.searchQueryMaxChars ?? 200)) return { verdict: "block", reason: "search query too long for a chat that has read outside text" };
+      // Every string the call sends counts, not only query/q: Parallel's provider takes objective
+      // (up to 5000 chars), search_queries[], session_id and client_model (2026-12-07), and a
+      // provider added later must not open a wider way out by naming its fields differently.
+      const max = matrix.searchQueryMaxChars ?? 200;
+      const sent = searchText(params);
+      if (state.tainted && sent.length > max) {
+        return { verdict: "block", reason: `search too long for a chat that has read outside text: keep the query (objective and search queries together) under ${max} characters` };
+      }
       return { verdict: "allow", taint: `${tool} results` };
     }
 

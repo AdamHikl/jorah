@@ -1,0 +1,28 @@
+// Web search moves from DuckDuckGo to Parallel Search (Free), provider id parallel-free
+// (Adam's choice "Use parallel-free", 2026-12-07; Brave was tried on jorah-dev first, then removed).
+// Why: DuckDuckGo is an experimental HTML scraper (OpenClaw docs tools/duckduckgo-search.md). From the
+// PC it got DuckDuckGo's bot-challenge page (HTTP 202), so every web_search failed with provider_error.
+// The comparison with Brave and SearXNG is in docs/evidence/web-search-2026-12-07/README.md.
+//
+// parallel-free needs no key and no account: it calls Parallel's free Search MCP at
+// https://search.parallel.ai/mcp anonymously. Parallel's docs call that endpoint "legacy" and give
+// anonymous use "lower rate limits" without numbers. If it starts failing, the next step is Brave
+// (key Adam enters), not a scraper.
+//
+// Before this patch:
+//   1. Adam adds this entry to "allow" in /etc/jorah/install-allowlist.json as root (the repo copy
+//      config/security/install-allowlist.json stays the empty template; a test checks that):
+//      {"targetType": "plugin", "targetName": "parallel", "sourceKind": "npm", "mode": "install",
+//       "requestedSpecifier": "@openclaw/parallel-plugin@2026.11.6", "note": "Adam's yes, 2026-12-07: web search"}
+//   2. openclaw --profile jorah plugins install npm:@openclaw/parallel-plugin@2026.11.6 --pin
+//      The install itself adds "parallel" to plugins.allow, so this patch leaves that array alone
+//      (a merge patch would replace it whole).
+// Dry run: openclaw --profile jorah config patch --file /opt/jorah/config/pc/web-search.patch.json5 --dry-run
+// Expected: updates only under tools.web.search and plugins.entries.parallel. Hot-reloaded.
+//
+// duckduckgo stays installed and allowed for now, so undo is one line:
+//   openclaw --profile jorah config set tools.web.search.provider duckduckgo
+{
+  plugins: { entries: { parallel: { enabled: true } } },
+  tools: { web: { search: { enabled: true, provider: "parallel-free", maxResults: 5, timeoutSeconds: 30 } } },
+}

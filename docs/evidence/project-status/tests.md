@@ -1,6 +1,6 @@
 # project_status shows coding-job work (2026-12-07)
 
-Tier reached: **source and tests** (`just check`). Not deployed; nothing live was changed.
+Tier reached: **deployed and checked live** (2026-12-07). `72a65ee` deployed 19:53 CET and `fff83ba` (branch status says which way it differs) 21:06 CET, each with one Gateway restart; `AGENTS.md` copied and recorded. Drive-mode check in Main: Jorah reported runner work and coding-job work separately, with PRs #52 and #53; after `github_sync`, `jorah/continue-work`, `jorah/mac-ios-run` and `jorah/continue-app-backend` showed "pushed". Not yet seen live: the "registered without founder input" line in a conversation started after the deploy, and an `acp-jobs.jsonl` row from a new ACP spawn.
 
 ## The bug
 

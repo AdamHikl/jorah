@@ -34,9 +34,11 @@ Never run `--create-review-job`: it would be a second, unchecked reflector.
 
 ### 1. Guard and drift update (L1, L4)
 
-Already partly live: signal logging went out with another guard deploy on 2026-12-06 20:45. This
-step brings the guard up to `7394fa0` (taint per conversation, `reset` rows with archive anchors,
-no `tool_error` for expired cards) and adds the drift and snapshot tools.
+Guard part done: signal logging went live on 2026-12-06 20:45, and the guard was brought up to
+`7394fa0` (taint per conversation, `reset` rows with archive anchors, no `tool_error` for expired
+cards) on 2026-12-07 19:53 CET, with `AGENTS.md` and the empty `LESSONS.md` template copied to the
+live workspace (`LESSONS.md` is not in the deploy manifest; the drift tools below will watch it).
+Still to do in this step: the drift and snapshot tools.
 
 What it does: the guard writes signals (corrections, undo, card outcomes, tool errors,
 taint) and answers `/jorah-learned`, `/jorah-unlearn`, `/jorah-learn-mode`. The drift check learns

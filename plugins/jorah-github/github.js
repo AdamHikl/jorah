@@ -1048,3 +1048,73 @@ export async function listRepos(config, { fetchImpl = fetch, now = Date.now() } 
   }
   return repos.sort((a, b) => (b.pushedAt || "").localeCompare(a.pushedAt || ""));
 }
+
+// ---- Coding-job work for project_status and project_digest (jorah-projects) ---------------------
+
+export const PROJECT_WORK = Symbol.for("jorah.github.projectWork");
+export const PROJECT_WORK_VERSION = 1;
+export const WORK_BRANCHES_MAX = 10;
+const PR_READ = Object.freeze({ contents: "read", pull_requests: "read" });
+const TITLE_MAX = 120;
+const errLine = (e) => String(e?.message ?? e).split("\n")[0].slice(0, 200);
+
+/**
+ * The jorah/* work in ~/work/<project> besides the runner's (2026-12-07: partaci's coding-job
+ * branches and draft pull requests were invisible to project_status). Two parts, each
+ * { status: "ok", ... } or { status: "unknown", reason }, never an empty list for a failure:
+ * - branches: each local jorah/* branch (but `exclude`, the runner's line) with commits ahead of
+ *   GitHub's default branch, from branchReport, so as of the last github_sync;
+ * - pulls: open pull requests on the repo from jorah/* branches (number, title, draft, branch).
+ * The branch list is read the way branchReport reads a branch (ls-remote from the mirror), so
+ * nothing runs inside the work repo. Titles are text: the caller decides where they may go.
+ */
+export async function projectWork(config, project, { exclude = [], fetchImpl = fetch, gitImpl = git } = {}) {
+  const { repo } = checkProject(config, project);
+  const skip = new Set(exclude);
+  const out = { project, repo };
+  try {
+    if (!lexists(join(config.workDir, project))) throw new Error(`~/work/${project} doesn't exist`);
+    const mirror = join(config.mirrorDir, `${project}.git`);
+    if (!existsSync(join(mirror, "HEAD"))) throw new Error(`no mirror of ${repo} yet; github_sync first`);
+    const { source } = check(config, { project, branch: "jorah/list" });
+    const listed = String((await gitImpl(["--git-dir", mirror, "ls-remote", "--heads", source])) ?? "");
+    const names = listed.split("\n").map((l) => l.split("\t")[1] ?? "").filter((r) => r.startsWith("refs/heads/"))
+      .map((r) => r.slice("refs/heads/".length))
+      .filter((b) => BRANCH.test(b) && !b.includes("..") && !b.endsWith(".lock") && !skip.has(b)).sort();
+    const branches = [];
+    for (const branch of names.slice(0, WORK_BRANCHES_MAX)) {
+      try {
+        const f = await branchReport(config, { project, branch }, { gitImpl });
+        if (!f.exists) continue;
+        const ahead = Number.isInteger(f.ahead) ? f.ahead : "unknown";
+        if (ahead === 0) continue;
+        branches.push({
+          branch, ahead,
+          last_commit_at: typeof f.date === "string" && f.date ? f.date.slice(0, 25) : "unknown",
+          on_github: f.onGitHub === "same" ? "pushed" : f.onGitHub === "different" ? "pushed, but the local branch differs" : f.onGitHub === "absent" ? "not pushed" : "unknown",
+        });
+      } catch (e) {
+        branches.push({ branch, ahead: "unknown", on_github: "unknown", reason: errLine(e) });
+      }
+    }
+    out.branches = { status: "ok", as_of: "the last github_sync", list: branches, ...(names.length > WORK_BRANCHES_MAX ? { not_checked: names.length - WORK_BRANCHES_MAX } : {}) };
+  } catch (e) {
+    out.branches = { status: "unknown", reason: errLine(e) };
+  }
+  try {
+    const token = await repoToken(config, repo, { fetchImpl, permissions: PR_READ });
+    const res = await fetchImpl(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=100`, { headers: { ...API, Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(`GitHub said ${res.status} listing pull requests`);
+    const data = await res.json();
+    if (!Array.isArray(data)) throw new Error("GitHub's pull request list wasn't a list");
+    const list = data
+      .filter((p) => typeof p?.head?.ref === "string" && BRANCH.test(p.head.ref) && Number.isInteger(p.number)
+        && String(p.head?.repo?.full_name ?? "").toLowerCase() === repo.toLowerCase())
+      .map((p) => ({ number: p.number, branch: p.head.ref, draft: p.draft === true, title: typeof p.title === "string" ? p.title.replace(/\s+/g, " ").slice(0, TITLE_MAX) : "" }))
+      .sort((a, b) => b.number - a.number);
+    out.pulls = { status: "ok", list, ...(data.length >= 100 ? { more: "GitHub listed 100; there may be more" } : {}) };
+  } catch (e) {
+    out.pulls = { status: "unknown", reason: errLine(e) };
+  }
+  return out;
+}

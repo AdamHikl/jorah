@@ -221,6 +221,67 @@ Acceptance (Telegram or the HUD main chat, a fresh `/new`):
    Expected: a card for the memory write (deep's session is not clean). In the HUD webchat, as for
    voice, main's chat counts as not clean, so this card shows there too.
 
+## Coding-job work in project status (2026-12-07)
+
+Adam asked in the HUD how partaci was going. Jorah said it hadn't started (no runs, setup pending,
+"only app/assets images"), while coding jobs had made about 18 commits on `jorah/continue-work` and
+`jorah/continue-app-backend` and opened draft pull requests #52 and #53. `project_status`,
+`project_digest` and `project_preview` read only the runner's state, and partaci had been
+registered by hand with no intake. Evidence: `docs/evidence/project-status/tests.md`.
+
+| Where | What |
+|---|---|
+| `plugins/jorah-github` (`github.js` `projectWork`, `index.js`) | Publishes a reader on `globalThis[Symbol.for("jorah.github.projectWork")]` (no new tool): the project's local `jorah/*` branches with commits ahead of GitHub's default branch (through `branchReport`, as of the last `github_sync`) and whether each is pushed, and open pull requests from `jorah/*` branches (number, title, draft), with a read-only token (`contents` and `pull_requests` read). Each part is `unknown` with a reason when it fails. |
+| `plugins/jorah-projects` (`lib/work.js`, `index.js`) | `project_status` and `project_digest` gain `coding_job_work`: those branches and pull requests (titles in the digest only, so the status stays a plain read), the Claude Code sessions recorded for the project, and the runner's own coding jobs. An `after_tool_call` hook appends one line (ids and times) per `sessions_spawn` with runtime `acp` whose `cwd` is in a registered project to `~/.jorah-projects/<name>/acp-jobs.jsonl`. `project_status` says "registered without founder input; setup never requested" when there is no intake, no setup state and no run was ever asked for. `project_preview` says it lists images only. |
+| `workspace/AGENTS.md` | Coding: name the path (runner or coding job) for "work on X"; founder answers given during coding work also go to `project_note` / `project_answer`. Projects: report runner and coding-job work separately; images aren't progress. Tightened elsewhere in the section to stay under the 36,000 limit. |
+| `docs/contracts/jorah-project-v1.md` | `acp-jobs.jsonl` (additive). |
+
+### Registering a project by hand
+
+Prefer `project_start` from Adam's words: it writes the intake and asks for the setup run. When a
+build session registers a project by hand (as partaci on 2026-12-03), the runner has no founder
+input and never starts a setup run by itself at level 0. Right after the registry entry:
+
+1. In Adam's main chat, Adam says what the project is for in his own words. Jorah files them with
+   `project_note({ project, words })`: when `inbox/intake.md` is missing, the tool creates it with
+   the contract's `# Founder input` header, so the intake is Adam's words verbatim, never a build
+   session's summary. At level 0 that note also asks for a run, which is the setup run.
+2. If Adam would rather not give words yet, leave it: `project_status` keeps saying "registered
+   without founder input; setup never requested", and coding jobs still show under
+   `coding_job_work`.
+
+Never write `inbox/intake.md` by hand from notes, issues or earlier chats: the intake must be
+Adam's own words.
+
+### Deploy (the deploy session, on Adam's yes)
+
+```bash
+python3 scripts/pc/deploy_reviewed.py deploy plugins/jorah-github plugins/jorah-projects
+```
+
+Then the rules, with a backup:
+
+```bash
+"${PC[@]}" cp -p /home/jorah/workspace/AGENTS.md /home/jorah/workspace/AGENTS.md.pre-project-status
+git show HEAD:workspace/AGENTS.md | "${PC[@]}" tee /home/jorah/workspace/AGENTS.md >/dev/null
+python3 scripts/pc/deploy_reviewed.py record-live workspace/AGENTS.md=/home/jorah/workspace/AGENTS.md
+```
+
+Then one Gateway recycle when idle (step 5 above, checking `jorah-github` and `jorah-projects` load
+with no "requires capability consent"; `jorah-projects` now also uses the `after_tool_call` hook). No
+config, tool list or guard change. If the plugin list asks for consent, `plugins enable
+jorah-projects --accept-capabilities` (step 3) on Adam's yes.
+
+Undo: `deploy_reviewed.py deploy plugins/jorah-github plugins/jorah-projects` from the commit before
+this change, restore `AGENTS.md.pre-project-status` and `record-live` it, recycle. `acp-jobs.jsonl`
+files can stay; nothing else reads them.
+
+Acceptance (HUD main chat, a fresh `/new`): "how is the partaci project going?". Expected: Jorah
+calls `project_status` and reports the runner's part (no runs; registered without founder input)
+and the coding-job part separately: `jorah/continue-work` and `jorah/continue-app-backend` with
+their commit counts and pushed state, and draft pull requests #52 and #53. Then "work on partaci":
+Jorah says in one line whether it uses the runner or a coding job.
+
 ## Tiers
 
 Source and tests (`just check`, 2026-11-24). PC deploy and Gateway restart on 2026-11-25

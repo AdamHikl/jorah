@@ -103,7 +103,9 @@ run.
 `~/.jorah-projects/` (700, files 600): `usage.json` (global backoff and last usage seen),
 `requests.signal` (the plugin touches it after writing a request; the path unit watches it), and
 per project `state.json`, `runs/`, `outbox/`, `inbox/intake.md`, `inbox/answers.jsonl`, `inbox/applied.json`,
-`inbox/results/`, `requests/`, `jobs/` (coding jobs, below), `lock`. Formats: the WS2 hand-over note in the session notes, and
+`inbox/results/`, `requests/`, `jobs/` (coding jobs, below), `lock`, and `acp-jobs.jsonl` (written by
+the plugin only: ids and times of Claude Code sessions Jorah spawned in the project's folder; contract
+jorah-project-v1, "Coding-job record"; the runner ignores it). Formats: the WS2 hand-over note in the session notes, and
 the code (`runner.py`, `intake.py`).
 
 - Answer: one line `{"v":1,"id":<uuid4>,"question":"Q-0001","key":"B"|null,"note":…,"by":"adam","via":"telegram","at":…}`.

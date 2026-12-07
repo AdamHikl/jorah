@@ -290,6 +290,34 @@ name matching `^[a-z0-9][a-z0-9-]{0,62}$`:
 | `effort` | no (`null`) | `low`, `medium`, `high`, `xhigh`, `max`, or `null` |
 | `paused` | yes | boolean |
 
+## Coding-job record (`acp-jobs.jsonl`, outside the project folder)
+
+Work on a project doesn't only come from the runner: Jorah also spawns Claude Code sessions
+(`sessions_spawn`, runtime `acp`) in the project's folder when Adam asks. The `jorah-projects`
+plugin appends one line per such spawn to `~/.jorah-projects/<name>/acp-jobs.jsonl` (mode 600) when
+the spawn's `cwd` is the registered `workDir`, a folder inside it, or `~/work/<name>`:
+
+```json
+{"v":1,"ts":"2026-12-07T17:00:00.000Z","kind":"acp","session":"agent:claude:acp:5f0c","run_id":"run-77","status":"accepted"}
+```
+
+| Field | Rule |
+|---|---|
+| `v` | `1` |
+| `ts` | When the spawn returned, ISO 8601 UTC |
+| `kind` | `acp` |
+| `session` | The child session key, `^[A-Za-z0-9][A-Za-z0-9:._-]{0,199}$` |
+| `run_id` | Optional: the spawn's run id when it gave one |
+| `status` | What the spawn said (`accepted`, `started`, `running`, `ok`); how the session ended is not recorded (`sessions_history` has it) |
+| `branch` | Optional, reserved: a `jorah/*` branch when known (not known at spawn time) |
+
+Ids and times only: never the brief, the cwd or any text the session wrote. Past 128 KB the plugin
+keeps the newest 200 lines. Only the plugin writes it; the runner neither reads nor writes it.
+`project_status` and `project_digest` show the newest five under `coding_job_work`, beside the
+project's `jorah/*` branches and open pull requests (read through `jorah-github`) and the runner's
+own coding-job records (`jobs/<id>.json`). A missing file is "none recorded", an unreadable one
+`unknown`.
+
 ## Using the checker
 
 ```bash
@@ -324,3 +352,6 @@ the Mac, on GitHub's Ubuntu runners, and `python3-yaml` on Ubuntu 24.04). From P
   the only runs that may write `CHARTER.md`; the charter's `Open: Q-xxxx` markers must name existing
   questions; the charter template tells the setup run how to fill it. Plan section 3 updated in the
   same commit.
+- **v1 amended, 2026-12-07 (additive).** `acp-jobs.jsonl` in the runner-state folder: the plugin's
+  record of Claude Code sessions spawned in a project's folder, so `project_status` shows coding-job
+  work beside the runner's (partaci, 2026-12-07). No project-folder file or registry field changed.

@@ -2,7 +2,7 @@
 // clone only read. Plain object entry, the same shape definePluginEntry returns, so it needs no
 // build or install.
 
-import { branchReport, changedFiles, check, cloneFlow, describe, describeWithFiles, listRepos, logCardless, logProjectPush, prFlow, privatePushDecision, projectPushBlock, pushFlow, settings, standingGrant, syncFlow } from "./github.js";
+import { branchReport, changedFiles, check, cloneFlow, describe, describeWithFiles, listRepos, logCardless, logProjectPush, prFlow, privatePushDecision, PROJECT_WORK, PROJECT_WORK_VERSION, projectPushBlock, projectWork, pushFlow, settings, standingGrant, syncFlow } from "./github.js";
 import { TURNS, lineName, reasonLine, turnSort } from "./private-push.js";
 import { cloneResult, errorResult, reportResult, syncResult } from "./shape.js";
 
@@ -30,6 +30,11 @@ export default {
   description: "Clone and sync Adam's repos; push jorah/* branches and open draft pull requests, on Adam's approval (or, with privatePush on, under the private-repo rule R3).",
   register(api) {
     const config = () => settings(api.pluginConfig ?? {});
+
+    // For jorah-projects' project_status and project_digest (no tool of its own, so no guard class):
+    // a project's jorah/* branches and open pull requests, read with this plugin's own config and
+    // App token. Same Gateway process, so a global, like the guard's TURNS registry.
+    globalThis[PROJECT_WORK] = Object.freeze({ version: PROJECT_WORK_VERSION, of: (project, opts = {}) => projectWork(config(), project, { exclude: opts.exclude ?? [] }) });
 
     // The commit each push card showed, so the push sends exactly that (project + branch -> head).
     const shown = new Map();

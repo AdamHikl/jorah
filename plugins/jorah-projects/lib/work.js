@@ -107,12 +107,33 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
+// jorah-github's words for where a branch stands on GitHub (its shape.js onGitHubText). Anything
+// else is "unknown"; a count is re-written from the parsed number, so no other text gets through.
+const ON_GITHUB_WORDS = ["pushed", "not pushed", "pushed, but the local branch differs", "not in the local mirror's copy of GitHub", "on GitHub (open PR), not fetched locally", "on GitHub, not fetched locally"];
+const LOCAL_N = "(\\d{1,6}) local commits? not on GitHub";
+const GITHUB_N = "GitHub is (\\d{1,6}) commits? ahead of the local copy";
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const localText = (n) => `${plural(n, "local commit")} not on GitHub`;
+const githubText = (n) => `GitHub is ${plural(n, "commit")} ahead of the local copy`;
+export function onGitHub(s) {
+  if (typeof s !== "string") return "unknown";
+  if (ON_GITHUB_WORDS.includes(s)) return s;
+  const pos = (m) => Number(m) > 0 ? Number(m) : null;
+  let m = s.match(new RegExp(`^${LOCAL_N}$`));
+  if (m && pos(m[1])) return localText(pos(m[1]));
+  m = s.match(new RegExp(`^${GITHUB_N}$`));
+  if (m && pos(m[1])) return githubText(pos(m[1]));
+  m = s.match(new RegExp(`^diverged: ${LOCAL_N}, ${GITHUB_N}$`));
+  if (m && pos(m[1]) && pos(m[2])) return `diverged: ${localText(pos(m[1]))}, ${githubText(pos(m[2]))}`;
+  return "unknown";
+}
+
 // What jorah-github returned, re-checked here: names that fit, counts, flags. Titles only when asked.
 function branchesPart(b) {
   if (!b || b.status !== "ok" || !Array.isArray(b.list)) return { status: "unknown", reason: typeof b?.reason === "string" ? b.reason.slice(0, 200) : "no branch facts" };
   const list = b.list.filter((x) => typeof x?.branch === "string" && BRANCH.test(x.branch)).map((x) => ({
     branch: x.branch, ahead: count(x.ahead),
-    on_github: ["pushed", "not pushed", "pushed, but the local branch differs"].includes(x.on_github) ? x.on_github : "unknown",
+    on_github: onGitHub(x.on_github),
     last_commit_at: iso(x.last_commit_at) ?? "unknown",
   }));
   return { status: "ok", as_of: "the last github_sync", list, ...(Number.isInteger(b.not_checked) ? { not_checked: b.not_checked } : {}) };

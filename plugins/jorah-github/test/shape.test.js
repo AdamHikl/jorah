@@ -95,7 +95,7 @@ test("the report text: facts only, and unknown where a fact is missing", () => {
     "Files changed: 2:",
     "- changed src/a.ts",
     "- and 1 with names not shown",
-    "On GitHub, as of the last sync: not pushed.",
+    "On GitHub, as of the last sync: not in the local mirror's copy of GitHub.",
     "Project manifests in jorah/fix-login's last commit: unknown.",
     "Checked out in ~/work/partaci: unknown.",
     "Uncommitted changes in the folder aren't checked.",
@@ -104,6 +104,14 @@ test("the report text: facts only, and unknown where a fact is missing", () => {
   const bare = reportResult({ project: "partaci", branch: "jorah/x", exists: true, head: "zz", date: "yesterday; push", onGitHub: "maybe" });
   assert.match(bare.text, /head unknown\.\nAgainst the default branch: unknown \(github_sync first\)\.\nOn GitHub, as of the last sync: unknown\./);
   assert.ok(!bare.text.includes("yesterday"));
+  const gh = (x) => reportResult({ project: "partaci", branch: "jorah/x", exists: true, head: H, ...x }).text.match(/On GitHub, as of the last sync: (.*)\.\n/)[1];
+  assert.equal(gh({ onGitHub: "same" }), "pushed");
+  assert.equal(gh({ onGitHub: "local_ahead", localOnly: 3 }), "3 local commits not on GitHub");
+  assert.equal(gh({ onGitHub: "github_ahead", githubOnly: 1 }), "GitHub is 1 commit ahead of the local copy");
+  assert.equal(gh({ onGitHub: "diverged", localOnly: 2, githubOnly: 5 }), "diverged: 2 local commits not on GitHub, GitHub is 5 commits ahead of the local copy");
+  assert.equal(gh({ onGitHub: "local_ahead" }), "unknown", "a count that's missing isn't made up");
+  assert.equal(gh({ onGitHub: "diverged", localOnly: 2, githubOnly: -1 }), "unknown");
+  assert.equal(gh({ onGitHub: "different" }), "pushed, but the local branch differs");
   assert.equal(reportResult({ project: "partaci", branch: "jorah/x", exists: false }).text, "~/work/partaci has no branch jorah/x.\nChecked out in ~/work/partaci: unknown.");
 });
 
@@ -175,8 +183,29 @@ test("branch report: a pushed branch, a missing branch, and refusals", async () 
   g(w.project, "add", "c.txt");
   g(w.project, "commit", "-q", "-m", "more");
   const moved = await branchReport(w.config, { project: "proj", branch: "jorah/task" });
-  assert.equal(moved.onGitHub, "different");
+  assert.equal(moved.onGitHub, "local_ahead");
+  assert.equal(moved.localOnly, 1);
+  assert.equal(moved.githubOnly, undefined);
   assert.equal(moved.ahead, 2);
+  // GitHub gets a commit the local copy lacks (github_ahead), then the local copy one more (diverged).
+  g(w.project, "checkout", "-q", "-b", "tmp", "jorah/task");
+  writeFileSync(join(w.project, "d.txt"), "d\n");
+  g(w.project, "add", "d.txt");
+  g(w.project, "commit", "-q", "-m", "on GitHub only");
+  g(w.project, "push", "-q", w.origin, "tmp:jorah/task");
+  g(w.project, "checkout", "-q", "jorah/task");
+  g(w.project, "branch", "-q", "-D", "tmp");
+  await syncMirror(w.config, { project: "proj", repo: "AdamHikl/proj" }, "fake-token-for-tests-only", { remoteBase: w.remoteBase });
+  const behind = await branchReport(w.config, { project: "proj", branch: "jorah/task" });
+  assert.deepEqual([behind.onGitHub, behind.localOnly, behind.githubOnly], ["github_ahead", undefined, 1]);
+  assert.match(reportResult(behind).text, /On GitHub, as of the last sync: GitHub is 1 commit ahead of the local copy\./);
+  writeFileSync(join(w.project, "e.txt"), "e\n");
+  g(w.project, "add", "e.txt");
+  g(w.project, "commit", "-q", "-m", "local only");
+  const split = await branchReport(w.config, { project: "proj", branch: "jorah/task" });
+  assert.deepEqual([split.onGitHub, split.localOnly, split.githubOnly], ["diverged", 1, 1]);
+  assert.match(reportResult(split).text, /On GitHub, as of the last sync: diverged: 1 local commit not on GitHub, GitHub is 1 commit ahead of the local copy\./);
+  assert.equal(reportResult(split).details.githubOnly, 1);
   assert.deepEqual(await branchReport(w.config, { project: "proj", branch: "jorah/none" }), { project: "proj", branch: "jorah/none", exists: false, checkout: { branch: "jorah/task", manifests: [] } });
   await assert.rejects(branchReport(w.config, { project: "proj", branch: "main" }), /only branches named jorah\/<task> can be reported/);
   await assert.rejects(branchReport(w.config, { project: "nothere", branch: "jorah/task" }), /~\/work\/nothere doesn't exist; github_clone it first/);

@@ -19,7 +19,7 @@ import { createSign, randomBytes } from "node:crypto";
 import { appendFileSync, closeSync, constants as fsc, lstatSync, openSync, readSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { shapeFiles } from "./shape.js";
+import { onGitHubText, shapeFiles } from "./shape.js";
 import { PASS, actionsCheck, branchCheck, cardlessRecord, collaboratorsCheck, decide, diffFacts, HUD_BASE, HUD_BRANCH, hudBranchCheck, parseHudProtected, factsBlock, fail, frozenCheck, gitleaksCheck,
   manifestKind, pathsCheck, plain, prBody, privateCheck, rulesCheck, scanChain, selfRepoCheck, sizesCheck, unknown } from "./private-push.js";
 
@@ -917,7 +917,19 @@ export async function branchReport(config, p, { gitImpl = git } = {}) {
       facts.files = shapeFiles(await gitImpl(["--git-dir", mirror, "diff", "--name-status", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", `${baseRef}...${ref}`]));
     }
     const pushed = await gitImpl(["--git-dir", mirror, "rev-parse", "--verify", "-q", `refs/remotes/github/${target.branch}`]).catch(() => "");
-    facts.onGitHub = pushed ? (pushed === full ? "same" : "different") : "absent";
+    if (!pushed) facts.onGitHub = "absent";
+    else if (pushed === full) facts.onGitHub = "same";
+    else {
+      // Which way it differs: local commits GitHub's copy lacks (left), and the other way round.
+      const both = String(await gitImpl(["--git-dir", mirror, "rev-list", "--left-right", "--count", `${ref}...refs/remotes/github/${target.branch}`]).catch(() => "")).match(/^(\d+)\s+(\d+)$/);
+      if (!both) facts.onGitHub = "different";
+      else {
+        const [l, g] = [Number(both[1]), Number(both[2])];
+        facts.onGitHub = l && g ? "diverged" : l ? "local_ahead" : g ? "github_ahead" : "same";
+        if (l) facts.localOnly = l;
+        if (g) facts.githubOnly = g;
+      }
+    }
     return facts;
   } finally {
     await gitImpl(["--git-dir", mirror, "update-ref", "-d", ref]).catch(() => {});
@@ -1063,7 +1075,10 @@ const errLine = (e) => String(e?.message ?? e).split("\n")[0].slice(0, 200);
  * branches and draft pull requests were invisible to project_status). Two parts, each
  * { status: "ok", ... } or { status: "unknown", reason }, never an empty list for a failure:
  * - branches: each local jorah/* branch (but `exclude`, the runner's line) with commits ahead of
- *   GitHub's default branch, from branchReport, so as of the last github_sync;
+ *   GitHub's default branch, from branchReport, so as of the last github_sync; on_github in
+ *   shape.js's words (onGitHubText). A branch the mirror has no copy of is checked against the
+ *   open pull requests, then GitHub's own ref, and stays "not in the local mirror's copy of GitHub"
+ *   when neither answers: never "not pushed" without GitHub saying so;
  * - pulls: open pull requests on the repo from jorah/* branches (number, title, draft, branch).
  * The branch list is read the way branchReport reads a branch (ls-remote from the mirror), so
  * nothing runs inside the work repo. Titles are text: the caller decides where they may go.
@@ -1072,6 +1087,9 @@ export async function projectWork(config, project, { exclude = [], fetchImpl = f
   const { repo } = checkProject(config, project);
   const skip = new Set(exclude);
   const out = { project, repo };
+  // Pull requests first: an open one whose head is a branch the mirror hasn't fetched shows it's on GitHub.
+  const { token, pulls } = await workPulls(config, repo, fetchImpl);
+  const prHeads = new Set(pulls.status === "ok" ? pulls.list.map((p) => p.branch) : []);
   try {
     if (!lexists(join(config.workDir, project))) throw new Error(`~/work/${project} doesn't exist`);
     const mirror = join(config.mirrorDir, `${project}.git`);
@@ -1088,10 +1106,12 @@ export async function projectWork(config, project, { exclude = [], fetchImpl = f
         if (!f.exists) continue;
         const ahead = Number.isInteger(f.ahead) ? f.ahead : "unknown";
         if (ahead === 0) continue;
+        const state = f.onGitHub !== "absent" ? f.onGitHub
+          : prHeads.has(branch) ? "absent_pr" : await askGitHubBranch(repo, branch, token, fetchImpl);
         branches.push({
           branch, ahead,
           last_commit_at: typeof f.date === "string" && f.date ? f.date.slice(0, 25) : "unknown",
-          on_github: f.onGitHub === "same" ? "pushed" : f.onGitHub === "different" ? "pushed, but the local branch differs" : f.onGitHub === "absent" ? "not pushed" : "unknown",
+          on_github: onGitHubText({ ...f, onGitHub: state }),
         });
       } catch (e) {
         branches.push({ branch, ahead: "unknown", on_github: "unknown", reason: errLine(e) });
@@ -1101,8 +1121,18 @@ export async function projectWork(config, project, { exclude = [], fetchImpl = f
   } catch (e) {
     out.branches = { status: "unknown", reason: errLine(e) };
   }
+  out.pulls = pulls;
+  return out;
+}
+
+/**
+ * Open pull requests on the repo from its own jorah/* branches, and a read-only token for asking
+ * GitHub about a branch (null when it couldn't be made).
+ */
+async function workPulls(config, repo, fetchImpl) {
+  let token = null;
   try {
-    const token = await repoToken(config, repo, { fetchImpl, permissions: PR_READ });
+    token = await repoToken(config, repo, { fetchImpl, permissions: PR_READ });
     const res = await fetchImpl(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=100`, { headers: { ...API, Authorization: `Bearer ${token}` } });
     if (!res.ok) throw new Error(`GitHub said ${res.status} listing pull requests`);
     const data = await res.json();
@@ -1112,9 +1142,26 @@ export async function projectWork(config, project, { exclude = [], fetchImpl = f
         && String(p.head?.repo?.full_name ?? "").toLowerCase() === repo.toLowerCase())
       .map((p) => ({ number: p.number, branch: p.head.ref, draft: p.draft === true, title: typeof p.title === "string" ? p.title.replace(/\s+/g, " ").slice(0, TITLE_MAX) : "" }))
       .sort((a, b) => b.number - a.number);
-    out.pulls = { status: "ok", list, ...(data.length >= 100 ? { more: "GitHub listed 100; there may be more" } : {}) };
+    return { token, pulls: { status: "ok", list, ...(data.length >= 100 ? { more: "GitHub listed 100; there may be more" } : {}) } };
   } catch (e) {
-    out.pulls = { status: "unknown", reason: errLine(e) };
+    return { token, pulls: { status: "unknown", reason: errLine(e) } };
   }
-  return out;
+}
+
+/**
+ * For a branch the mirror has no copy of: does GitHub have it? "absent_listed", "absent_not_listed"
+ * (GitHub said 404), or "absent" (no answer: still unknown).
+ */
+async function askGitHubBranch(repo, branch, token, fetchImpl) {
+  if (!token) return "absent";
+  try {
+    const path = branch.split("/").map(encodeURIComponent).join("/");
+    const res = await fetchImpl(`https://api.github.com/repos/${repo}/git/ref/heads/${path}`, { headers: { ...API, Authorization: `Bearer ${token}` } });
+    if (res.status === 404) return "absent_not_listed";
+    if (!res.ok) return "absent";
+    const body = await res.json().catch(() => null);
+    return body?.ref === `refs/heads/${branch}` ? "absent_listed" : "absent";
+  } catch {
+    return "absent";
+  }
 }

@@ -160,7 +160,7 @@ export function reportResult(r) {
   const ahead = Number.isInteger(r.ahead) && r.ahead >= 0 ? r.ahead : null;
   const behind = Number.isInteger(r.behind) && r.behind >= 0 ? r.behind : null;
   const f = r.files ?? null;
-  const onGitHub = ["same", "different", "absent"].includes(r.onGitHub) ? r.onGitHub : "unknown";
+  const onGitHub = ON_GITHUB.includes(r.onGitHub) ? r.onGitHub : "unknown";
   const lines = [`${name} in ${where}: head ${head ?? "unknown"}${date ? `, last commit ${date}` : ""}.`];
   if (base && ahead !== null && behind !== null) {
     lines.push(`Against github/${base}: ${ahead} commit${ahead === 1 ? "" : "s"} ahead, ${behind} behind.`);
@@ -173,15 +173,47 @@ export function reportResult(r) {
     if (f.more > 0) lines.push(`- and ${f.more} more`);
     if (f.odd > 0) lines.push(`- and ${f.odd} with names not shown`);
   }
-  const gh = { same: "pushed, same head", different: "pushed, but GitHub's copy differs", absent: "not pushed", unknown: "unknown" }[onGitHub];
-  lines.push(`On GitHub, as of the last sync: ${gh}.`);
+  lines.push(`On GitHub, as of the last sync: ${onGitHubText(r)}.`);
   lines.push(`Project manifests in ${name}'s last commit: ${manifestText(manifests)}.`);
   lines.push(checkoutLine(checkout, name, where));
   lines.push("Uncommitted changes in the folder aren't checked.");
   return {
     text: lines.join("\n"),
-    details: { shape: SHAPE, ok: true, project, branch, exists: true, head, date, base, ahead, behind, files: f ? f.files : null, fileCount: f ? f.total : null, onGitHub, manifests, checkout },
+    details: { shape: SHAPE, ok: true, project, branch, exists: true, head, date, base, ahead, behind, files: f ? f.files : null, fileCount: f ? f.total : null, onGitHub, ...ghCounts(r), manifests, checkout },
   };
+}
+
+/**
+ * Where a jorah/* branch stands against the mirror's copy of GitHub's branch (refs/remotes/github/*,
+ * as of the last github_sync), from branchReport's facts. "absent" only means the mirror has no copy,
+ * so on its own it never says "not pushed" (2026-12-07: PR #53's head branch was reported so).
+ * projectWork adds what GitHub itself says for an absent branch: absent_pr (an open pull request has
+ * it as its head), absent_listed (GitHub has the branch) or absent_not_listed (GitHub said it has no
+ * such branch). The same words go to github_branch_report and to project_status (jorah-projects
+ * whitelists them in lib/work.js).
+ */
+export const ON_GITHUB = ["same", "local_ahead", "github_ahead", "diverged", "different", "absent", "absent_pr", "absent_listed", "absent_not_listed"];
+const commits = (n) => `${n} commit${n === 1 ? "" : "s"}`;
+const localCount = (n) => `${n} local commit${n === 1 ? "" : "s"} not on GitHub`;
+const githubCount = (n) => `GitHub is ${commits(n)} ahead of the local copy`;
+const okCount = (n) => Number.isInteger(n) && n > 0;
+function ghCounts(r) {
+  return { ...(okCount(r?.localOnly) ? { localOnly: r.localOnly } : {}), ...(okCount(r?.githubOnly) ? { githubOnly: r.githubOnly } : {}) };
+}
+export function onGitHubText(r) {
+  const { localOnly: l, githubOnly: g } = ghCounts(r);
+  switch (r?.onGitHub) {
+    case "same": return "pushed";
+    case "local_ahead": return l ? localCount(l) : "unknown";
+    case "github_ahead": return g ? githubCount(g) : "unknown";
+    case "diverged": return l && g ? `diverged: ${localCount(l)}, ${githubCount(g)}` : "unknown";
+    case "different": return "pushed, but the local branch differs";
+    case "absent": return "not in the local mirror's copy of GitHub";
+    case "absent_pr": return "on GitHub (open PR), not fetched locally";
+    case "absent_listed": return "on GitHub, not fetched locally";
+    case "absent_not_listed": return "not pushed";
+    default: return "unknown";
+  }
 }
 
 /** Manifest paths (package.json, go.mod, pyproject.toml, Cargo.toml, at most a folder deep), or null. */

@@ -58,13 +58,17 @@ const PULLS = [
   { number: 8, title: "A fork's jorah branch", draft: false, head: { ref: "jorah/evil", repo: { full_name: "someone/partaci" } } },
 ];
 
-function github(pulls = PULLS, { status = 200 } = {}) {
+// refs: branch -> "listed" (GitHub has it) or "fail" (GitHub errs); any other branch is a 404.
+function github(pulls = PULLS, { status = 200, refs = {} } = {}) {
   const calls = [];
   const fetchImpl = async (url, opts = {}) => {
     calls.push({ url, body: opts.body });
     if (url.endsWith("/installation")) return { ok: true, status: 200, json: async () => ({ id: 42 }) };
     if (url.endsWith("/access_tokens")) return { ok: true, status: 201, json: async () => ({ token: "fake-installation-token" }) };
     if (url.includes("/pulls?")) return { ok: status === 200, status, json: async () => pulls };
+    const ref = url.match(/\/repos\/AdamHikl\/partaci\/git\/ref\/heads\/(.+)$/)?.[1];
+    if (ref && refs[ref] === "listed") return { ok: true, status: 200, json: async () => ({ ref: `refs/heads/${ref}`, object: { sha: "0".repeat(40) } }) };
+    if (ref && refs[ref] === "fail") return { ok: false, status: 500, json: async () => ({}) };
     return { ok: false, status: 404, json: async () => ({}) };
   };
   return { fetchImpl, calls };
@@ -78,7 +82,7 @@ test("projectWork: branches ahead with pushed or not, open jorah/* pull requests
   assert.equal(r.branches.status, "ok");
   assert.equal(r.branches.as_of, "the last github_sync");
   assert.deepEqual(r.branches.list.map((b) => [b.branch, b.ahead, b.on_github]), [
-    ["jorah/continue-app-backend", 2, "not pushed"],
+    ["jorah/continue-app-backend", 2, "on GitHub (open PR), not fetched locally"],
     ["jorah/continue-work", 3, "pushed"],
   ], "the runner's line is left out, and a branch with nothing ahead isn't listed");
   for (const b of r.branches.list) assert.match(b.last_commit_at, /^\d{4}-\d{2}-\d{2}T/);
@@ -89,6 +93,50 @@ test("projectWork: branches ahead with pushed or not, open jorah/* pull requests
   const tokenAsk = JSON.parse(gh.calls.find((c) => c.url.endsWith("/access_tokens")).body);
   assert.deepEqual(tokenAsk.permissions, { contents: "read", pull_requests: "read" });
   assert.equal(g(join(w.config.mirrorDir, "partaci.git"), "for-each-ref", "refs/jorah-report/"), "", "the report copies are removed");
+  rmSync(w.root, { recursive: true, force: true });
+});
+
+test("projectWork: which way a branch differs from GitHub, and an unfetched branch is never a made-up 'not pushed'", async () => {
+  const w = world();
+  const p = w.project;
+  const commit = (name) => { writeFileSync(join(p, `${name}.txt`), `${name}\n`); g(p, "add", "-A"); g(p, "commit", "-q", "-m", name); };
+  // local_ahead: pushed, then 2 more local commits.
+  g(p, "checkout", "-q", "-b", "jorah/local-ahead", "main"); commit("la0");
+  g(p, "push", "-q", w.origin, "jorah/local-ahead"); commit("la1"); commit("la2");
+  // github_ahead: GitHub has 1 commit more (someone else's, like Adam's 376c036 on PR #53).
+  g(p, "checkout", "-q", "-b", "jorah/github-ahead", "main"); commit("ga0");
+  g(p, "checkout", "-q", "-b", "tmp-ga"); commit("ga1");
+  g(p, "push", "-q", w.origin, "tmp-ga:jorah/github-ahead");
+  // diverged: one commit each side since the shared one.
+  g(p, "checkout", "-q", "-b", "jorah/diverged", "main"); commit("dv0");
+  g(p, "checkout", "-q", "-b", "tmp-dv"); commit("dv-github");
+  g(p, "push", "-q", w.origin, "tmp-dv:jorah/diverged");
+  g(p, "checkout", "-q", "jorah/diverged"); commit("dv-local");
+  // Never fetched into the mirror: GitHub lists it, GitHub says 404, GitHub errs.
+  for (const b of ["jorah/listed", "jorah/not-pushed", "jorah/gh-fails"]) { g(p, "checkout", "-q", "-b", b, "main"); commit(b.replace("/", "-")); }
+  g(p, "checkout", "-q", "main");
+  g(p, "branch", "-q", "-D", "tmp-ga", "tmp-dv");
+  await syncMirror(w.config, { project: "partaci", repo: "AdamHikl/partaci" }, "fake-token-for-tests-only", { remoteBase: w.remoteBase });
+  const gh = github(PULLS, { refs: { "jorah/listed": "listed", "jorah/gh-fails": "fail" } });
+  const r = await projectWork(w.config, "partaci", { exclude: ["jorah/line"], fetchImpl: gh.fetchImpl });
+  assert.deepEqual(Object.fromEntries(r.branches.list.map((b) => [b.branch, b.on_github])), {
+    "jorah/continue-app-backend": "on GitHub (open PR), not fetched locally",
+    "jorah/continue-work": "pushed",
+    "jorah/diverged": "diverged: 1 local commit not on GitHub, GitHub is 1 commit ahead of the local copy",
+    "jorah/gh-fails": "not in the local mirror's copy of GitHub",
+    "jorah/github-ahead": "GitHub is 1 commit ahead of the local copy",
+    "jorah/listed": "on GitHub, not fetched locally",
+    "jorah/local-ahead": "2 local commits not on GitHub",
+    "jorah/not-pushed": "not pushed",
+  });
+  const asked = gh.calls.filter((c) => c.url.includes("/git/ref/")).map((c) => c.url.split("/heads/")[1]).sort();
+  assert.deepEqual(asked, ["jorah/gh-fails", "jorah/listed", "jorah/not-pushed"], "GitHub is asked only about unfetched branches without an open pull request");
+  // No token (pull requests unknown): an unfetched branch stays unknown-ish, never "not pushed".
+  const noApp = await projectWork({ ...w.config, appId: "" }, "partaci", { exclude: ["jorah/line"], fetchImpl: gh.fetchImpl });
+  assert.equal(noApp.pulls.status, "unknown");
+  for (const b of ["jorah/continue-app-backend", "jorah/not-pushed", "jorah/listed"]) {
+    assert.equal(noApp.branches.list.find((x) => x.branch === b).on_github, "not in the local mirror's copy of GitHub", b);
+  }
   rmSync(w.root, { recursive: true, force: true });
 });
 

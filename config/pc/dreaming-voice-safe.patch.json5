@@ -1,0 +1,51 @@
+// LIVE `jorah` profile: Dreaming ON, safe with voice, with deep gates that let recalled daily notes
+// through. Adam's decision of 2026-12-08: "for the dreaming, turn it on and fix it for voice" (not
+// dreaming-safe). Evidence and deploy steps: docs/evidence/learning/L4/dreaming-voice-2026-12-08.md.
+//
+// Why this is safe with voice on OpenClaw 2026.11.6 (read-only on the PC, 2026-12-08):
+// - Spoken turns stay in agent:main:main and Dreaming does ingest them (17 in main, 6 in HUD chats,
+//   plus the warm-up and probe sessions). No 11.6 key keeps them out: HTTP sessions record no channel,
+//   so memoryPolicy.excludeSessions.channels can't match them, on main or on a key of their own.
+// - But a transcript candidate can't be promoted: the deep gate needs minUniqueQueries distinct
+//   memory_search hits, recall is recorded only for `source: "memory"` results, and the session
+//   corpus (memory/.dreams/session-corpus/*.txt) is not in the memory index. So minUniqueQueries >= 1
+//   is what keeps spoken and outside transcript text out of MEMORY.md. Never set it to 0;
+//   scripts/pc/tests/test_dreaming_voice.py fails if any patch does.
+// - What Dreaming can promote is memory/**/YYYY-MM-DD[-slug].md. The guard now refuses new lines in
+//   any such file except the daily note (which takes only Adam's words), and the inbox day file is
+//   memory/inbox/inbox-YYYY-MM-DD.md (plugins/jorah-guard/lib/memory.js, dreamingSource). Deploy the
+//   guard and AGENTS.md BEFORE this patch.
+//
+// Thresholds (defaults 0.75 / 3 / 3): with the inbox out of the way the only promotable source is
+// the guard-checked daily note, so the bar can drop to what a few real recalls reach. minRecallCount
+// counts recalls plus Dreaming's own daily sightings, so 3 stays; minUniqueQueries 2 still needs two
+// distinct memory_search hits. Keys accepted by the live 2026.11.6 schema (config schema, read-only).
+//
+// Dry run: openclaw --profile jorah config patch --file /opt/jorah/config/pc/dreaming-voice-safe.patch.json5 --dry-run
+// Expected: "Dry run successful"; updates under plugins.entries.memory-core.config.dreaming
+// (enabled is already true live, so it may show as unchanged), phases.deep.{minScore, minRecallCount,
+// minUniqueQueries}.
+// Check: scripts/pc/dreaming_voice_check.py prints verdict ok; `memory status --deep --agent main`
+// (Gateway stopped) shows Dreaming enabled with these gates.
+// Undo: `openclaw --profile jorah config unset plugins.entries.memory-core.config.dreaming.phases`
+// (back to the defaults), restart. Dreaming stays on either way.
+{
+  plugins: {
+    entries: {
+      "memory-core": {
+        config: {
+          dreaming: {
+            enabled: true,
+            phases: {
+              deep: {
+                minScore: 0.65,
+                minRecallCount: 3,
+                minUniqueQueries: 2,
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+}

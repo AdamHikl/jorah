@@ -1,3 +1,7 @@
+// NOT TAKEN: Adam decided on 2026-12-08 to keep Dreaming on and make it safe with voice instead
+// ("for the dreaming, turn it on and fix it for voice"): config/pc/dreaming-voice-safe.patch.json5 and
+// docs/evidence/learning/L4/dreaming-voice-2026-12-08.md. Kept for the record; do not apply.
+//
 // Stops Dreaming from promoting into MEMORY.md until spoken/HUD turns and outside-text sessions can
 // be kept out of it (03-security §7.2.6 and §7.2.9; docs/plan/13-autonomy.md, "Research round 2").
 // Dreaming stays installed and configured; this pauses its nightly sweep. A PROPOSAL, not a

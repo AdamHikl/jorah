@@ -1,3 +1,7 @@
+// SUPERSEDED 2026-12-08 by config/pc/dreaming-voice-safe.patch.json5 (minScore 0.65, minRecallCount 3,
+// minUniqueQueries 2), written after the guard stopped inbox files from being Dreaming sources.
+// Do not apply both. Kept for the record.
+//
 // LIVE `jorah` profile: looser Dreaming deep-phase gates (L4, docs/evidence/learning/L4/dreaming.md).
 // Option 2 of the Dreaming fix, ranked BELOW local embeddings. NOT APPLIED. Needs Adam's yes.
 //

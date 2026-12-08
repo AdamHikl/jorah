@@ -49,6 +49,9 @@ Undo: `deploy_reviewed.py deploy` the previous commit's `drift.py`; delete
 
 ## 2. Decide `dreaming-safe` (before step 4)
 
+**Decided 2026-12-08:** Adam keeps Dreaming on ("turn it on and fix it for voice"). Skip this step
+and follow `dreaming-voice-2026-12-08.md` (guard inbox rename, rules, `dreaming-voice-safe.patch.json5`).
+
 Read `docs/evidence/learning/L4/dreaming.md`, section "dreaming-safe, made concrete". L4 recommends
 **(a) Dreaming off** until voice has its own session key.
 

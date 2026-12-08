@@ -12,7 +12,7 @@ Run this only when Adam asks in his own chat. It has no schedule; a schedule nee
 - `MEMORY.md`: curated facts. Only `adam-said` lines. At most 6,000 characters.
 - `USER.md`: Adam's directives (`Always`, `Never`, `Prefer`). Only `adam-said` lines.
 - `memory/YYYY-MM-DD.md`: daily notes. They load at `/new`, so each stays at or under 2,000 characters.
-- `memory/inbox/YYYY-MM-DD.md`: what you read (`observed`) or concluded (`inferred`). Searchable, not loaded at start.
+- `memory/inbox/inbox-YYYY-MM-DD.md` (older ones: `memory/inbox/YYYY-MM-DD.md`): what you read (`observed`) or concluded (`inferred`). Searchable, not loaded at start.
 - `DREAMS.md` and `memory/dreaming/`: Dreaming's own. Never write to them.
 
 ## The tag

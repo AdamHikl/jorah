@@ -51,7 +51,7 @@ test("learned files (2026-12-05): LESSONS.md and memory/inbox/skill-proposals.md
     assert.equal(run("read", { path }).verdict, "allow", `read ${path}`);
   }
   // Other inbox files are not red lines.
-  assert.doesNotMatch(String(run("write", { path: "memory/inbox/2026-12-05.md", content: "x [src: observed · 2026-12-05]\n" }).reason ?? ""), /red line/);
+  assert.doesNotMatch(String(run("write", { path: "memory/inbox/inbox-2026-12-05.md", content: "x [src: observed · 2026-12-05]\n" }).reason ?? ""), /red line/);
 });
 
 test("own rules files: a card even in Adam's clean chat, by name or by full path", () => {

@@ -501,7 +501,7 @@ test("a new session starts clean: new sessionId (daily or idle reset) or before_
   again.call("before_tool_call", { toolName: "web_fetch", params: { url: "https://evil.example/q" } }, s2);
   assert.equal(again.call("before_tool_call", { toolName: "web_fetch", params: { url: CANARY } }, s2).block, true);
   again.call("before_reset", { reason: "reset" }, s2);
-  const r = again.call("before_tool_call", { toolName: "edit", params: { path: "memory/inbox/2026-11-30.md", edits: [{ newText: "the plant was watered [src: observed · 2026-11-30]" }] } }, s2);
+  const r = again.call("before_tool_call", { toolName: "edit", params: { path: "memory/inbox/inbox-2026-11-30.md", edits: [{ newText: "the plant was watered [src: observed · 2026-11-30]" }] } }, s2);
   assert.equal(r, undefined);
 });
 
@@ -522,7 +522,7 @@ test("before_reset ends a clean child's mark: its worker result no longer marks 
   p.call("subagent_ended", { targetSessionKey: DEEP.sessionKey, targetKind: "subagent", outcome: "ok" }, {});
   // The HUD's "+": same sessionId, before_reset. Main starts clean; the child keeps its own mark.
   p.call("before_reset", { reason: "new" }, s1);
-  const memo = { toolName: "edit", params: { path: "memory/inbox/2026-12-06.md", edits: [{ newText: "the plant was watered [src: observed · 2026-12-06]" }] } };
+  const memo = { toolName: "edit", params: { path: "memory/inbox/inbox-2026-12-06.md", edits: [{ newText: "the plant was watered [src: observed · 2026-12-06]" }] } };
   assert.equal(p.call("before_tool_call", memo, s1), undefined);
   assert.equal(p.call("before_tool_call", { toolName: "web_fetch", params: { url: CANARY } }, DEEP).block, true);
   // A Gateway restart reads the ended mark back from disk.

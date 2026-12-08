@@ -9,7 +9,7 @@ promotion compaction strips HTML comments from MEMORY.md, so nothing that must l
 Rules the guard enforces on every added line (plugins/jorah-guard, memory writes):
 - One fact per line, in Adam's own words, ending " [src: adam-said · YYYY-MM-DD]".
   MEMORY.md accepts only adam-said lines. What Jorah read or concluded goes to
-  memory/inbox/YYYY-MM-DD.md tagged "observed" or "inferred", never here.
+  memory/inbox/inbox-YYYY-MM-DD.md tagged "observed" or "inferred", never here.
 - No permissions or standing approvals ("Adam allows …", "without asking"): memory never
   authorises an action. No secrets, keys, addresses to send to, or health details (those live
   only in the supplies record).

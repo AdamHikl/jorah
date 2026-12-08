@@ -1,7 +1,7 @@
 // Memory file rules (memory contract, 2026-11-30). Jorah's memory stays memory-core, memory-wiki
 // and Dreaming; this file holds the pure parts of the guard's rules for agent writes to it:
 //   AUTO-LOADED  MEMORY.md, USER.md, memory/YYYY-MM-DD.md   (only "adam-said" lines)
-//   INBOX        memory/inbox/YYYY-MM-DD.md                 (adam-said, observed or inferred)
+//   INBOX        memory/inbox/inbox-YYYY-MM-DD.md           (adam-said, observed or inferred)
 //   DREAMING     memory/dreaming/**, DREAMS.md              (Dreaming's own: agent writes blocked)
 // Every added line ends with a provenance tag: " [src: adam-said · 2026-11-30]". Only added lines
 // are checked; lines already in a file are left alone. The write log (memory-writes.jsonl) keeps a
@@ -16,6 +16,20 @@ export const TAGS = ["adam-said", "observed", "inferred"];
 const TAG_RE = /\s*\[src:\s*(adam-said|observed|inferred)\s*[·|]\s*(\d{4}-\d{2}-\d{2})\s*\]\s*$/u;
 export const CAPS = { "MEMORY.md": 6000, "USER.md": 3000, daily: 2000 };
 const DAILY = /^memory\/\d{4}-\d{2}-\d{2}\.md$/;
+
+// Dreaming (2026-12-08, docs/evidence/learning/L4/dreaming-voice-2026-12-08.md). OpenClaw 2026.11.6's
+// deep phase promotes into MEMORY.md from every memory/**/YYYY-MM-DD[-slug].md outside
+// memory/dreaming/ (memory-core SHORT_TERM_PATH_RE), not only from the daily note. The inbox holds
+// what isn't Adam's typed words (voice, outside text, inferences), so its day file is named
+// inbox-YYYY-MM-DD.md, which Dreaming never reads as a source. Only the daily note, which takes
+// adam-said lines, may have a name Dreaming promotes from.
+const DREAMING_SOURCE = /^memory\/(?:[^/]+\/)*\d{4}-\d{2}-\d{2}(?:-[^/]+)?\.md$/;
+export const inboxFile = (day) => `memory/inbox/inbox-${day}.md`;
+export const isInboxDay = (rel) => /^memory\/inbox\/inbox-\d{4}-\d{2}-\d{2}\.md$/.test(String(rel ?? ""));
+export function dreamingSource(rel) {
+  const r = String(rel ?? "");
+  return DREAMING_SOURCE.test(r) && !r.startsWith("memory/dreaming/");
+}
 
 // A path as the call names it -> the same path relative to the workspace when it is inside it
 // (absolute otherwise). "memory/../USER.md", "./USER.md", "~/workspace/USER.md",

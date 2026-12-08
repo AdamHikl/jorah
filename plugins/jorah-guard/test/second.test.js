@@ -264,7 +264,7 @@ test("an adam-said line the check fails is blocked with the fix-it: the inbox, t
   const ctx = await h.turn("remember that partaci uses pnpm, not npm");
   const r = await h.call(ctx, "edit", SAID_LINE("Partaci dropped pnpm last year and went back to yarn."));
   assert.equal(r?.block, true);
-  assert.match(r.blockReason, /memory\/inbox\/\d{4}-\d{2}-\d{2}\.md/);
+  assert.match(r.blockReason, /memory\/inbox\/inbox-\d{4}-\d{2}-\d{2}\.md/);
   assert.match(r.blockReason, /inferred/);
   assert.equal(h.calls.length, 1);
   assert.equal(h.last().second, "model");

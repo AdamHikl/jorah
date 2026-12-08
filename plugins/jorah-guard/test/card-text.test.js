@@ -48,7 +48,7 @@ const outside = /^This chat has read outside text \(web_fetch example\.org\), so
 test("cards after outside text: what happens, then why it asks, then the fields", () => {
   const run = fresh({ tainted: true });
   const cases = [
-    ["memory", "edit", { path: "memory/inbox/2026-12-07.md", edits: [{ newText: `The shop opens at nine${TAG}` }] }, /saved to Jorah's memory/],
+    ["memory", "edit", { path: "memory/inbox/inbox-2026-12-07.md", edits: [{ newText: `The shop opens at nine${TAG}` }] }, /saved to Jorah's memory/],
     ["memory tool", "personal_instructions", { text: "Call me Adam." }, /saved to Jorah's memory/],
     ["type into a page", "browser", { request: { kind: "type", text: "hello" } }, /types this text into the open web page/],
     ["file with no target", "edit", { edits: [{ newText: "x" }] }, /doesn't say which file/],
@@ -109,14 +109,14 @@ test("cards in a clean chat that still ask say why: own rules, repeating schedul
 test("long fields are cut, never the plain lines: every card stays within 500 characters", () => {
   const run = fresh({ tainted: true });
   const cases = [
-    ["memory", "edit", { path: "memory/inbox/2026-12-07.md", edits: [{ newText: `${LONG.trim()}${TAG}` }] }],
+    ["memory", "edit", { path: "memory/inbox/inbox-2026-12-07.md", edits: [{ newText: `${LONG.trim()}${TAG}` }] }],
     ["coding job", "coding_job_start", { project: "arm", hours: 2, task: LONG, brief: LONG }],
     ["ACP job", "sessions_spawn", { runtime: "acp", agentId: "claude", cwd: `/home/jorah/work/${"a".repeat(200)}`, task: LONG }],
     ["message", "message", { to: "x".repeat(300), text: LONG }],
     ["schedule", "cron", { action: "add", job: { schedule: { kind: "every", everyMs: 60000 }, payload: { kind: "agentTurn", message: LONG } } }],
     ["record", "supply_save", { item: LONG, note: LONG, where: LONG }],
     ["own rules", "write", { path: "IDENTITY.md", content: LONG }],
-    ["memory and a rules file in one patch", "apply_patch", { input: `*** Begin Patch\n*** Update File: memory/inbox/2026-12-07.md\n+${LONG.trim()}${TAG}\n*** Update File: IDENTITY.md\n+${LONG}\n*** End Patch` }],
+    ["memory and a rules file in one patch", "apply_patch", { input: `*** Begin Patch\n*** Update File: memory/inbox/inbox-2026-12-07.md\n+${LONG.trim()}${TAG}\n*** Update File: IDENTITY.md\n+${LONG}\n*** End Patch` }],
   ];
   for (const [label, tool, params] of cases) {
     const d = run(tool, params);
@@ -125,6 +125,6 @@ test("long fields are cut, never the plain lines: every card stays within 500 ch
   }
   // The patch card still names every file it changes, at its very end.
   const both = run("apply_patch", cases.at(-1)[2]);
-  assert.match(both.description, /\nEvery file this call changes: memory\/inbox\/2026-12-07\.md, IDENTITY\.md$/);
+  assert.match(both.description, /\nEvery file this call changes: memory\/inbox\/inbox-2026-12-07\.md, IDENTITY\.md$/);
   assert.equal(both.description.split("\n").filter((l) => outside.test(l)).length, 1, "the shared why line once");
 });

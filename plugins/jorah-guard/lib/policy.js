@@ -11,7 +11,7 @@ import { isWrapper, unwrap } from "./wrapper.js";
 import { WORK_ROOT, isRoomChat, roomFence, roomFor } from "./rooms.js";
 import { refusal } from "./second.js";
 import { isObservedPath } from "./lanes.js";
-import { canonicalPath, toolPathLike, entryScan, negationCoverage, exempt, fileChanges, HEADING_MAX, isDaily, isHeading, lexicalPass, memoryTarget, negated, overlap, parseTag, redactSecrets, capFor, lineHash } from "./memory.js";
+import { canonicalPath, toolPathLike, entryScan, negationCoverage, exempt, fileChanges, HEADING_MAX, isDaily, isHeading, dreamingSource, inboxFile, isInboxDay, lexicalPass, memoryTarget, negated, overlap, parseTag, redactSecrets, capFor, lineHash } from "./memory.js";
 import { SLUG as PACK_SLUG } from "./pack-card.js";
 
 // ADR 0019 layer 2: the only branch of Jorah's own repo a marked chat may push, on a card (same pattern as jorah-github's HUD_BRANCH).
@@ -1028,7 +1028,7 @@ const FIX_N = /(?<![\p{L}])(fix|oprav|oprava|zmeň|zmen|změň|změn)\s+[A-Za-z]
 // A number from the memory list or a tidy report after the ask word: "forget 3", "forget C2", "undo 2".
 const NUMBERED = /(?<![\p{L}])(forget|remove|delete|undo|erase|fix|zabudni|vyma[žz]|odstr[áa][ňn]|zapome[ňn]|sma[žz]|oprav|oprava|zmeň|zmen|změň|změn)\s+(n\.?\s*|č\.?\s*|number\s+|číslo\s+)?[A-Za-z]?\d{1,3}(?![\p{L}\p{N}])/iu;
 
-const fixInbox = (day) => `Write it to memory/inbox/${day}.md ending with " [src: inferred · ${day}]" (or "observed" if you saw it happen) instead.`;
+const fixInbox = (day) => `Write it to ${inboxFile(day)} ending with " [src: inferred · ${day}]" (or "observed" if you saw it happen) instead.`;
 
 // The decision for a write that touches a memory file, or undefined when it touches none.
 // Rows (no line text) go to memory-writes.jsonl when the call is allowed (index.js).
@@ -1068,7 +1068,17 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
   };
 
   if (mem.some((c) => c.target === "dreaming" || c.moveTarget === "dreaming") || named.some((p) => memoryTarget(p) === "dreaming")) {
-    return { verdict: "block", reason: "memory/dreaming and DREAMS.md belong to Dreaming: Jorah doesn't write them. Save to memory/inbox/<date>.md instead." };
+    return { verdict: "block", reason: "memory/dreaming and DREAMS.md belong to Dreaming: Jorah doesn't write them. Save to memory/inbox/inbox-<date>.md instead." };
+  }
+  // Dreaming promotes into MEMORY.md from any memory/**/YYYY-MM-DD[-slug].md (memory.js,
+  // dreamingSource) without the guard seeing it. Only the daily note, which takes Adam's words, may
+  // be one; new lines anywhere else with such a name (an old-style inbox day file included) are
+  // refused. Removing lines stays allowed, so an old file can be emptied.
+  const promo = mem.filter((c) => (dreamingSource(c.rel) && !isDaily(c.rel) && (c.added ?? []).some((l) => !exempt(l)))
+    || (c.moveRel && dreamingSource(c.moveRel) && !isDaily(c.moveRel)));
+  if (promo.length) {
+    const names = [...new Set(promo.map((c) => (c.moveRel && dreamingSource(c.moveRel) ? c.moveRel : c.rel)))].join(", ");
+    return { verdict: "block", reason: `${names}: Dreaming copies files named like this into MEMORY.md without the guard's checks, so only the daily note memory/${day}.md may have such a name. ${fixInbox(day)}` };
   }
   // A memory path is named but no change could be read (an odd patch form): never allowed unseen.
   if (mem.length === 0) return memCard([state.tainted ? why(state) : "", `${tool} names a memory file, but the guard couldn't read what it changes.`], { shadow: false });
@@ -1080,24 +1090,24 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
 
   // R1 exception (memory fix 2, review 4): a memory flush (OpenClaw's run trigger "memory") may
   // append lines, tagged or not, to the daily note in a clean chat; after outside text, or when the
-  // daily note is full, only to the inbox (memory/inbox/<day>.md), entry-scanned.
+  // daily note is full, only to the inbox (memory/inbox/inbox-<day>.md), entry-scanned.
   const flush = (run?.trigger ?? ctx?.trigger) === "memory";
   const flushTainted = view.taintOf?.(key)?.tainted === true;
-  const inboxDay = (rel) => /^memory\/inbox\/\d{4}-\d{2}-\d{2}\.md$/.test(String(rel));
+  const inboxDay = isInboxDay;
   // Final round (review 2): after outside text a flush's inbox lines must say they came from
   // outside, so reading them back later (jorah_recent, tidy, Dreaming) never takes them for
   // Jorah's own notes.
   const obsTag = ` [src: observed · ${day}]`;
   const toInbox = flushTainted
-    ? `write it to memory/inbox/${day}.md instead, each line ending with "${obsTag}"`
-    : `write it to memory/inbox/${day}.md instead (the inbox takes a flush's lines, untagged too)`;
+    ? `write it to ${inboxFile(day)} instead, each line ending with "${obsTag}"`
+    : `write it to ${inboxFile(day)} instead (the inbox takes a flush's lines, untagged too)`;
 
   // R7: size caps after the write. Shrinking a file that is over its cap is always allowed.
   for (const c of mem) {
     const cap = capFor(c.rel);
     if (cap && c.after !== null && c.after > cap && (c.before === null || c.after > c.before)) {
       if (flush && isDaily(c.rel)) return { verdict: "block", reason: `${c.rel} would be ${c.after} characters, over its ${cap} cap: ${toInbox}.` };
-      return { verdict: "block", reason: `${c.rel} would be ${c.after} characters, over its ${cap} cap: tidy first (merge or remove old lines, or move them to memory/inbox/${day}.md), then add this.` };
+      return { verdict: "block", reason: `${c.rel} would be ${c.after} characters, over its ${cap} cap: tidy first (merge or remove old lines, or move them to ${inboxFile(day)}), then add this.` };
     }
   }
 

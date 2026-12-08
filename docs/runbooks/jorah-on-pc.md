@@ -1485,6 +1485,39 @@ and `policy.js` match `main` by SHA-256.
 - Undo: `deploy_reviewed.py deploy plugins/jorah-guard` from a checkout at `953f8fd`, then the same
   restart.
 
+## Self-learning installed in shadow; Dreaming safe with voice (2026-12-08)
+
+All on Adam's yes in chat. Steps: `docs/runbooks/self-learning.md`.
+
+- 13:20 CET, drift and snapshot: `scripts/pc/learning_metrics.py`, `learning_snapshot.py` and
+  `services/jorah-watchdog/drift.py` from `ff1e342`. First snapshot `S-20261208T132038Z` (3 files),
+  dry-run restore changed nothing, `~/.jorah-brain` mode 700. Drift: `applied: missing`,
+  `learned_drift: 1` (`workspace/LESSONS.md`, no applied row, expected until the promoter writes
+  `applied.jsonl`), `learned_info: 1` (a workshop folder).
+- About 14:22 CET, learning service: `services/jorah-learning`, `config/learning.json` (all three
+  layers `shadow`, gate budget $5), the prompt and units from `ff1e342`. Dry run `"status":"ok"`:
+  reflect day 2026-12-07, 0 sessions, 1 unreadable (an old `web_search` `tool_error` session from
+  before `conv`/reset anchors; fails closed, expected). Timer enabled; first run Wed 2026-12-09 about 03:34.
+- 15:12 CET, one Gateway restart for the deploy from `7c64656`: `plugins/jorah-guard` (`f450a16`
+  taint follows the conversation; `ab8964c`, `7c64656` memory rules); `workspace/AGENTS.md` and
+  `workspace/skills/memory-tidy/SKILL.md` copied live with `.pre-dreaming-voice` backups and recorded;
+  `workspace/templates/MEMORY.md` (no live copy, left alone); `config/permission-matrix.json`;
+  `scripts/pc/dreaming_voice_check.py`; the dreaming patches; `services/jorah-learning` (facts go to
+  `inbox-<day>.md`).
+- Dreaming config: `config/pc/dreaming-voice-safe.patch.json5`, dry run OK (4 updates),
+  `openclaw.json` backed up to `.pre-dreaming-voice`, applied. Dreaming on, deep gates
+  `minScore 0.65`, `minRecallCount 3`, `minUniqueQueries 2`; "Memory Dreaming Promotion" cron still listed.
+- After the restart: Gateway ready in 20 s, `jorah-guard: matrix loaded; state ok`, no AGENTS.md
+  truncation line. `dreaming_voice_check.py`: `verdict: ok`, 512 candidates, 13 spoken, 0 spoken with
+  user queries, 0 promoted, no promotable files besides the daily note. 0 `stale-marks` rows (Main was
+  already reset after the 06:47 `fbae8ba` deploy). Evidence: `docs/evidence/learning/L4/dreaming-voice-2026-12-08.md`.
+- Mac HUD redesign (`4fa1770`): installed by Adam 2026-12-08 with `hud-swap.sh`, test open. Previous
+  app kept as `~/Applications/Jorah HUD (previous).app`.
+- Undo: timer `systemctl disable --now jorah-learning.timer`; Dreaming phases
+  `openclaw --profile jorah config unset plugins.entries.memory-core.config.dreaming.phases` (or restore
+  `openclaw.json.pre-dreaming-voice`), then a restart; rules files from their `.pre-dreaming-voice`
+  backups, then `deploy_reviewed.py record-live`.
+
 ## Still open
 
 - Boot with nobody signed in: `openclaw-gateway.service` is enabled and the Windows task "Jorah WSL" keeps the distro up. A BIOS restart on 2026-11-07 brought the Gateway and voice back on their own [measured]; the full reboot test with the Mac closed is still owed.

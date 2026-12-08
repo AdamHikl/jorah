@@ -1,8 +1,8 @@
 # 15. Self-learning: Jorah learns from his sessions and mistakes
 
-**Status, 2026-12-05: all five workstreams (L1 to L5) built in source and unit tests on `main`.
-An end-to-end integration test across all five passes (`b1b8173`). Nothing is installed on the PC or
-live.** Integration evidence: `docs/evidence/learning/integration/`. Section 6 is the live status, section 7 the decisions waiting
+**Status, 2026-12-08: L1 to L4 installed on the PC and live in `shadow` from the first nightly run
+(Wed 2026-12-09, about 03:34). L5 not installed. `auto` still waits for two weeks of `shadow`.**
+Built 2026-12-05 in source and unit tests; an end-to-end integration test across all five passes (`b1b8173`). Integration evidence: `docs/evidence/learning/integration/`. Section 6 is the live status, section 7 the decisions waiting
 for Adam, and `docs/runbooks/self-learning.md` his steps in order. Decision record: ADR 0020. Shared
 formats: `docs/contracts/jorah-learning-v1.md`.
 
@@ -114,26 +114,28 @@ proposed (fails closed, Adam's call); undoing a fact leaves an empty inbox day f
 
 | ID | Source | Tests | Install on PC | Live (shadow) | Live (auto) |
 |---|---|---|---|---|---|
-| L1 | done, `106a3c8` | 643 guard (19 new) + 8 metrics pass; integration pass | waits for Adam: guard deploy, one Gateway restart | waits for Adam: needs L3 timer | waits for Adam, after two weeks of shadow |
-| L2 | done, `34e60cd` | 42 pass (fake agent): 15 safety, 10 routing cases; integration pass | waits for Adam: grader user and store, eval key, per-run cap | waits for Adam: first safety run | waits for Adam |
-| L3 | done, `3ee631a` | 60 pass (fake backend); integration pass | waits for Adam: deploy, dry run, nightly timer | waits for Adam: timer ships in `shadow` | waits for Adam: `config/learning.json` edit per layer |
-| L4 | done, `98eba03` | 111 snapshot + 129 drift pass; integration pass | waits for Adam: snapshot tool and drift deploy, `dreaming-safe`, embeddings patch | waits for Adam | n/a |
+| L1 | done, `106a3c8` | 643 guard (19 new) + 8 metrics pass; integration pass | done 2026-12-08 (guard from `7c64656`, metrics) | from the first nightly run, 2026-12-09 | waits for Adam, after two weeks of shadow |
+| L2 | done, `34e60cd` | 42 pass (fake agent): 15 safety, 10 routing cases; integration pass | budget $5 decided; grader user and eval key wait for Adam | waits for Adam: first safety run | waits for Adam |
+| L3 | done, `3ee631a` | 60 pass (fake backend); integration pass | done 2026-12-08: deploy, dry run `ok`, timer enabled | from the first nightly run, 2026-12-09 03:34 | waits for Adam: `config/learning.json` edit per layer |
+| L4 | done, `98eba03` | 111 snapshot + 129 drift pass; integration pass | done 2026-12-08: snapshot, drift, Dreaming safe with voice; embeddings patch open (optional) | live 2026-12-08 | n/a |
 | L5 | done, `050d5e5` | 26 pass (fake gate); integration pass | not planned before L2 is live | – | – |
 
 ## 7. Adam's decisions
 
 Asked again at the end of the build, with previews. Steps for each: `docs/runbooks/self-learning.md`.
 
-1. Install the guard update (L1) and the drift update (L4).
-2. Create the grader user and paste the eval lane's API key (L2, `05` §7.6 step 1).
+1. Install the guard update (L1) and the drift update (L4). **Done 2026-12-08.**
+2. Create the grader user and paste the eval lane's API key (L2, `05` §7.6 step 1). Still Adam's.
 3. **Per-run eval budget cap.** Code default: $5 per gate run; `05` §7.2 says a full run stops at $25.
    Adam names the cap (for example $5 per gate run, $25 per full run, one full run a month). A cap hit
-   gives `partial`, never a pass.
+   gives `partial`, never a pass. **Decided 2026-12-08: $5 per gate run.**
 4. Install the nightly learning timer in `shadow` (L3). This replaces the "not now" of 2026-11-08
-   (`05` §7.9) only on his yes.
+   (`05` §7.9) only on his yes. **Done 2026-12-08**: timer enabled, all layers `shadow`.
 5. Apply the Dreaming fix and decide on `dreaming-safe` (L4, `13` §9.2). L4 found the cause of 0
    promotions: candidates never collect recalls because Jorah rarely calls `memory_search` and
-   keyword search rarely hits (`docs/evidence/learning/L4/dreaming.md`).
+   keyword search rarely hits (`docs/evidence/learning/L4/dreaming.md`). **Decided and applied
+   2026-12-08: "Dreaming on, safe with voice"** (`dreaming-voice-safe`, not `dreaming-safe`;
+   `docs/evidence/learning/L4/dreaming-voice-2026-12-08.md`).
 6. **OpenClaw workshop autonomous mode.** `skills.workshop.autonomous.mode` is `auto` live, so
    OpenClaw's own workshop also writes `workshop-skills/`. Recommendation: set it to `manual`, so the
    promoter and Adam's approved applications are the only skill writers. Otherwise accept that drift
@@ -145,7 +147,7 @@ Asked again at the end of the build, with previews. Steps for each: `docs/runboo
 9. **`lessons` in `auto` needs a regression case first.** An empty regression suite gives `unknown`,
    so `lessons` can't apply until at least one approved private regression case and its grader exist.
 10. After two weeks of `shadow`: which layers move to `auto`.
-11. Guard taint marks across resets (found 2026-12-07): drop a parent's taint marks for `deep` children that finished before a reset, so a new Main conversation starts clean. Until then nothing from Main auto-applies. A guard security change, built only on Adam's yes. **Built 2026-12-08 on Adam's yes (on top of `fbae8ba`, live 2026-12-08), see evidence** (`docs/evidence/learning/integration/tests.md`, "Taint marks across resets (2026-12-08)").
+11. Guard taint marks across resets (found 2026-12-07): drop a parent's taint marks for `deep` children that finished before a reset, so a new Main conversation starts clean. Until then nothing from Main auto-applies. A guard security change, built only on Adam's yes. **Built 2026-12-08 on Adam's yes (on top of `fbae8ba`), live since the 15:12 CET restart of 2026-12-08, see evidence** (`docs/evidence/learning/integration/tests.md`, "Taint marks across resets (2026-12-08)").
 
 ## 8. Not in scope
 

@@ -11,8 +11,8 @@ layer sessions in one order.
 |---|---|
 | Source | Done on `main`: L5 `050d5e5`, L1 `106a3c8`, L2 `34e60cd`, L3 `3ee631a`, L4 `98eba03` |
 | Unit tests | Pass (`just check` green on `b1b8173`). Counts per layer: plan 15 §6. Integration pass: done, 3 end-to-end tests (`docs/evidence/learning/integration/`) |
-| Install on the PC | Not done. Nothing deployed to `/opt/jorah`, no config applied |
-| Live in `shadow` | Not started. No timer exists |
+| Install on the PC | Done 2026-12-08: steps 1, 2, 4 and 5.1. Open: 3, 5.2 |
+| Live in `shadow` | From the first nightly run, Wed 2026-12-09 about 03:34 |
 | Live in `auto` | Not started. Every layer in `config/learning.json` is `shadow` |
 
 Every step below waits for Adam's yes, in the session that holds the live Gateway. Commands with a
@@ -38,7 +38,7 @@ Guard part done: signal logging went live on 2026-12-06 20:45, and the guard was
 `7394fa0` (taint per conversation, `reset` rows with archive anchors, no `tool_error` for expired
 cards) on 2026-12-07 19:53 CET, with `AGENTS.md` and the empty `LESSONS.md` template copied to the
 live workspace (`LESSONS.md` is not in the deploy manifest; the drift tools below will watch it).
-Still to do in this step: the drift and snapshot tools.
+Drift and snapshot tools deployed 2026-12-08 13:20 CET (`ff1e342`). **Step 1 done 2026-12-08.**
 
 What it does: the guard writes signals (corrections, undo, card outcomes, tool errors,
 taint) and answers `/jorah-learned`, `/jorah-unlearn`, `/jorah-learn-mode`. The drift check learns
@@ -71,6 +71,10 @@ After the restart, check: send one message in Main, press "+", send another. In 
 Detail: `docs/evidence/learning/L1/adam-steps.md` steps 1-2, `L4/adam-steps.md` step 1.
 
 ### 2. State and snapshot folders, first snapshot (L3, L4)
+
+**Done 2026-12-08:** first snapshot `S-20261208T132038Z` (3 files), dry-run restore changed nothing,
+`~/.jorah-brain` mode 700. Drift: `applied: missing`, `learned_drift: 1` (`LESSONS.md`, no applied row,
+expected until the promoter writes `applied.jsonl`), `learned_info: 1` (a workshop folder).
 
 What it does: creates the loop's state folder and takes the first snapshot of the files the loop may
 change, proving restore works on the PC.
@@ -137,12 +141,17 @@ Detail: `docs/evidence/learning/L2/adam-steps.md`.
 
 ### 4. Nightly learning timer in `shadow` (L3)
 
+**Done 2026-12-08 about 14:22 CET** (`ff1e342`, all layers `shadow`, gate budget $5). Dry run:
+`"status":"ok"`, reflect day 2026-12-07, 0 sessions, 1 unreadable (an old `web_search` `tool_error`
+session from before `conv`/reset anchors; failing closed is expected). Timer enabled, first run
+Wed 2026-12-09 about 03:34.
+
 What it does: every night at 03:30 the loop reads that day's untainted `main` sessions with a
 signal, proposes lesson changes and logs what it would apply. In `shadow` it changes no rules or
 memory file.
 
-1. Read-only check, PC shell as jorah: `openclaw --profile jorah sessions tail --help` takes
-   `--agent`, `--session-key`, `--tail`; `openclaw --profile jorah agent --help | grep -n -- "--message"`
+1. Read-only check, PC shell as jorah: the reader uses `openclaw --profile jorah gateway call chat.history`
+   (not `sessions tail`); it works live (2026-12-08); `openclaw --profile jorah agent --help | grep -n -- "--message"`
    shows `--message-file`. If either differs, stop and tell a build session.
 2. Deploy, from the Mac:
 
@@ -197,7 +206,9 @@ What it does: memory promotion works, and can't promote outside text. Cause of 0
 candidates never collect recalls, because Jorah rarely calls `memory_search` and keyword search
 rarely hits (`docs/evidence/learning/L4/dreaming.md`).
 
-1. **Decide `dreaming-safe`.** L4 recommends Dreaming off until voice has its own session key.
+1. **Done 2026-12-08, replaced by `dreaming-voice-safe`** (Dreaming on, safe with voice):
+   `docs/evidence/learning/L4/dreaming-voice-2026-12-08.md` and `jorah-on-pc.md`. The old text below is kept for reference.
+   **Decide `dreaming-safe`.** L4 recommends Dreaming off until voice has its own session key.
    On yes: `deploy_reviewed.py deploy config/pc/dreaming-safe.patch.json5`, then in a PC shell as
    jorah `openclaw --profile jorah config patch --file /opt/jorah/config/pc/dreaming-safe.patch.json5 --dry-run`.
    Expected: "Dry run successful", one update. Apply without `--dry-run`, restart the Gateway.

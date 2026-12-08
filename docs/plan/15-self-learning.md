@@ -145,7 +145,7 @@ Asked again at the end of the build, with previews. Steps for each: `docs/runboo
 9. **`lessons` in `auto` needs a regression case first.** An empty regression suite gives `unknown`,
    so `lessons` can't apply until at least one approved private regression case and its grader exist.
 10. After two weeks of `shadow`: which layers move to `auto`.
-11. Guard taint marks across resets (found 2026-12-07): drop a parent's taint marks for `deep` children that finished before a reset, so a new Main conversation starts clean. Until then nothing from Main auto-applies. A guard security change, built only on Adam's yes.
+11. Guard taint marks across resets (found 2026-12-07): drop a parent's taint marks for `deep` children that finished before a reset, so a new Main conversation starts clean. Until then nothing from Main auto-applies. A guard security change, built only on Adam's yes. **Built 2026-12-08 on Adam's yes (on top of `fbae8ba`, live 2026-12-08), see evidence** (`docs/evidence/learning/integration/tests.md`, "Taint marks across resets (2026-12-08)").
 
 ## 8. Not in scope
 

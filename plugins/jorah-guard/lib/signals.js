@@ -156,6 +156,12 @@ export class ConvBook {
     return conv;
   }
 
+  /** When this key's current conversation started (ms), or null when the book doesn't know it. */
+  startOf(key) {
+    const t = Date.parse(this.map.get(key)?.conv ?? "");
+    return Number.isFinite(t) ? t : null;
+  }
+
   /** A reset of this key: the conversation that ended (null when unknown), and the next one starts. */
   reset(key, sid) {
     if (typeof key !== "string" || !ID.test(key)) return { ended: null, next: null };

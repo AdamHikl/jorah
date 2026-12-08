@@ -239,3 +239,48 @@ commit).
 - Rows written before the redeploy have no `conv`: they stay tainted for their day and never
   auto-apply. Main also reads as tainted after resets until the stale `cleanChildren` mark (item 1)
   is dealt with.
+
+## Taint marks across resets (2026-12-08)
+
+Plan 15 §7 item 11, on Adam's yes of 2026-12-08. Tier reached: **source and tests**; nothing
+deployed. Builds on `fbae8ba` (live 2026-12-08 06:47 CET), which already ended every clean-child
+mark of a parent at `before_reset` and dropped the parent's own record there.
+
+- Cause: `GuardState.taintedChildOf` (`plugins/jorah-guard/lib/state.js` ~90) counts every
+  unended `cleanChildren` mark whose `parentSession` is the parent's current sessionId, and
+  OpenClaw keeps the sessionId across `/new`, `/reset` and `sessions.reset`. Before `fbae8ba` a
+  mark lived until a new sessionId, so the 2026-12-04 `deep` mark tainted every new Main
+  conversation. `fbae8ba` ended marks at each reset, including those of children still running,
+  whose result may still arrive in the new conversation, and it left marks that no reset has met
+  since (the PC's 12-04 mark until Main's next reset).
+- Fix (Adam's ruling): taint belongs to the conversation. A reset ends the parent's own record (as
+  before) and the marks of children that finished before it. "Finished" is OpenClaw's
+  `subagent_ended` for the child's key (2026.11.6 hook reference: `targetSessionKey` is the
+  child's key), recorded as `done` in `taint.json`; a child the guard never saw end counts as
+  finished 24 h after it was asked (`CHILD_RUN_CAP_MS`), so a lost hook can't taint Main for good.
+  A child woken again (`before_agent_run` for its key) is running again. A child still running
+  keeps its mark, so the next conversation is tainted from when the child reads outside text to
+  that conversation's end (its result is in that conversation's context); the first reset after
+  the child ended clears it. A new sessionId (daily or idle reset) carries a running child's mark
+  into the new session the same way (before: it was dropped by the session check, a leak).
+- Startup: on each load the guard ends marks of children that finished before their parent's
+  current conversation started (`conversations.json` beside `signals.jsonl`); an unknown
+  conversation ends nothing. Idempotent; one `decisions.jsonl` row `verdict:"stale-marks"` with a
+  count, no ids, only when it ended any. A mark is ended (kept, `ended` set), never deleted, so
+  the child is still judged by its own record.
+- Unchanged: what counts as tainted inside a conversation; marks of other sessions; children
+  asked after a reset.
+- Tests (`plugins/jorah-guard/test/reset-taint.test.js`, through the plugin's hooks and the turn
+  row's `taint`): a tainted child that finished, then a reset: clean; still running at the reset:
+  tainted, and still after it ends, clean after the next reset; a child woken again counts as
+  running; outside text in conversation 1, a reset: conversation 2 clean; restart mid-conversation
+  keeps its taint (own read, and a child that ran across the reset); another session's marks
+  untouched by a reset and by the startup clean-up; a new sessionId carries a running child's
+  mark; the startup clean-up (the 12-04-style mark and a `done` one ended, a current one and
+  another chat's kept, one log line, `ended 2 ...`, no ids, nothing on a second load). Updated for
+  the ruling: `guard.test.js` (before_reset ends a clean child's mark), `rooms.test.js` (two room
+  tests), `launder.test.js` (a new session starts clean once deep has ended). jorah-learning and
+  the integration test need no change: they read `taint` from rows.
+- Counts: guard node tests 672, all passing.
+- Unverified until deployed: that `subagent_ended` fires on the PC for `deep` children with
+  `targetSessionKey` equal to the spawn's `childSessionKey`; without it the 24 h cap applies.

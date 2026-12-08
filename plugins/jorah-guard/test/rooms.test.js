@@ -146,7 +146,9 @@ test("(a) a deep room's outside read or coding job marks main for main's current
   assert.match(t.source, /^worker result/);
   // So main's own next coding job (any project) now needs a card.
   assert.equal(run("sessions_spawn", JOB("partaci"), MAIN).verdict, "confirm");
-  // /new or the daily reset gives main a new session: the old room no longer marks it.
+  // /new or the daily reset gives main a new session: the old room, once its run ended, no longer
+  // marks it (plan 15 §7 item 11: a room still running would).
+  state.childEnded(DEEP_ARM.sessionKey);
   state.enter(MAIN.sessionKey, "main-session-2");
   assert.equal(tainted(state, MAIN.sessionKey), false);
   assert.equal(tainted(state, DEEP_ARM.sessionKey), true, "the room keeps its own mark");
@@ -158,6 +160,7 @@ test("(a) /new or the HUD's \"+\" (same sessionId, before_reset) ends the room's
   spawnDeepRoom(DEEP_ARM);
   run("sessions_spawn", JOB("arm"), DEEP_ARM);
   assert.match(state.taintOf(MAIN.sessionKey)?.source ?? "", /^worker result/);
+  state.childEnded(DEEP_ARM.sessionKey);
   state.reset(MAIN.sessionKey);
   assert.equal(tainted(state, MAIN.sessionKey), false);
   assert.equal(state.cleanChild(DEEP_ARM.sessionKey), true, "the room is still judged by its own record");

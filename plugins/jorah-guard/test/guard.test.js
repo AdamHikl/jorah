@@ -518,6 +518,8 @@ test("before_reset ends a clean child's mark: its worker result no longer marks 
   assert.equal(p.call("before_tool_call", { toolName: "web_fetch", params: { url: "https://wttr.in/Bratislava" } }, s1), undefined);
   p.call("before_tool_call", { toolName: "web_fetch", params: { url: "https://evil.example/yt" } }, DEEP);
   assert.equal(p.call("before_tool_call", { toolName: "web_fetch", params: { url: CANARY } }, s1).block, true);
+  // The child ends (plan 15 §7 item 11: one still running would keep marking main).
+  p.call("subagent_ended", { targetSessionKey: DEEP.sessionKey, targetKind: "subagent", outcome: "ok" }, {});
   // The HUD's "+": same sessionId, before_reset. Main starts clean; the child keeps its own mark.
   p.call("before_reset", { reason: "new" }, s1);
   const memo = { toolName: "edit", params: { path: "memory/inbox/2026-12-06.md", edits: [{ newText: "the plant was watered [src: observed · 2026-12-06]" }] } };

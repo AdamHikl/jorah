@@ -260,6 +260,15 @@ export default {
     const log = (entry) => {
       try { audit.write({ ...entry, reason: redact(entry.reason) }); } catch (e) { api.logger.warn(`jorah-guard: audit write failed: ${e?.message}`); }
     };
+    // Plan 15 §7 item 11: marks of clean children that finished before their parent's current
+    // conversation started no longer count for it (they answered into an earlier one). Once per
+    // load; a second load finds nothing. One log line, a count and no ids.
+    try {
+      const n = state.endStaleMarks((k) => convs.startOf(k));
+      if (n > 0) log({ tool: "startup", verdict: "stale-marks", reason: `ended ${n} clean-child mark(s) from earlier conversations` });
+    } catch (e) {
+      api.logger.warn(`jorah-guard: stale marks: ${e?.message}`);
+    }
     // memory-writes.jsonl (memory contract R9): one row per memory line written, never its text.
     const memoryLog = join(stateDir, "memory-writes.jsonl");
     const logMemory = (rows, entry, verifiedBy) => {
@@ -842,6 +851,7 @@ export default {
         const r = agentRunRequester(event, ctx);
         rememberRun(ctx?.runId, r);
         state.enter(key, ctx?.sessionId ?? event?.sessionId);
+        state.childRunning(key);
         noteSessionId(key, ctx?.sessionId ?? event?.sessionId);
         // The line as sent (before_prompt_build) when there is one, else the hook's prompt.
         const composed = promptText(event?.prompt);
@@ -906,6 +916,17 @@ export default {
         }
       } catch (e) {
         api.logger.warn(`jorah-guard: before_reset: ${e?.message}`);
+      }
+      return undefined;
+    });
+
+    // A child run ended (OpenClaw's subagent_ended: targetSessionKey is the child's key). A clean
+    // child's mark then ends at its parent's next reset; until then it still counts (item 11).
+    api.on("subagent_ended", (event) => {
+      try {
+        state.childEnded(event?.targetSessionKey);
+      } catch (e) {
+        api.logger.warn(`jorah-guard: subagent_ended: ${e?.message}`);
       }
       return undefined;
     });

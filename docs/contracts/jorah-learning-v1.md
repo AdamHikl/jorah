@@ -266,6 +266,13 @@ same `session` and `conv`; its taint is the union of their `taint` (plus `spoken
   conversation with `conv` also takes the taint of its session's conv-less rows on the days it has
   rows (the day L1 starts writing `conv`).
 - A cited turn with no signal row of the cited kind is `tainted_source`.
+- L1's `outside_text` follows the conversation too (2026-12-08, plan 15 §7 item 11): a reset ends
+  the parent's own taint and the marks of clean `deep` children that finished before it
+  (OpenClaw's `subagent_ended`, or 24 h after the spawn when the guard never saw the end). A child
+  still running at the reset keeps marking the next conversation, which then stays tainted for its
+  whole span. On load the guard ends marks of children that finished before their parent's current
+  conversation started (`conversations.json`), once, logging only a count. What counts as tainted
+  inside a conversation is unchanged.
 
 ### Session reader (L3), reset archives
 

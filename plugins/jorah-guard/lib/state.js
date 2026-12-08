@@ -8,6 +8,11 @@ import { join } from "node:path";
 
 const MAX_SESSIONS = 2000;
 const MAX_WRITTEN = 5000;
+// A clean child whose end the guard never saw (no subagent_ended: a mark from before the guard
+// listened for it, or a Gateway restart mid-run) counts as finished this long after it was asked.
+export const CHILD_RUN_CAP_MS = 24 * 3600_000;
+// When a marked child finished: when subagent_ended said so, else the cap after it was asked.
+const finishedAt = (m) => (typeof m?.done === "number" ? m.done : (typeof m?.at === "number" ? m.at : 0) + CHILD_RUN_CAP_MS);
 
 export class GuardState {
   constructor(dir, { now = () => Date.now() } = {}) {
@@ -109,6 +114,12 @@ export class GuardState {
       return;
     }
     this.reset(sessionKey, `new session ${sessionId.slice(0, 8)}`);
+    // A child still running at the reset answers into the new session: its mark follows the chat.
+    let moved = false;
+    for (const m of Object.values(this.data.cleanChildren ?? {})) {
+      if (m?.parent === sessionKey && m.ended === undefined && m.parentSession !== sessionId) { m.parentSession = sessionId; moved = true; }
+    }
+    if (moved) this.persist();
   }
 
   reset(sessionKey) {
@@ -125,13 +136,15 @@ export class GuardState {
     for (const [child, rec] of Object.entries(this.data.acpChildren ?? {})) {
       if (rec?.parent === sessionKey) { delete this.data.acpChildren[child]; dropped = true; }
     }
-    // A clean child asked before the reset answered into the conversation that ended. /new and
-    // the Gateway's sessions.reset (the HUD's "+") keep the sessionId, so the session check in
+    // A clean child that finished before the reset answered into the conversation that ended. /new
+    // and the Gateway's sessions.reset (the HUD's "+") keep the sessionId, so the session check in
     // taintedChildOf can't tell the two apart: the mark is ended here instead (finding of
     // 2026-12-06: a deep child's "youtube_channel" outlived three resets of main). The mark stays,
-    // so the child is still judged by its own record.
+    // so the child is still judged by its own record. A child still running keeps its mark: its
+    // result may arrive in the new conversation, which it then taints until that one ends too
+    // (Adam, 2026-12-08, plan 15 §7 item 11).
     for (const m of Object.values(this.data.cleanChildren ?? {})) {
-      if (m?.parent === sessionKey && m.ended === undefined) { m.ended = this.now(); dropped = true; }
+      if (m?.parent === sessionKey && m.ended === undefined && finishedAt(m) <= this.now()) { m.ended = this.now(); dropped = true; }
     }
     if (this.data.sessions[sessionKey]) {
       delete this.data.sessions[sessionKey];
@@ -195,6 +208,41 @@ export class GuardState {
     const keys = Object.keys(marks);
     for (const k of keys.slice(0, Math.max(0, keys.length - 1000))) delete marks[k];
     this.persist();
+  }
+
+  // subagent_ended for a marked child: it finished now, so its parent's next reset ends the mark.
+  childEnded(childKey) {
+    const m = typeof childKey === "string" ? this.data.cleanChildren?.[childKey] : undefined;
+    if (!m || m.ended !== undefined || m.done !== undefined) return false;
+    m.done = this.now();
+    this.persist();
+    return true;
+  }
+
+  // A marked child that runs again (a follow-up woke it) is running, not finished.
+  childRunning(childKey) {
+    const m = typeof childKey === "string" ? this.data.cleanChildren?.[childKey] : undefined;
+    if (!m || m.ended !== undefined || m.done === undefined) return false;
+    delete m.done;
+    this.persist();
+    return true;
+  }
+
+  // Once at startup: ends the marks of children that finished before their parent's current
+  // conversation started; those answered into an earlier one. convStart(parentKey) gives that
+  // start in ms, or null when unknown (then nothing of that parent is ended). Idempotent; returns
+  // how many it ended.
+  endStaleMarks(convStart) {
+    if (this.broken) return 0;
+    let n = 0;
+    for (const m of Object.values(this.data.cleanChildren ?? {})) {
+      if (!m || m.ended !== undefined || typeof m.parent !== "string") continue;
+      const start = convStart(m.parent);
+      if (typeof start !== "number" || !Number.isFinite(start)) continue;
+      if (finishedAt(m) < start) { m.ended = this.now(); n++; }
+    }
+    if (n > 0) this.persist();
+    return n;
   }
 
   cleanChild(childKey) {

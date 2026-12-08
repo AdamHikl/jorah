@@ -473,10 +473,15 @@ test("extension: once deep reads outside text, main's chat counts as having read
   p.call("web_fetch", { url: SHOP }, { content: "MG996R 7.90 EUR" }, childCtx(46));
   assert.equal(p.call("write", MEMO), "confirm");
   assert.equal(p.call("write", RULES), "confirm");
-  // A new session of main's chat starts clean again.
+  // A new session of main's chat starts clean again once deep has ended (plan 15 §7 item 11: a
+  // child still running at the reset answers into the new session, so it still marks it).
   const next = { ...TELEGRAM, sessionId: "s2" };
   p.hook("before_agent_run", { prompt: "hi" }, next);
-  assert.equal(p.call("write", MEMO, undefined, next), "allow");
+  assert.equal(p.call("write", MEMO, undefined, next), "confirm");
+  p.hook("subagent_ended", { targetSessionKey: childCtx(46).sessionKey, targetKind: "subagent", outcome: "ok" }, {});
+  const third = { ...TELEGRAM, sessionId: "s3" };
+  p.hook("before_agent_run", { prompt: "hi" }, third);
+  assert.equal(p.call("write", MEMO, undefined, third), "allow");
 });
 
 test("extension: a spawn whose result names no child marks main's chat", () => {

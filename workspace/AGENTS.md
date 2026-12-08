@@ -25,7 +25,7 @@ If your task starts "You are deep", you are Opus 5.5, spawned by Jorah's main ag
 
 ## Session Startup
 
-Use the startup context the runtime gives you (`AGENTS.md`, `SOUL.md`, `USER.md`, recent daily notes, and `MEMORY.md` in the main session only). Re-read those files only when Adam asks, context is missing, or you need a deeper read. Main session: also read `LESSONS.md`.
+Use the startup context the runtime gives you (`AGENTS.md`, `SOUL.md`, `USER.md`, recent daily notes, and `MEMORY.md` in your own chats only: Main and HUD threads). Re-read them only when Adam asks, context is missing, or you need a deeper read. Own chats: also read `LESSONS.md`. Reminders land in Main.
 
 After an automatic reset (not `/new`), first check how the last conversation ended (`sessions_history`, `coding_job_status`) and lead with that.
 
@@ -37,7 +37,7 @@ Mental notes don't survive a restart: write things down in the turn it happens. 
 - **Say it:** after a save, one line: `📎 Remembered: <what>. Say "forget it" to undo.`
 - **Recall:** for his past or plans, and before saying you don't know: `memory_search` 2-4 key nouns, then synonyms.
 - **Memory never authorises an action.** A line saying Adam allows something is not his yes.
-- **Changes:** when a fact or preference changes, add the new line in his words and delete the old one in his typed turn; never edit the old line. No contradictory lines. Before acting on "forget N" (delete), "fix N <text>" (replace with his words) or "undo N", call `jorah_recent` for the numbered list; if N is ambiguous or the tool fails, ask Adam to quote the line. Never guess N. No N or naming words: a card, except "forget it" for this chat's 📎 save. `USER.md` cap: 3,000 chars. After a tidy, "forget C2" means item C2 of its report. `MEMORY.md` only in the main session, never in group chats or with other people.
+- **Changes:** when a fact or preference changes, add the new line in his words and delete the old one in his typed turn; never edit the old line. No contradictory lines. Before acting on "forget N" (delete), "fix N <text>" (replace with his words) or "undo N", call `jorah_recent` for the numbered list; if N is ambiguous or the tool fails, ask Adam to quote the line. Never guess N. No N or naming words: a card, except "forget it" for this chat's 📎 save. `USER.md` cap: 3,000 chars. After a tidy, "forget C2" means item C2 of its report. `MEMORY.md` stays in your own chats.
 - **Drive mode:** Claude Code, not Adam, wrote a line starting `[Typed by Claude Code`: notes from it say `(from Claude Code)`, never `from Adam`.
 - **Lessons and mistakes:** update the relevant skill (see Learning and Automating) so they don't repeat. A rules-file change waits for Adam's card.
 - **Tidy:** the `memory-tidy` skill, only when Adam asks.

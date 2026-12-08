@@ -72,18 +72,31 @@ export function classify(matrix, tool) {
 // turns get voice checks and wording (run.voice or run.hud === "spoken"); drive turns keep every
 // card; other webchat turns keep them too (WEBCHAT). Any other channel is not Adam's own chat.
 // settings.hudTypingIsAdam === false turns the HUD rule off (cards for all webchat, as before).
-// HUD typing counts only in the main agent's clean chat (settings.cleanSessionKeys, run.sessionKey
+// HUD typing counts only in the main agent's own chats (settings.cleanSessionKeys, or a HUD thread
+// agent:main:hud:<uuid> since ADR 0021, 2026-12-08: a thread counts exactly like Main; run.sessionKey
 // and run.agentId) or in a project room's own chat (agent:<room>:main run by agent <room>,
-// settings.rooms, issue #37), where Adam types; OpenClaw's own webchat runs elsewhere (a HUD "+"
-// chat, a skill review, a child of a room) don't count. A child session (run.child: a subagent, or a session the guard saw
+// settings.rooms, issue #37), where Adam types; OpenClaw's own webchat runs elsewhere (an old
+// dashboard chat, a skill review, a child of a thread or a room) don't count. A child session (run.child: a subagent, or a session the guard saw
 // spawned) is never typing on any channel: its prompt is a brief another run wrote, and OpenClaw
 // copies the parent's owner flag and channel onto it (subagent-spawn, 2026.11.6).
 export const HTTP_RUN_ID = /^(chatcmpl|resp)_/;
 
-// Adam's own chat: main's clean keys, or a project room's own key (never through cleanSessionKeys).
-function ownChat(settings, agentId, sessionKey) {
+// A HUD thread (ADR 0021): agent:main:hud:<lower-case RFC 4122 UUID>, anchored, so a child
+// (agent:main:hud:<uuid>:subagent:...) never matches.
+const HUD_THREAD = /^agent:main:hud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const isHudThreadKey = (key) => typeof key === "string" && HUD_THREAD.test(key);
+
+// Main's own clean chat: one of settings.cleanSessionKeys, or a HUD thread unless
+// settings.hudThreads === false, and only when run by agent main.
+export function ownMainChat(settings, agentId, sessionKey) {
+  if ((agentId ?? "main") !== "main" || typeof sessionKey !== "string") return false;
   const keys = settings?.cleanSessionKeys ?? ["agent:main:main"];
-  return (keys.includes(sessionKey) && (agentId ?? "main") === "main") || isRoomChat(settings, agentId, sessionKey);
+  return keys.includes(sessionKey) || (settings?.hudThreads !== false && isHudThreadKey(sessionKey));
+}
+
+// Adam's own chat: main's own chats, or a project room's own key (never through cleanSessionKeys).
+function ownChat(settings, agentId, sessionKey) {
+  return ownMainChat(settings, agentId, sessionKey) || isRoomChat(settings, agentId, sessionKey);
 }
 
 export function typedByOwner(r, run = {}, settings = {}) {
@@ -208,7 +221,7 @@ export function jobKind({ ctx = {}, run = {}, settings = {}, matrix = {} }) {
   const key = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
   if (ACP_SESSION.test(key)) return "coding-job";
   const agent = ctx.agentId ?? "main";
-  if (agent === "main" && (settings.cleanSessionKeys ?? ["agent:main:main"]).includes(key)) return "chat";
+  if (ownMainChat(settings, agent, key)) return "chat";
   if (isRoomChat(settings, agent, key)) return "room-chat";
   return agentJobKind(agent);
 }

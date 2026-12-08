@@ -5,6 +5,9 @@
 side is a pure verifier that nothing calls yet; wiring it is a separate session. Nothing is
 installed, no key exists, and nothing ran on the PC.
 
+Amended by ADR 0021 (2026-12-08): "`agent:main:main` only" below extends to HUD threads
+(`agent:main:hud:<uuid>`) when the signed line goes live.
+
 **Question:** ADR 0011 lets typing in the paired Mac HUD count as Adam's clean chat on a weaker
 anchor than the sending device's id (a waived gate). Rule R1 asks for a stronger one: the HUD signs
 each line Adam types with a key only the HUD holds, and the guard checks the signature. The model

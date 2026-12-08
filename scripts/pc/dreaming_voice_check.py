@@ -31,6 +31,8 @@ DAILY = re.compile(r"^memory/\d{4}-\d{2}-\d{2}\.md$")
 CORPUS = re.compile(r"^memory/\.dreams/session-corpus/\d{4}-\d{2}-\d{2}\.(?:md|txt)$")
 CORPUS_LINE = re.compile(r"^\[[^\]#]*?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})#L\d+\]\s*(User|Assistant):")
 VOICE_KEYS = ("agent:main:voice-warmup", "agent:main:voice-probe")
+# A HUD thread (ADR 0021): Adam's own chat, counted like main but on its own line.
+HUD_THREAD = re.compile(r"agent:main:hud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 def ro(path):
@@ -57,6 +59,8 @@ def session_class(key):
         return key.rsplit(":", 1)[1]
     if key == "agent:main:main":
         return "main"
+    if HUD_THREAD.fullmatch(key):
+        return "hud"
     if ":dashboard:" in key:
         return "dashboard"
     return "other"

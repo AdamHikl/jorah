@@ -3,6 +3,9 @@
 **Status:** proposed on 2026-11-22 (issue #22, part 2). Decided by Adam on 2026-11-26: option B,
 on a weaker anchor than the device id (a waived gate, below). Built on `claude/hud-drive`.
 
+Amended by ADR 0021 (2026-12-08): a HUD thread `agent:main:hud:<uuid>` counts like Main; the "+"
+chat rule below now covers only other webchat keys (old dashboard chats).
+
 **Question:** jorah-guard treated typing in the Mac HUD (`webchat`) like voice: every guarded call
 gets a card, even in a chat that has read nothing from outside (`plugins/jorah-guard/lib/policy.js`,
 `typedByOwner` and `sessionState`). Telegram typing with Adam's sender id is "clean" until the chat

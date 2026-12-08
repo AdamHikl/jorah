@@ -17,6 +17,7 @@ enum ShelfTarget: Hashable {
     case room(String)
     case session(String)
     case past(String)
+    case thread(String)
 }
 
 /// The sidebar's state (2026-12-07): the list of Main conversations, what is unread, Main's jobs,
@@ -55,7 +56,17 @@ final class ConversationShelf {
     private(set) var mainJobsAsOf: Date?
     private(set) var mainJobsError: String?
 
+    /// HUD threads (ADR 0021) the Gateway listed, when, and why not.
+    private(set) var threadRows: [SessionRow] = []
+    private(set) var threadsAsOf: Date?
+    private(set) var threadsError: String?
+    /// Threads this HUD made, until the Gateway lists them.
+    private(set) var threadCreated: [String: Date] = [:]
+    /// The first line Adam typed in each thread, its title on this Mac.
+    private(set) var threadFirstLines: [String: String]
+
     @ObservationIgnored private let defaults = HUDProfile.defaults
+    @ObservationIgnored private var threadsTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var jobsTask: Task<Void, Never>?
     @ObservationIgnored private var jobsPoll: Task<Void, Never>?
@@ -73,6 +84,7 @@ final class ConversationShelf {
         openSections = Set(defaults.stringArray(forKey: "hud.openSections") ?? [])
         let seen = defaults.dictionary(forKey: "hud.sessionLastSeen") as? [String: Double] ?? [:]
         lastSeen = seen.mapValues { Date(timeIntervalSince1970: $0) }
+        threadFirstLines = defaults.dictionary(forKey: "hud.threadFirstLines") as? [String: String] ?? [:]
     }
 
     // MARK: - Watching the model
@@ -84,6 +96,7 @@ final class ConversationShelf {
 
     /// Called when Main's lines change: notes the conversation in the list.
     func noteLines(_ model: HUDModel) {
+        noteThreadTitle(model)
         guard !model.isDemo, isOnMain(model), let key = model.mainSessionKey else { return }
         guard let sessionId = model.mainSessionId else { return }
         let seen = model.lines.compactMap { line -> SeenLine? in
@@ -111,6 +124,7 @@ final class ConversationShelf {
         }
         markOnScreenSeen(model)
         refreshMainJobs(model)
+        refreshThreads(model)
     }
 
     func markOnScreenSeen(_ model: HUDModel) {
@@ -161,9 +175,9 @@ final class ConversationShelf {
         let known = Set(recent.map(\.key))
         let others = model.sessions.filter { row in
             row.isRunning && row.key != model.mainSessionKey && !rooms.contains(row.key)
-                && !known.contains(row.key) && !model.isHomeSession(row)
+                && !known.contains(row.key) && !model.isHomeSession(row) && !HudThreadRules.isThreadKey(row.key)
         }
-        return (recent + others).sorted { a, b in
+        return (recent.filter { !HudThreadRules.isThreadKey($0.key) } + others).sorted { a, b in
             if a.isRunning != b.isRunning { return a.isRunning }
             return (a.startedAt ?? a.updatedAt ?? .distantPast) > (b.startedAt ?? b.updatedAt ?? .distantPast)
         }
@@ -175,7 +189,7 @@ final class ConversationShelf {
         let jobKeys = Set(jobs(model).map(\.key))
         return model.sessions.filter { row in
             row.key != model.mainSessionKey && !rooms.contains(row.key) && !jobKeys.contains(row.key)
-                && !model.isHomeSession(row) && ConversationIndex.matches(
+                && !model.isHomeSession(row) && !HudThreadRules.isThreadKey(row.key) && ConversationIndex.matches(
                     ConversationEntry(id: row.key, sessionKey: row.key, sessionId: "", title: row.title, messageIds: []),
                     search: search)
         }
@@ -190,6 +204,7 @@ final class ConversationShelf {
         var list: [ShelfTarget] = [.main]
         list += RoomRules.builtIn.map { .room($0.id) }
         list += jobs(model).map { .session($0.key) }
+        list += threads(model).map { .thread($0.key) }
         list += sections().flatMap { $0.entries.map { ShelfTarget.past($0.id) } }
         return list
     }
@@ -197,6 +212,7 @@ final class ConversationShelf {
     func selection(_ model: HUDModel) -> ShelfTarget? {
         if let past { return .past(past.entry.id) }
         guard let key = model.currentSessionKey else { return nil }
+        if HudThreadRules.isThreadKey(key) { return .thread(key) }
         return key == model.mainSessionKey ? .main : .session(key)
     }
 
@@ -207,7 +223,7 @@ final class ConversationShelf {
         case .main: showMain(model)
         case .room(let id):
             if let room = RoomRules.builtIn.first(where: { $0.id == id }) { model.toggleRoom(room) }
-        case .session(let key): showSession(key, model: model)
+        case .session(let key), .thread(let key): showSession(key, model: model)
         case .past(let id):
             if let entry = index.entry(id) { open(entry, model: model) }
         }
@@ -290,6 +306,80 @@ final class ConversationShelf {
         if !model.draft.contains(draft) { model.draft = draft + model.draft }
     }
 
+    // MARK: - HUD threads (ADR 0021)
+
+    /// Threads for the sidebar, newest activity first: from the roster, from this shelf's own
+    /// `sessions.list`, and any the HUD just made. Each opens live and can be continued.
+    func threads(_ model: HUDModel) -> [SessionRow] {
+        let known = model.sessions + threadRows
+        let keys = HudThreadRules.ordered(known.map { .init(key: $0.key, updatedAt: $0.updatedAt) },
+                                          createdAt: threadCreated)
+        return keys.compactMap { key -> SessionRow? in
+            var row = model.sessions.first { $0.key == key } ?? threadRows.first { $0.key == key }
+                ?? SessionRow(key: key, title: "", updatedAt: threadCreated[key], active: false,
+                              model: nil, totalTokens: nil)
+            row.title = threadTitle(key, model: model)
+            if row.updatedAt == nil { row.updatedAt = threadCreated[key] }
+            let probe = ConversationEntry(id: key, sessionKey: key, sessionId: "", title: row.title, messageIds: [])
+            return ConversationIndex.matches(probe, search: search) ? row : nil
+        }
+    }
+
+    func threadTitle(_ key: String, model: HUDModel) -> String {
+        let gateway = threadRows.first { $0.key == key }?.title ?? model.sessions.first { $0.key == key }?.title
+        return HudThreadRules.title(firstLine: threadFirstLines[key], gatewayTitle: gateway, key: key)
+    }
+
+    /// After "+" made `key`: show it live and list it at once.
+    func openNewThread(_ key: String, model: HUDModel) {
+        threadCreated[key] = Date()
+        showSession(key, model: model)
+        threadsAsOf = nil
+        refreshThreads(model)
+    }
+
+    /// Notes the first line Adam types in a thread as its title on this Mac.
+    private func noteThreadTitle(_ model: HUDModel) {
+        guard !model.isDemo, let key = model.currentSessionKey, HudThreadRules.isThreadKey(key),
+              threadFirstLines[key] == nil else { return }
+        let first = model.lines.first { line in
+            let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return line.role == .user && !text.isEmpty && !text.hasPrefix("/")
+        }
+        guard let first else { return }
+        threadFirstLines[key] = ConversationIndex.title(from: first.text)
+        scheduleSave()
+    }
+
+    /// Lists sessions and keeps the thread keys (sessions.list has no key filter). At most once a
+    /// minute, unless "+" just made one.
+    func refreshThreads(_ model: HUDModel) {
+        guard !model.isDemo, model.phase == .connected, threadsTask == nil else { return }
+        if let asOf = threadsAsOf, Date().timeIntervalSince(asOf) < 60 { return }
+        threadsTask = Task { [weak self] in
+            do {
+                let result = try await model.client.request("sessions.list", .object([
+                    "agentId": .string(HudThreadRules.agentId), "limit": .number(200),
+                    "excludeSubagents": .bool(true), "includeDerivedTitles": .bool(true),
+                ]))
+                guard let self else { return }
+                let rows = (result["sessions"].array ?? result.array ?? []).compactMap(HUDModel.sessionRow(from:))
+                self.threadRows = rows.filter { HudThreadRules.isThreadKey($0.key) }
+                let listed = Set(self.threadRows.map(\.key))
+                self.threadCreated = self.threadCreated.filter { !listed.contains($0.key) }
+                for row in self.threadRows where self.lastSeen[row.key] == nil {
+                    self.lastSeen[row.key] = row.updatedAt ?? Date()
+                }
+                self.threadsAsOf = Date()
+                self.threadsError = nil
+            } catch {
+                self?.threadsError = error.localizedDescription
+                self?.threadsAsOf = Date()
+            }
+            self?.threadsTask = nil
+        }
+    }
+
     // MARK: - Editing the list
 
     func setPinned(_ id: String, _ pinned: Bool) {
@@ -368,5 +458,6 @@ final class ConversationShelf {
             lastSeen = Dictionary(uniqueKeysWithValues: ordered.map { ($0.key, $0.value) })
         }
         defaults.set(lastSeen.mapValues(\.timeIntervalSince1970), forKey: "hud.sessionLastSeen")
+        defaults.set(threadFirstLines, forKey: "hud.threadFirstLines")
     }
 }

@@ -181,6 +181,15 @@ class LiveCheck(unittest.TestCase):
     def run_check(self):
         return check.report(self.state_db, self.agent_db, self.ws)
 
+    def test_session_classes_name_hud_threads(self):
+        thread = "agent:main:hud:01234567-89ab-cdef-0123-456789abcdef"
+        self.assertEqual(check.session_class("agent:main:main"), "main")
+        self.assertEqual(check.session_class(thread), "hud")
+        self.assertEqual(check.session_class(thread.upper()), "other")
+        self.assertEqual(check.session_class(thread + ":subagent:x"), "other")
+        self.assertEqual(check.session_class("agent:main:dashboard:01234567-89ab-cdef-0123-456789abcdef"), "dashboard")
+        self.assertEqual(check.session_class(None), "unknown-session")
+
     def test_spoken_candidates_without_searches_are_ok(self):
         self.add(path="memory/.dreams/session-corpus/2026-12-07.txt", snippet="User: [Spoken turn. ...] water",
                  recallCount=0, provenance={"originClass": "owner"})

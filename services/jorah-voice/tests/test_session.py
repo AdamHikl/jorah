@@ -572,6 +572,8 @@ class Hello(unittest.TestCase):
     def test_session_key_in_hello(self):
         dash = "agent:main:dashboard:01234567-89ab-cdef-0123-456789abcdef"
         self.assertEqual(parse_hello(self.hello(token=self.TOKEN, session_key=dash), self.TOKEN)["session_key"], dash)
+        thread = "agent:main:hud:01234567-89ab-cdef-0123-456789abcdef"
+        self.assertEqual(parse_hello(self.hello(token=self.TOKEN, session_key=thread), self.TOKEN)["session_key"], thread)
         for bad in ("agent:other:main", "agent:main:dashboard:x", dash.upper(), 123, None):
             self.assertEqual(
                 parse_hello(self.hello(token=self.TOKEN, session_key=bad), self.TOKEN)["session_key"],
@@ -854,6 +856,22 @@ class SessionSwitching(unittest.IsolatedAsyncioTestCase):
         await h.say()
         await h.settle()
         self.assertEqual(h.brain.session_keys, [self.DASH1, self.DASH2, "agent:main:main"])
+
+    async def test_switch_to_a_hud_thread_sends_the_next_turn_there(self):
+        # ADR 0021: a HUD thread is a voice target; its child and an upper-case key are not.
+        thread = "agent:main:hud:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        logs = []
+        h = Harness(log=logs.append)
+        for bad in (thread.upper(), thread + ":subagent:x"):
+            await h.session.handle_session_message({"type": "session", "session_key": bad})
+            self.assertEqual(h.sent[-1], {"type": "session", "session_key": bad, "ok": False})
+        await h.session.handle_session_message({"type": "session", "session_key": thread})
+        self.assertEqual(h.sent[-1], {"type": "session", "session_key": thread, "ok": True})
+        self.assertIn("session: hud-conversation", logs)
+        self.assertFalse(any("aaaaaaaa" in line for line in logs))
+        await h.say()
+        await h.settle()
+        self.assertEqual(h.brain.session_keys, [thread])
 
     async def test_refused_switch_leaves_current_key_and_never_logs_key(self):
         logs = []

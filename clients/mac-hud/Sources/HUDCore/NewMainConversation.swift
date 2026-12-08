@@ -12,6 +12,9 @@ import Foundation
 /// expectedSessionId? }`, scope `operator.admin`, reply `{ ok: true, key, entry, resolved }`.
 /// A reset cancels Main's unfinished subagents (`docs/tools/subagents/nesting.md`), so the HUD
 /// asks first when Main is busy.
+///
+/// Since ADR 0021 (2026-12-08) "+" makes a HUD thread instead (`HudThreadRules`); these rules
+/// stay for the reset path and its messages.
 public enum NewMainConversationRules {
     public static let buttonHelp =
         "Start a new Main conversation, like /new (Command-N). Telegram shares Main, so it starts fresh too."

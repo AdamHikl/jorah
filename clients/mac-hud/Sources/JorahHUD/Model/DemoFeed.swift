@@ -27,6 +27,8 @@ enum DemoFeed {
         ]))
         model.sessions = [
             SessionRow(key: "agent:main:main", title: "Main", updatedAt: Date(), active: true, model: nil, totalTokens: nil),
+            // A HUD thread (ADR 0021), listed under Conversations.
+            SessionRow(key: "agent:main:hud:00000000-0000-4000-8000-000000000001", title: "Demo: trip planning", updatedAt: Date().addingTimeInterval(-600), active: false, model: nil, totalTokens: nil),
             SessionRow(key: "demo:1", title: "Demo: research thread", updatedAt: Date().addingTimeInterval(-1500), active: false, model: nil, totalTokens: nil),
             SessionRow(key: "demo:2", title: "Demo: morning brief", updatedAt: Date().addingTimeInterval(-30_000), active: false, model: nil, totalTokens: nil),
         ]

@@ -41,7 +41,7 @@ Run this when Adam asks in Adam's own chat. The channel: one person building a r
 The director is Fable 5.2: it writes the plan, the script and small step files under `youtube/<slug>/observed/`. You never open those files; you run each step with a tool and report its result. Below, `<slug>` is the video's folder in `youtube/` and `<take>` is the take's name as `video_status` lists it; write the real values in each call.
 
 - **When:** Adam asks to plan a video, write its script with Fable, choose a take's cut, or review a render, or says "ask Fable" or "use the director". Three consults a video: plan and script before the recording; the cut once `video_status` shows the take's transcript; the review once the render is ready for review.
-- **Only on the Max plan,** in this main conversation. If Adam has moved Jorah to the API key, don't spawn it: say Fable runs only on the Max plan.
+- **Only on the Max plan,** in Adam's own chat (Main or a HUD thread). If Adam has moved Jorah to the API key, don't spawn it: say Fable runs only on the Max plan.
 - **Spawn:** say "Let me ask Fable", call this, and stop:
   `sessions_spawn({ agentId: "deep", model: "anthropic/claude-fable-5-2", thinking: "high", task: "You are deep. For this job follow DIRECTOR.md. Slug: <slug>. Take: <take>. Adam's goal: <Adam's words>. Read youtube/strategy.md and youtube/<slug>/observed/plan.md." })`
   Before the recording, write "Take: none yet." After a refusal, add "video_apply <step> refused: <the reason, word for word>."

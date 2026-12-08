@@ -463,12 +463,18 @@ def percentile(values, share):
 _DASHBOARD_SESSION_RE = re.compile(
     r"agent:main:dashboard:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 )
+# A HUD thread (ADR 0021): voice in an open thread goes to that thread, not Main.
+_HUD_THREAD_RE = re.compile(
+    r"agent:main:hud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
 
 
 def resolve_session_key(key, rooms=None):
-    """Return `key` if it is `agent:main:main`, `agent:main:dashboard:<uuid>` (lower-case hex) or a
-    registered room's `agent:<room>:main` (issue #37), otherwise `agent:main:main`."""
+    """Return `key` if it is `agent:main:main`, `agent:main:dashboard:<uuid>` or
+    `agent:main:hud:<uuid>` (lower-case hex; a HUD thread, ADR 0021) or a registered room's
+    `agent:<room>:main` (issue #37), otherwise `agent:main:main`."""
     if isinstance(key, str) and (key == SESSION_KEY or _DASHBOARD_SESSION_RE.fullmatch(key)
+                                 or _HUD_THREAD_RE.fullmatch(key)
                                  or (rooms is not None and rooms.for_key(key) is not None)):
         return key
     return SESSION_KEY

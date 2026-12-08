@@ -17,7 +17,7 @@ struct SidebarView: View {
         @Bindable var shelf = shelf
         VStack(alignment: .leading, spacing: Theme.s2) {
             Button {
-                shelf.showMain(model)
+                shelf.past = nil
                 model.newConversation()
             } label: {
                 HStack(spacing: 6) {
@@ -29,8 +29,8 @@ struct SidebarView: View {
                 .frame(maxWidth: .infinity)
             }
             .disabled(model.phase != .connected || !model.canWrite || model.newConversationBusy)
-            .help(model.canWrite ? NewMainConversationRules.buttonHelp : NewMainConversationRules.needsTypingHelp)
-            .accessibilityLabel("New Main conversation")
+            .help(model.canWrite ? HudThreadRules.buttonHelp : NewMainConversationRules.needsTypingHelp)
+            .accessibilityLabel("New conversation")
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.faint)
                 TextField("Search titles  ⌘K", text: $shelf.search)
@@ -54,6 +54,7 @@ struct SidebarView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     nowSection
+                    threadSection
                     historySections
                     otherSection
                 }
@@ -140,11 +141,30 @@ struct SidebarView: View {
         return job.isRunning ? length : "took \(length)"
     }
 
+    // MARK: Conversations: HUD threads (ADR 0021), live and continuable
+
+    @ViewBuilder private var threadSection: some View {
+        let threads = shelf.threads(model)
+        if !threads.isEmpty {
+            let firstShortcut = 2 + RoomRules.builtIn.count + shelf.jobs(model).count
+            let selection = shelf.selection(model)
+            SectionHeader(title: "Conversations")
+            ForEach(Array(threads.enumerated()), id: \.element.key) { position, row in
+                ShelfRow(title: row.title, icon: nil, detail: row.updatedAt?.hudRelative,
+                         status: shelf.status(of: row, model: model),
+                         selected: selection == .thread(row.key), shortcut: firstShortcut + position) {
+                    shelf.go(to: .thread(row.key), model: model)
+                }
+                .help("A conversation of its own beside Main. Click to continue it.")
+            }
+        }
+    }
+
     // MARK: Earlier Main conversations
 
     @ViewBuilder private var historySections: some View {
         let sections = shelf.sections()
-        let firstShortcut = 2 + RoomRules.builtIn.count + shelf.jobs(model).count
+        let firstShortcut = 2 + RoomRules.builtIn.count + shelf.jobs(model).count + shelf.threads(model).count
         let selection = shelf.selection(model)
         let flat = sections.flatMap(\.entries).map(\.id)
         ForEach(sections, id: \.title) { section in
@@ -500,7 +520,7 @@ struct ShelfShortcuts: View {
             }
             .keyboardShortcut("k", modifiers: .command)
             Button("New conversation") {
-                shelf.showMain(model)
+                shelf.past = nil
                 model.newConversation()
             }
             .keyboardShortcut("n", modifiers: .command)

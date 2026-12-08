@@ -70,6 +70,10 @@
         "type": "boolean",
         "description": "Typing in the Mac HUD counts as Adam's own chat (ADR 0011); false gives every HUD turn cards"
       },
+      "hudThreads": {
+        "type": "boolean",
+        "description": "A HUD thread agent:main:hud:<uuid> counts as Adam's own chat like Main (ADR 0021); false: only cleanSessionKeys"
+      },
       "cleanSessionKeys": {
         "type": "array",
         "items": {

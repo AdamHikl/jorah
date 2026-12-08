@@ -793,8 +793,8 @@ struct SessionBar: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.dim)
                     .disabled(model.phase != .connected || !model.canWrite || model.newConversationBusy)
-                    .help(model.canWrite ? NewMainConversationRules.buttonHelp + " (⌘N)" : NewMainConversationRules.needsTypingHelp)
-                    .accessibilityLabel("New Main conversation")
+                    .help(model.canWrite ? HudThreadRules.buttonHelp : NewMainConversationRules.needsTypingHelp)
+                    .accessibilityLabel("New conversation")
                 }
                 if !shelf.inspectorShown { InspectorToggle() }
             }

@@ -746,6 +746,7 @@ final class HUDModel {
     var currentSessionTitle: String {
         guard let key = currentSessionKey else { return "session unknown" }
         if key == mainSessionKey { return "Main" }
+        if HudThreadRules.isThreadKey(key) { return ConversationShelf.shared.threadTitle(key, model: self) }
         return sessions.first(where: { $0.key == key })?.title ?? key
     }
 
@@ -792,39 +793,28 @@ final class HUDModel {
         }
     }
 
-    /// "+" and Command-N: starts a new Main conversation with `sessions.reset` (reason "new"),
-    /// exactly as /new does, then shows Main (2026-12-06). Telegram shares Main, so it starts
-    /// fresh too. When Main is busy, or its state is unknown, the HUD asks first, because a reset
-    /// stops the run and cancels unfinished sub-agents. HUD-created `agent:main:dashboard:*`
-    /// chats are no longer made; the old ones stay in the conversation picker.
+    /// "+" and Command-N (ADR 0021, 2026-12-08): a new full-trust thread `agent:main:hud:<uuid>`
+    /// beside Main, made by `HudThreadRules.create` (create, then sandbox off). Main is untouched.
+    /// On failure the error shows and the open conversation stays. The reset-Main path below is
+    /// no longer reached from "+".
     func newConversation() {
         guard !isDemo, phase == .connected, canWrite, !newConversationBusy else { return }
         sessionError = nil
         guard isAdmin else {
-            sessionError = NewMainConversationRules.needsAdminMessage
-            return
-        }
-        guard let main = mainSessionKey else {
-            sessionError = NewMainConversationRules.unknownMainMessage
+            sessionError = HudThreadRules.needsAdminMessage
             return
         }
         newConversationBusy = true
+        let key = HudThreadRules.makeKey()
         Task {
-            let history = try? await client.request("chat.history", .object([
-                "sessionKey": .string(main), "limit": .number(1),
-            ]))
-            let children = try? await client.request("sessions.list", .object([
-                "spawnedBy": .string(main), "limit": .number(30),
-            ]))
-            let activity = NewMainConversationRules.mainActivity(history: history?.any, subagents: children?.any)
-            let sessionId = NewMainConversationRules.sessionId(fromHistory: history?.any)
-            if let question = activity.confirmationMessage {
-                newConversationBusy = false
-                newConversationConfirm = NewConversationConfirm(
-                    mainSessionKey: main, expectedSessionId: sessionId, message: question)
-                return
+            defer { newConversationBusy = false }
+            let outcome = await HudThreadRules.create(key: key) { method, params in
+                try await self.client.request(method, JSONValue(any: params)).any
             }
-            await resetMain(main, expectedSessionId: sessionId)
+            switch outcome {
+            case .success: ConversationShelf.shared.openNewThread(key, model: self)
+            case .failure(let failure): sessionError = failure.message
+            }
         }
     }
 

@@ -286,6 +286,24 @@ class SessionKey(unittest.TestCase):
         for candidate in bad:
             self.assertEqual(resolve_session_key(candidate), "agent:main:main", repr(candidate))
 
+    def test_a_hud_thread_key_is_allowed_exactly(self):
+        # ADR 0021: voice in an open HUD thread goes to that thread.
+        thread = "agent:main:hud:01234567-89ab-cdef-0123-456789abcdef"
+        self.assertEqual(resolve_session_key(thread), thread)
+        self.assertEqual(session_log_label(thread), "hud-conversation")
+        bad = (
+            "agent:main:hud:x",
+            "agent:main:hud:",
+            "agent:main:hud:01234567-89AB-CDEF-0123-456789ABCDEF",
+            "agent:main:hud:01234567-89ab-cdef-0123-456789abcde",
+            "agent:deep:hud:01234567-89ab-cdef-0123-456789abcdef",
+            thread + ":subagent:abc",
+            thread + "\n",
+            " " + thread,
+        )
+        for candidate in bad:
+            self.assertEqual(resolve_session_key(candidate), "agent:main:main", repr(candidate))
+
     def test_a_registered_rooms_main_key_is_allowed(self):
         rooms, _ = parse_rooms({"version": 1, "rooms": {"arm": {"aliases": ["arm room"]}}})
         self.assertEqual(resolve_session_key("agent:arm:main", rooms), "agent:arm:main")

@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { GuardState } from "./lib/state.js";
 import { AuditLog, argsHash } from "./lib/audit.js";
 import { dayEntries, doneLedger, summarizeDay, readTail } from "./lib/today.js";
-import { agentRunRequester, checkSecondConfig, childSession, classify, decide, driveMarked, hudKind, localTime, isExtensionAgent, isHelperAgent, proactiveRun, resultSeeds, sessionState, speaker, typedByOwner, typedInOwnApp, shapedBackstop, viewBackstop, withNote } from "./lib/policy.js";
+import { agentRunRequester, checkSecondConfig, childSession, classify, decide, driveMarked, hudKind, localTime, isExtensionAgent, isHelperAgent, isHudThreadKey, ownMainChat, proactiveRun, resultSeeds, sessionState, speaker, typedByOwner, typedInOwnApp, shapedBackstop, viewBackstop, withNote } from "./lib/policy.js";
 import { eligible, runSecondCheck, secondSettings, turnEligible } from "./lib/second.js";
 import { appendMemoryLog, formatListing, memoryListing, readMemoryLog } from "./lib/memory.js";
 import { findUrls, linkHygiene, normalise, onSiteAllowlist, ownTypedText, seenForms, strings, withoutTracking, writtenTokens } from "./lib/urls.js";
@@ -83,12 +83,12 @@ export function refOf(tool, params, result) {
   return null;
 }
 
-// Adam's own chat for the memory listing's text (memory fix 2): main's clean keys run by main, or a
-// project room's own chat. Never a group, a channel or an unknown session: those get file:line only.
+// Adam's own chat for the memory listing's text (memory fix 2): main's own chats run by main (clean
+// keys and HUD threads, ADR 0021), or a project room's own chat. Never a group, a channel or an
+// unknown session: those get file:line only.
 export function ownChatForText(settings, agentId, sessionKey) {
   if (typeof sessionKey !== "string" || /:(group|channel|thread|topic):/.test(sessionKey)) return false;
-  const keys = settings?.cleanSessionKeys ?? ["agent:main:main"];
-  return (keys.includes(sessionKey) && (agentId ?? "main") === "main") || isRoomChat(settings, agentId, sessionKey);
+  return ownMainChat(settings, agentId, sessionKey) || isRoomChat(settings, agentId, sessionKey);
 }
 
 // Which lines jorah_recent may show as text (final round, review 1): its reply goes into a model's
@@ -187,6 +187,8 @@ export default {
       cleanSessionKeys: cfg.cleanSessionKeys ?? ["agent:main:main"],
       // ADR 0011 (Adam, 2026-11-26): typing in the Mac HUD counts as Adam's own chat. false = off.
       hudTypingIsAdam: cfg.hudTypingIsAdam !== false,
+      // ADR 0021 (Adam, 2026-12-08): a HUD thread agent:main:hud:<uuid> is Adam's own chat like Main. false = off.
+      hudThreads: cfg.hudThreads !== false,
     };
     // Read once: a new room needs a Gateway restart anyway (its agents.entries change).
     const loadedRooms = loadRooms(cfg.roomsFile, settings.workspace);
@@ -465,8 +467,10 @@ export default {
         if (trig === "hook" || trig === "webhook" || (typeof key === "string" && /:hook:/.test(key))) t.push("hook");
         const child = typeof key === "string" && (isChild(key) || /:subagent:/.test(key));
         if (child) t.push("subagent");
-        // Sandbox mode "non-main": every session but the agent's own :main one runs sandboxed (a HUD "+" chat).
-        if (!child && typeof key === "string" && typeof agent === "string" && key.startsWith("agent:") && key !== `agent:${agent}:main`) t.push("sandboxed");
+        // Sandbox mode "non-main": every session but the agent's own :main one runs sandboxed (an old
+        // dashboard chat), except a HUD thread, which the HUD opts out of the sandbox (ADR 0021).
+        const hudThread = agent === "main" && settings.hudThreads !== false && isHudThreadKey(key);
+        if (!child && !hudThread && typeof key === "string" && typeof agent === "string" && key.startsWith("agent:") && key !== `agent:${agent}:main`) t.push("sandboxed");
       } catch { /* an unknown taint stays out; the reflector also reads OpenClaw's own session store */ }
       return t;
     };

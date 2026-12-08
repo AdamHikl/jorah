@@ -1467,6 +1467,24 @@ comparison: `docs/evidence/web-search-2026-12-07/`. Config: `config/pc/web-searc
   installed for now).
 - Test without a chat turn: `openclaw --profile jorah infer web search --query "Bratislava weather" --limit 3 --json`.
 
+## Guard: resets clear Main, cards say what and why, deployed 2026-12-08
+
+Fixes for ADR 0019 layer 2 items 3 and 5 (`docs/evidence/adr-0019/layer2-voice-memo-pr41.md`).
+Deployed on Adam's yes (2026-12-08, "Yes, deploy"):
+`deploy_reviewed.py deploy plugins/jorah-guard` from `d8a1216` (49 files, recorded), then
+`systemctl start jorah-gateway-recycle.service` as root. Gateway active since 06:47:33 CET,
+`[gateway] ready`, `jorah-guard: matrix loaded; state ok`, no guard warnings. Live `state.js`
+and `policy.js` match `main` by SHA-256.
+
+- A reset (`/new`, the HUD's "+") now ends the links to `deep` children asked before it (`fbae8ba`),
+  so an old child's outside text ("worker result: youtube_channel") no longer marks Main.
+- Every card opens with "If you allow: …", then why it asks (`d8a1216`).
+- Seen after the restart, not from the guard: "Deferred restart resume failed for agent arm"
+  (OpenClaw; also after the restarts of Nov 29 and Dec 6).
+- Not seen yet: a live card after a reset (Adam's check).
+- Undo: `deploy_reviewed.py deploy plugins/jorah-guard` from a checkout at `953f8fd`, then the same
+  restart.
+
 ## Still open
 
 - Boot with nobody signed in: `openclaw-gateway.service` is enabled and the Windows task "Jorah WSL" keeps the distro up. A BIOS restart on 2026-11-07 brought the Gateway and voice back on their own [measured]; the full reboot test with the Mac closed is still owed.

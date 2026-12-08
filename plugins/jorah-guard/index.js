@@ -313,6 +313,8 @@ export default {
       careful: () => state.careful(),
       parentOf: (k) => state.parentOf(k),
       cleanChild: (k) => state.cleanChild(k),
+      // A spoken turn in this chat's current conversation: memory writes only (memoryDecision).
+      spokeIn: (k) => state.spokeIn(k, convOf(k)),
       // Memory lines this chat added in the last 24 hours and hasn't removed since ("forget it", R8).
       ownAdds: (k) => {
         const own = new Set();
@@ -878,6 +880,12 @@ export default {
         if (typeof ctx?.runId === "string") driveRuns.delete(ctx.runId);
         if (r?.channel === "webchat" && typeof ctx?.runId === "string" && driveMarked([rawPrompt, prompt, composed, ownTypedText(composed)])) capSet(driveRuns, ctx.runId);
         rememberSpoken(ctx, key, hud === "spoken");
+        // The per-run marker above ends with the run; the conversation keeps this one until a reset,
+        // so a later memory flush still sees the spoken turn (memory writes only, not taint).
+        // A failed save keeps the mark in memory (stricter) and the turn goes on.
+        try {
+          if (key && (hud === "spoken" || r?.channel === "voice")) state.markSpoken(key, convOf(key));
+        } catch (e) { api.logger.warn(`jorah-guard: spoken mark: ${e?.message}`); }
         // Only Adam's own typed turns count (Telegram, the CLI, the HUD); voice, drive mode,
         // children and unknown senders don't.
         const ownTyped = typedByOwner(r, { hud, sessionKey: key, agentId: ctx?.agentId, child: isChild(key) }, settings);

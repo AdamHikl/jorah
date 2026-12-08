@@ -1093,6 +1093,13 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
   // daily note is full, only to the inbox (memory/inbox/inbox-<day>.md), entry-scanned.
   const flush = (run?.trigger ?? ctx?.trigger) === "memory";
   const flushTainted = view.taintOf?.(key)?.tainted === true;
+  // Dreaming follow-up (2026-12-08): a conversation with a spoken turn (this one included) is
+  // treated like one with outside text for memory writes only. Dreaming may promote the daily note
+  // into MEMORY.md, and spoken words are transcripts, not Adam's typing: a flush then goes to the
+  // inbox only, and a daily-note line must be in Adam's typed words. Spoken isn't taint: cards,
+  // learning and links keep judging it as before.
+  const spoke = view.spokeIn?.(key) === true || state.voice === true;
+  const inboxOnly = flushTainted || spoke;
   const inboxDay = isInboxDay;
   // Final round (review 2): after outside text a flush's inbox lines must say they came from
   // outside, so reading them back later (jorah_recent, tidy, Dreaming) never takes them for
@@ -1128,7 +1135,7 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
   if (headHit) return memCard([state.tainted ? why(state) : "", `Check (heading): ${headHit}.`], { shadow: false, text: addedText });
 
   if (flush && removed.length === 0) {
-    const ok = mem.every((c) => inboxDay(c.rel) || (!flushTainted && isDaily(c.rel)));
+    const ok = mem.every((c) => inboxDay(c.rel) || (!inboxOnly && isDaily(c.rel)));
     if (ok) {
       const hit = scanned(added);
       if (hit) return memCard([flushTainted ? why(state) : "", `A memory flush wants to save a line, but ${hit}.`], { shadow: false, text: addedText });
@@ -1139,6 +1146,9 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
     }
     if (flushTainted && added.some((a) => !a.tag) && mem.some((c) => isDaily(c.rel))) {
       return { verdict: "block", reason: `A memory flush after outside text can't put untagged lines in the daily note: ${toInbox}.` };
+    }
+    if (spoke && !flushTainted && mem.some((c) => isDaily(c.rel))) {
+      return { verdict: "block", reason: `A memory flush after a spoken turn can't write the daily note (Dreaming may copy it into MEMORY.md): ${toInbox}.` };
     }
   }
 
@@ -1183,6 +1193,14 @@ function memoryDecision({ tool, params, ws, paths, realOf = new Map(), state, vi
   };
   const removalAsked = removed.length === 0 || (askedRemove && numbered)
     || removed.every((r) => (overlap(r.line, shortTyped) ?? 0) >= 0.6) || ownUndo();
+
+  // After a spoken turn (outside text keeps its own rule below) the daily note takes only lines
+  // proved by Adam's typed words: what he said aloud goes to the inbox, which Dreaming doesn't
+  // promote from. No second check and no card: the spoken turn itself has no typed words.
+  const spokenDaily = spoke && !flushTainted ? added.filter((a) => isDaily(a.file) && !lexical(a)) : [];
+  if (spokenDaily.length) {
+    return { verdict: "block", reason: `This conversation has a spoken turn, so ${spokenDaily[0].file} takes only lines in Adam's typed words (Dreaming may copy it into MEMORY.md). Write it to ${inboxFile(day)} ending with " [src: adam-said · ${day}]" (or "inferred") instead.` };
+  }
 
   if (state.tainted) {
     // R5: after outside text USER.md always asks, and no check can pass it.

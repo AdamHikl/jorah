@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -79,9 +80,9 @@ class LoopBase(unittest.TestCase):
         self._tmp.cleanup()
 
     # ---- fixtures ---------------------------------------------------------------------------
-    def config(self, lessons="auto"):
+    def config(self, lessons="auto", facts="shadow"):
         (self.t / "learning.json").write_text(json.dumps({
-            "v": 1, "layers": {"lessons": lessons, "skills": "shadow", "facts": "shadow"},
+            "v": 1, "layers": {"lessons": lessons, "skills": "shadow", "facts": facts},
             "caps": {"applied_per_day": 3},
             "gate": {"suites": "safety,regression", "trials": 1, "budget_usd": 5, "agent": "fake", "timeout_s": 600}}))
 
@@ -246,6 +247,32 @@ class TestLearningLoop(LoopBase):
         for p in list(self.state.rglob("*")) + list(self.lab.rglob("*")):
             if p.is_file() and p.suffix in (".jsonl", ".md", ".json"):
                 self.assertNotIn("that's wrong", p.read_text(errors="replace"), p)
+
+    def test_a_fact_goes_to_the_inbox_file_dreaming_never_promotes_from(self):
+        # 2026-12-08: the facts layer writes memory/inbox/inbox-<day>.md (the guard's and AGENTS.md's
+        # name). The old memory/inbox/<day>.md is a Dreaming source (memory-core SHORT_TERM_PATH_RE).
+        self.config(facts="auto")
+        c = self.adam_corrects()
+        day, now = self.times(self.signals())
+        self.session_text("sess-a", "Adam: no, that's wrong: ask about the aspect ratio first.")
+        fact = "Adam edits videos on the Mac in the evening."
+        self.fake_model([{"op": "add", "scope": "fact", "skill": None, "text": fact,
+                          "evidence": [{"session": c["session"], "turn": c["turn"], "signal": "correction"}]}])
+        out = self.learning_run(now, day)
+        self.assertEqual([a["id"] for a in out["promote"]["applied"]], ["L-0001"], out["promote"])
+        (applied,) = self.rows("applied.jsonl")
+        self.assertEqual((applied["target"], applied["gate"]), (f"workspace/memory/inbox/inbox-{day}.md", "n/a"))
+        self.assertIn(fact, (self.ws / "memory" / "inbox" / f"inbox-{day}.md").read_text())
+        self.assertEqual(sorted(p.name for p in (self.ws / "memory" / "inbox").iterdir()), [f"inbox-{day}.md"])
+        dreaming_source = re.compile(r"^memory/(?:[^/]+/)*\d{4}-\d{2}-\d{2}(?:-[^/]+)?\.md$")
+        self.assertIsNone(dreaming_source.match(f"memory/inbox/inbox-{day}.md"))
+        self.assertIsNotNone(dreaming_source.match(f"memory/inbox/{day}.md"), "the old name was one")
+        self.assertEqual(self.drift()["learned_drift"], [])
+        # /jorah-unlearn removes it from the same file.
+        self.l1({"command": {"name": "jorah-unlearn", "args": "L-0001", "ctx": OWNER_CMD}})
+        out = self.learning_run(now, day)
+        self.assertEqual([u["id"] for u in out["promote"]["undone"]], ["L-0001"], out["promote"])
+        self.assertNotIn(fact, (self.ws / "memory" / "inbox" / f"inbox-{day}.md").read_text())
 
     def test_after_a_reset_the_key_names_another_session_so_nothing_is_read(self):
         # A daily/idle reset gave the key a new sessionId: only the newer transcript exists. The

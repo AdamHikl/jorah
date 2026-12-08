@@ -91,7 +91,7 @@ def target_for(it: dict, day: str) -> str:
         return LESSONS_TARGET
     if it["scope"] == "skill":
         return SKILLS_TARGET
-    return f"workspace/memory/inbox/{day}.md"
+    return common.fact_inbox(day)
 
 
 def target_path(target: str) -> Path:
@@ -100,10 +100,13 @@ def target_path(target: str) -> Path:
 
 
 def fact_target(it: dict, applied: list[dict], day: str) -> str:
-    """Where a fact already lives (last applied row for it), else today's inbox file."""
+    """Where a fact already lives (last applied row for it), else today's inbox file. A fact under
+    the old name (memory/inbox/<day>.md, before 2026-12-08) stays there, so retire and undo can
+    remove it; target_protected refuses any new line there."""
     for r in reversed(applied):
-        if r.get("lesson") == it["id"] and str(r.get("target", "")).startswith("workspace/memory/inbox/2"):
-            return r["target"]
+        t = str(r.get("target", ""))
+        if r.get("lesson") == it["id"] and (common.FACT_INBOX.fullmatch(t) or common.LEGACY_FACT_INBOX.fullmatch(t)):
+            return t
     return target_for(it, day)
 
 
@@ -179,7 +182,8 @@ def cheap_checks(it: dict, of: str, after: dict, target: str, sigrows: list[dict
         if problem:
             reasons.append(f"text_{problem}")
     if common.target_protected(target, after.get("skill") if after["scope"] == "skill" else None,
-                               after["text"] if of != "retire" else None):
+                               after["text"] if of != "retire" else None,
+                               removing=after.get("status") != "active"):
         reasons.append("protected_target")
     caps = cfg["caps"]
     if applied_today >= caps["applied_per_day"]:
@@ -449,7 +453,7 @@ class Promoter:
         items_after = dict(self.items)
         items_after[lid] = after
         new = new_content(target, items_after, after, self.day)
-        if common.target_protected(target):
+        if common.target_protected(target, removing=after.get("status") != "active"):
             return "protected_target"
         if self.dry_run:
             self.summary["undone"].append({"id": lid, "change": "(dry-run)", "target": target})

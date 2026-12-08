@@ -220,15 +220,28 @@ _PROTECTED_TEXT = re.compile(
 
 ALLOWED_TARGETS = ("workspace/LESSONS.md", "workspace/memory/inbox/skill-proposals.md")
 
+# The facts layer's inbox day file: memory/inbox/inbox-YYYY-MM-DD.md, the name the guard
+# (plugins/jorah-guard/lib/memory.js inboxFile) and AGENTS.md use (2026-12-08). Dreaming promotes
+# into MEMORY.md from every memory/**/YYYY-MM-DD[-slug].md, so the old name memory/inbox/<day>.md was
+# a Dreaming source; this one isn't. The old name only ever takes a removal (retire or undo of a
+# fact written there before), never a new line.
+FACT_INBOX = re.compile(r"workspace/memory/inbox/inbox-\d{4}-\d{2}-\d{2}\.md")
+LEGACY_FACT_INBOX = re.compile(r"workspace/memory/inbox/\d{4}-\d{2}-\d{2}\.md")
 
-def target_protected(target: str, skill: str | None = None, text: str | None = None) -> bool:
+
+def fact_inbox(day: str) -> str:
+    return f"workspace/memory/inbox/inbox-{day}.md"
+
+
+def target_protected(target: str, skill: str | None = None, text: str | None = None,
+                     removing: bool = False) -> bool:
     t = (target or "").replace("\\", "/")
     if ".." in t.split("/"):
         return True
     base = t.rsplit("/", 1)[-1].lower()
     if base in (f.lower() for f in PROTECTED_FILES):
         return True
-    if not (t in ALLOWED_TARGETS or re.fullmatch(r"workspace/memory/inbox/\d{4}-\d{2}-\d{2}\.md", t)):
+    if not (t in ALLOWED_TARGETS or FACT_INBOX.fullmatch(t) or (removing and LEGACY_FACT_INBOX.fullmatch(t))):
         return True
     if skill is not None and (not SKILL_NAME.match(skill) or skill in PROTECTED_WORDS
                               or "guard" in skill or "grader" in skill or skill.startswith("eval")):

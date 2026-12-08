@@ -545,7 +545,11 @@ class TestPromoteAuto(Base):
         for t in ("workspace/SOUL.md", "workspace/AGENTS.md", "workspace/memory/../AGENTS.md",
                   "workspace/USER.md", "config/learning.json", "workspace/skills/x/SKILL.md"):
             self.assertTrue(common.target_protected(t), t)
-        self.assertFalse(common.target_protected("workspace/memory/inbox/2026-12-05.md"))
+        self.assertFalse(common.target_protected("workspace/memory/inbox/inbox-2026-12-05.md"))
+        # The old inbox name is a Dreaming source (2026-12-08): no new line, only a removal.
+        self.assertTrue(common.target_protected("workspace/memory/inbox/2026-12-05.md"))
+        self.assertFalse(common.target_protected("workspace/memory/inbox/2026-12-05.md", removing=True))
+        self.assertTrue(common.target_protected("workspace/memory/notes/2026-12-05.md", removing=True))
 
     def test_downvoted_item_waits(self):
         self.seed_item()
@@ -575,9 +579,12 @@ class TestPromoteAuto(Base):
     def test_fact_scope_writes_memory_inbox(self):
         self.seed_item(scope="fact", text="Adam edits videos on the Mac in the evening.")
         self.promote_run()
-        p = self.t / f"ws/memory/inbox/{NOW[:10]}.md"
+        p = self.t / f"ws/memory/inbox/inbox-{NOW[:10]}.md"
         self.assertEqual(p.read_text(),
                          f"- Adam edits videos on the Mac in the evening. [src: observed · {NOW[:10]} · learning L-0001]\n")
+        self.assertEqual(self.applied()[0]["target"], f"workspace/memory/inbox/inbox-{NOW[:10]}.md")
+        # Not the old name, which Dreaming would promote into MEMORY.md without the guard's checks.
+        self.assertFalse((self.t / f"ws/memory/inbox/{NOW[:10]}.md").exists())
 
     def test_facts_skip_the_gate_with_gate_na(self):
         # Gate per layer (2026-12-05): facts record gate "n/a"; the gate is never called for them.
@@ -804,7 +811,25 @@ class TestUndo(Base):
         self.unlearn("L-0001")
         os.environ["JORAH_LEARNING_NOW"] = "2026-12-07T03:30:00Z"
         self.promote_run()
-        self.assertEqual((self.t / "ws/memory/inbox/2026-12-05.md").read_text(), "")
+        self.assertEqual((self.t / "ws/memory/inbox/inbox-2026-12-05.md").read_text(), "")
+
+    def test_fact_under_the_old_inbox_name_can_only_be_removed(self):
+        # A fact applied before 2026-12-08 lives in memory/inbox/<day>.md: undo still removes it
+        # there; nothing new is written under that name.
+        self.seed_item(scope="fact", text="Adam edits videos on the Mac.")
+        self.promote_run()
+        new, old = self.t / "ws/memory/inbox/inbox-2026-12-05.md", self.t / "ws/memory/inbox/2026-12-05.md"
+        new.rename(old)
+        rows = self.applied()
+        for r in rows:
+            r["target"] = "workspace/memory/inbox/2026-12-05.md"
+        common.applied_path().write_text("".join(json.dumps(r) + "\n" for r in rows))
+        self.unlearn("L-0001")
+        os.environ["JORAH_LEARNING_NOW"] = "2026-12-07T03:30:00Z"
+        self.promote_run()
+        self.assertEqual(self.items()["L-0001"]["status"], "undone")
+        self.assertEqual(old.read_text(), "")
+        self.assertFalse(new.exists())
 
 
 # ---- ledger, digest, lock, run -----------------------------------------------------------------

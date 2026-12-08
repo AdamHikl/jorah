@@ -284,3 +284,10 @@ mark of a parent at `before_reset` and dropped the parent's own record there.
 - Counts: guard node tests 672, all passing.
 - Unverified until deployed: that `subagent_ended` fires on the PC for `deep` children with
   `targetSessionKey` equal to the spawn's `childSessionKey`; without it the 24 h cap applies.
+- Follow-ups of the Dreaming fix (2026-12-08, source and tests, nothing deployed): the `facts`
+  layer writes `memory/inbox/inbox-<day>.md` (not a Dreaming source; the old name takes only a
+  removal), covered by `test_a_fact_goes_to_the_inbox_file_dreaming_never_promotes_from` here and
+  `services/jorah-learning` tests; and a conversation with a spoken turn sends a memory flush and
+  unproved daily-note lines to the inbox, without counting as taint
+  (`plugins/jorah-guard/test/spoken-memory.test.js`). Counts: guard 681, jorah-learning 91,
+  integration/learning 6, all passing.

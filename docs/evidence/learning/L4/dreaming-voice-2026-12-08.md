@@ -168,3 +168,25 @@ looked at. Never test with `openclaw memory search`: it records recalls.
   no such key for HTTP callers.
 - **Old inbox files:** none exist live (checked). The eval corpus keeps `memory/inbox/2026-11-22.md`
   (fiction, never deployed).
+
+## 5. Follow-ups closed (2026-12-08, source + tests, nothing deployed)
+
+- **Learning promoter's facts layer:** it writes `workspace/memory/inbox/inbox-<day>.md`, the
+  guard's and `AGENTS.md`'s name (`common.fact_inbox`, `FACT_INBOX`; `promote.target_for`).
+  `target_protected` refuses the old `memory/inbox/<day>.md` for any new line; a fact an
+  `applied.jsonl` row already put there may still be retired or undone in place. Snapshots cover
+  all of `memory/inbox/` and drift never tracks fact files, so neither changed. Contract
+  `jorah-learning-v1.md`: amendment of 2026-12-08.
+- **Memory flush after spoken turns:** the guard keeps a per-conversation spoken mark
+  (`GuardState.markSpoken`/`spokeIn`, `taint.json` `spoken`, keyed by `conv`; ended by a reset or a
+  new session, kept across a restart). In a conversation with a spoken turn, a memory flush goes to
+  `inbox-<day>.md` only (untagged lines allowed, no `observed` needed), and a daily-note line must be
+  in Adam's typed words, else it is blocked with a pointer to the inbox (no second check, no card).
+  Memory writes only: turn rows, cards, learning and links still see `spoken` as its own kind, and
+  a later typed turn's row stays clean. Typed-only conversations keep the clean-chat flush.
+- Tests: guard 681 (`test/spoken-memory.test.js`, 5 new), jorah-learning 91 (1 new, 3 moved to the
+  new name), integration/learning 6 (1 new).
+- **Deploy, beyond section 3:** step 1's `plugins/jorah-guard` already carries the guard change.
+  Add `services/jorah-learning` (`python3 scripts/pc/deploy_reviewed.py deploy services/jorah-learning`;
+  no config, unit or timer change, the next timer run picks it up). No snapshot, drift or config
+  path changed.

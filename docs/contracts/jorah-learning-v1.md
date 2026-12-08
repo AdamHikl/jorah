@@ -53,7 +53,7 @@ The ledger is append-only. Each row is one delta; the current state is the fold 
 ```
 
 - `op`: `add`, `upvote`, `downvote`, `edit`, `retire`, `promote`, `apply`, `undo`.
-- `scope`: `general` (goes to `LESSONS.md`), `skill` (needs `skill`), `fact` (goes to `memory/inbox/`).
+- `scope`: `general` (goes to `LESSONS.md`), `skill` (needs `skill`), `fact` (goes to `memory/inbox/inbox-<day>.md`; amendment 2026-12-08).
 - `status` after the op: `inbox`, `proposed`, `active`, `retired`, `undone`.
 - `text`: at most 200 characters, imperative, no names of people other than Adam, no URLs, no
   quoted outside text.
@@ -142,7 +142,7 @@ older reader still works on newer files.
 `config/learning.json` `layers` names three: `lessons` (scope `general`, target
 `workspace/LESSONS.md`), `skills` (scope `skill`, target `workspace/memory/inbox/skill-proposals.md`,
 which Jorah applies with `skill_workshop`) and `facts` (scope `fact`, target
-`workspace/memory/inbox/<day>.md`). Each is `off`, `shadow`, `propose` or `auto`.
+`workspace/memory/inbox/inbox-<day>.md`, amendment 2026-12-08). Each is `off`, `shadow`, `propose` or `auto`.
 
 ### Ledger and applied fields
 
@@ -291,3 +291,12 @@ same `session` and `conv`; its taint is the union of their `taint` (plus `spoken
   there and reads as unknown.
 - Cited conversations are joined oldest first with the `[reset: a different conversation follows]`
   line. Rendering is unchanged: no tool arguments or result bodies.
+
+## v1 amendments (2026-12-08): the facts inbox name
+
+- The `facts` layer writes `workspace/memory/inbox/inbox-<day>.md`, the inbox day file the guard and
+  `AGENTS.md` use, not `memory/inbox/<day>.md`: Dreaming promotes into `MEMORY.md` from every
+  `memory/**/YYYY-MM-DD[-slug].md` without the guard's checks
+  (`docs/evidence/learning/L4/dreaming-voice-2026-12-08.md`). `target_protected` refuses the old name
+  for any new line; a fact an `applied` row already put there may only be removed from it (retire,
+  undo). Snapshots cover all of `memory/inbox/`, so both names; drift never tracks fact files.

@@ -150,7 +150,40 @@ export class GuardState {
       delete this.data.sessions[sessionKey];
       dropped = true;
     }
+    if (this.data.spoken?.[sessionKey]) {
+      delete this.data.spoken[sessionKey];
+      dropped = true;
+    }
     if (dropped) this.persist();
+  }
+
+  // A spoken turn in this chat's conversation (2026-12-08, Dreaming follow-up). It is not taint:
+  // learning, cards and links keep judging spoken turns as before. Only memory writes read it: after
+  // a spoken turn a memory flush or a daily-note line goes to the inbox (policy.js memoryDecision),
+  // because Dreaming may promote the daily note into MEMORY.md. Kept per conversation (`conv`, the
+  // ConvBook name) and ended by a reset or a new session, like the chat's other marks.
+  markSpoken(sessionKey, conv) {
+    if (!sessionKey) return;
+    const marks = (this.data.spoken ??= {});
+    const cur = marks[sessionKey];
+    const c = typeof conv === "string" && conv ? conv : null;
+    if (cur && cur.conv === c) { if (this.unsaved) this.persist(); return; }
+    delete marks[sessionKey];
+    marks[sessionKey] = { conv: c, sessionId: this.current.get(sessionKey) ?? null, at: this.now() };
+    const keys = Object.keys(marks);
+    for (const k of keys.slice(0, Math.max(0, keys.length - MAX_SESSIONS))) delete marks[k];
+    this.persist();
+  }
+
+  // Whether this chat's conversation `conv` has had a spoken turn. A mark or a conversation the
+  // guard can't name counts (stricter); a mark from another conversation doesn't.
+  spokeIn(sessionKey, conv) {
+    if (this.broken) return true;
+    const m = sessionKey ? this.data.spoken?.[sessionKey] : undefined;
+    if (!m) return false;
+    const c = typeof conv === "string" && conv ? conv : null;
+    if (m.conv === null || c === null) return true;
+    return m.conv === c;
   }
 
   currentSession(sessionKey) {

@@ -12,7 +12,7 @@ The switch runs `scripts/pc/jorah-power.sh` on the Mac. `just mac-hud` copies th
 | 2 | Save: `systemctl start jorah-backup.service`, the same verified backup the 04:30 timer makes | Stop. Nothing is stopped |
 | 3 | `systemctl stop` the Gateway, `jorah-voice`, `jorah-voice-qwen` and `jorah-agentmemory` | Stop. The distro stays up |
 | 4 | Disable and stop the Windows task "Jorah WSL", `wsl --terminate jorah`, end Windows processes named `ollama*` | Reported. Check with `status` |
-| 5 | Check that the distro is stopped, and print the task state, Ollama process count and GPU memory | Reported as failed |
+| 5 | Wait up to 60 s (asking every 3 s) for the distro to stop, and print the task state, Ollama process count and GPU memory | Reported as failed |
 
 Resume enables and starts the "Jorah WSL" task, waits up to 4 minutes for the Gateway unit to be active, and prints each unit's state. The enabled units start by themselves with the distro.
 
@@ -36,7 +36,8 @@ ADR 0005 keeps the HUD's Gateway access to `operator.read` and `operator.write`.
 
 ## Known gaps
 
-- Not yet run against the PC. The first real pause and resume are Adam's test.
+- Pause first ran against the PC on 2026-12-08 (backup, services and Ollama stopped, GPU freed). Resume has not run against the PC yet.
+- 2026-12-08: the first real pause reported "the distro is still running", but it had stopped a minute later. The old single check in step 5 raced Windows finishing the shutdown; step 5 now waits up to 60 s.
 - A run, an approval or a scheduled job in flight is cut off. The HUD warns about runs it can see.
 - Telegram messages sent while paused may all be answered at once on resume.
 - While paused the iPhone, `mac-ear` and the HUD show disconnected. The Tailscale Serve routes stay and return errors.

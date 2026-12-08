@@ -89,11 +89,21 @@ Get-Process -Name "ollama*" -ErrorAction SilentlyContinue | Stop-Process -Force
 ' >/dev/null || die "the Windows step failed. Run: jorah-power.sh status"
 
     say "5/5 Checking"
-    local state
+    # Windows can take a while to finish stopping the distro after --terminate returns,
+    # so a single read right away can still say "running". Ask again every 3 s, for up to 60 s.
+    local state waited=0
     state="$(distro_state)"
+    if [ "$state" != "stopped" ]; then
+        say "    waiting for the distro to stop (up to 60 s)"
+        while [ "$state" != "stopped" ] && [ "$waited" -lt 60 ]; do
+            sleep 3
+            waited=$((waited + 3))
+            state="$(distro_state)"
+        done
+    fi
     say "Distro: $state"
     report_windows
-    [ "$state" = "stopped" ] || die "the distro is still running"
+    [ "$state" = "stopped" ] || die "the distro is still running after 60 s. Run: jorah-power.sh status"
     say "PAUSED"
 }
 
